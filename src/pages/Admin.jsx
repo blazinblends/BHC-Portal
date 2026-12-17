@@ -8,7 +8,7 @@ export default function Admin({ ref_, reloadRef, ro }) {
       <div className="row">
         <h2>Admin</h2>
         <div className="seg">
-          {[['pars', 'Store PARs'], ['products', 'Products'], ['stores', 'Stores'], ['users', 'Users']].map(([k, l]) => (
+          {[['pars', 'Store PARs'], ['products', 'Products'], ['stores', 'Stores'], ...(ro ? [] : [['users', 'Users']])].map(([k, l]) => (
             <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>
           ))}
         </div>
@@ -17,7 +17,7 @@ export default function Admin({ ref_, reloadRef, ro }) {
       {tab === 'pars' && <Pars ref_={ref_} reloadRef={reloadRef} />}
       {tab === 'products' && <Products ref_={ref_} reloadRef={reloadRef} />}
       {tab === 'stores' && <Stores ref_={ref_} reloadRef={reloadRef} />}
-      {tab === 'users' && <Users ref_={ref_} />}
+      {tab === 'users' && !ro && <Users ref_={ref_} />}
       </fieldset>
     </section>
   )
@@ -78,7 +78,7 @@ function Products({ ref_, reloadRef }) {
   return (
     <>
       <table className="grid">
-        <thead><tr><th>#</th><th className="left">Product</th><th>Category</th><th>Unit</th><th>Westlake PAR</th><th>Active</th></tr></thead>
+        <thead><tr><th>#</th><th className="left">Product</th><th>Category</th><th>Unit</th><th>Production PAR</th><th>Active</th></tr></thead>
         <tbody>
           {rows.map((r, i) => (
             <tr key={r.id || 'n' + i}>
@@ -196,7 +196,7 @@ function Users({ ref_ }) {
         <button onClick={() => setRows([...rows, { email: '', name: '', store_code: '', is_production: false, is_admin: false, is_viewer: false, is_driver: false, active: true }])}>+ Add user</button>
         <button className="primary" onClick={save}>Save users</button>
       </div>
-      <p className="muted small">Store = the store this person orders for. Chief of Production = Order Board, To Prepare, Production List and Westlake Stock; marks orders Prepared and Shipped. Driver = only "My Deliveries"; marks orders Delivered. Admin = everything, including cancel / edit / close and this page. View only = sees everything (like Admin) but cannot change anything — for owners.</p>
+      <p className="muted small">Store = the store this person orders for. Chief of Production = Order Board, To Prepare, Production List and Production Stock; marks orders Prepared and Shipped. Driver = only "My Deliveries"; marks orders Delivered. Admin = everything, including cancel / edit / close and this page. View only = sees everything except this user list, and cannot change anything — for owners.</p>
       <Msg m={m} />
     </>
   )

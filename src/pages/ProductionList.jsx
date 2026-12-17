@@ -25,7 +25,7 @@ export default function ProductionList() {
         <h2>Production List</h2>
         <button onClick={() => print()}>🖨 Print</button>
       </div>
-      <p className="muted">Open orders = orders still <b>Submitted</b>. Produce = PAR − (on hand − open orders), rounded up to an even number of units. Westlake stock counted {counted ? fmt(counted) : '—'}.</p>
+      <p className="muted">Open orders = orders still <b>Submitted</b>. Produce = PAR − (on hand − open orders), rounded up to an even number of units. Production stock goes down automatically when an order is marked Prepared; last manual count {counted ? fmt(counted) : '—'}.</p>
 
       <h3>1 · What to produce</h3>
       <table className="grid">
@@ -47,7 +47,7 @@ export default function ProductionList() {
         </tbody>
       </table>
 
-      <h3>2 · Westlake backup inventory vs PAR</h3>
+      <h3>2 · Production stock vs PAR</h3>
       <table className="grid">
         <thead><tr><th className="left">Product</th><th>PAR</th><th>On hand</th><th>Open orders</th><th>Left after orders</th><th>Produce</th><th>After production</th><th className="left">Status now</th></tr></thead>
         <tbody>

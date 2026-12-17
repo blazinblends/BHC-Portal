@@ -60,7 +60,7 @@ export default function App() {
   const tabs = []
   if (me.store_code) tabs.push(['order', 'New Order'], ['mine', 'My Orders'])
   if (me.is_driver && !me.is_admin) tabs.push(['deliveries', 'My Deliveries'])
-  if (prod || ro) tabs.push(['board', 'Order Board'], ['prepare', 'To Prepare'], ['production', 'Production List'], ['stock', 'Westlake Stock'])
+  if (prod || ro) tabs.push(['board', 'Order Board'], ['prepare', 'To Prepare'], ['production', 'Production List'], ['stock', 'Production Stock'])
   if (me.is_admin || ro) tabs.push(['analytics', 'Analytics'], ['admin', 'Admin'])
 
   const [page, arg] = hash.split('/')

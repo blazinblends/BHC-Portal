@@ -1,40 +1,55 @@
 import React, { useEffect, useState } from 'react'
 import { sb, check, fmt } from '../lib.js'
 
+const REASON = { order: 'Order prepared', 'order undo': 'Order moved back', cancel: 'Order cancelled', restore: 'Order restored', edit: 'Order edited', count: 'Manual count' }
+
 export default function Stock({ ref_, ro }) {
   const [stock, setStock] = useState(null)
+  const [moves, setMoves] = useState([])
   const [vals, setVals] = useState({})
   const [msg, setMsg] = useState(null)
   const load = async () => {
-    const s = check(await sb.from('westlake_stock').select('*'))
-    setStock(s)
-    setVals(Object.fromEntries(s.map((x) => [x.product_id, x.on_hand])))
+    setStock(check(await sb.from('westlake_stock').select('*')))
+    const m = await sb.from('stock_moves').select('*').order('id', { ascending: false }).limit(40)
+    if (!m.error) setMoves(m.data)
+    setVals({})
   }
   useEffect(() => { load() }, [])
   if (!stock) return <p className="muted">Loading…</p>
   const products = ref_.products.filter((p) => p.active)
+  const cur = (pid) => stock.find((x) => x.product_id === pid)
+  const entered = products.filter((p) => vals[p.id] !== undefined && vals[p.id] !== '')
 
   async function save() {
     setMsg(null)
+    if (!entered.length) return setMsg({ err: 'Type at least one count.' })
+    if (!confirm(`Save the count for ${entered.length} product(s)? The stock will be set to these numbers.`)) return
     try {
-      check(await sb.rpc('save_westlake_count', { p_counts: products.map((p) => ({ product_id: p.id, on_hand: Number(vals[p.id]) || 0 })) }))
-      setMsg({ ok: 'Count saved ✔' }); load()
+      check(await sb.rpc('save_westlake_count', { p_counts: entered.map((p) => ({ product_id: p.id, on_hand: Number(vals[p.id]) || 0 })) }))
+      setMsg({ ok: 'Count saved ✔ — stock adjusted.' }); load()
     } catch (e) { setMsg({ err: e.message }) }
   }
+  const pname = (id) => ref_.products.find((p) => p.id === id)?.name
   return (
     <section>
-      <h2>Westlake Stock Count</h2>
-      <p className="muted">Count the finished backup stock at Westlake (BHC001) and save. The Production List uses this count.</p>
+      <h2>Production Stock</h2>
+      <p className="muted">Finished backup stock at Westlake. It <b>goes down automatically</b> when an order is marked Prepared (and comes back if the order is moved back or cancelled).
+        {!ro && <> To correct it, count the shelf, type the real number under <b>Count</b> and save — only the products you type are changed.</>}</p>
       <table className="grid">
-        <thead><tr><th className="left">Product</th><th>PAR</th><th>On hand</th><th className="left">Last count</th></tr></thead>
+        <thead><tr><th className="left">Product</th><th>PAR</th><th>On hand</th>{!ro && <><th>Count</th><th>Difference</th></>}<th className="left">Last manual count</th></tr></thead>
         <tbody>
           {products.map((p) => {
-            const s = stock.find((x) => x.product_id === p.id)
+            const s = cur(p.id); const oh = s?.on_hand ?? 0
+            const v = vals[p.id]; const diff = v === undefined || v === '' ? null : Number(v) - oh
             return (
               <tr key={p.id}>
                 <td className="left strong">{p.name}</td>
                 <td>{p.westlake_par}</td>
-                <td><input className="num" type="number" min="0" disabled={ro} value={vals[p.id] ?? ''} onChange={(e) => setVals({ ...vals, [p.id]: e.target.value })} /></td>
+                <td className={'strong ' + (oh < 0 ? 'error' : oh < p.westlake_par ? 'below' : '')}>{oh}</td>
+                {!ro && <>
+                  <td><input className="num" type="number" min="0" value={v ?? ''} placeholder="–" onChange={(e) => setVals({ ...vals, [p.id]: e.target.value })} /></td>
+                  <td className={diff ? (diff < 0 ? 'below' : 'above') : 'muted'}>{diff === null ? '' : diff > 0 ? '+' + diff : diff}</td>
+                </>}
                 <td className="left muted small">{s?.counted_at ? fmt(s.counted_at) : '—'}</td>
               </tr>
             )
@@ -44,6 +59,23 @@ export default function Stock({ ref_, ro }) {
       {!ro && <div className="actions"><button className="primary" onClick={save}>Save count</button></div>}
       {msg?.ok && <p className="ok">{msg.ok}</p>}
       {msg?.err && <p className="error">{msg.err}</p>}
+
+      <h3>Recent movements</h3>
+      <table className="grid">
+        <thead><tr><th className="left">When</th><th className="left">Product</th><th>Change</th><th className="left">Reason</th><th className="left">Order</th></tr></thead>
+        <tbody>
+          {moves.map((m) => (
+            <tr key={m.id}>
+              <td className="left small">{fmt(m.at)}</td>
+              <td className="left">{pname(m.product_id)}</td>
+              <td className={'strong ' + (m.delta < 0 ? 'below' : 'above')}>{m.delta > 0 ? '+' + m.delta : m.delta}</td>
+              <td className="left">{REASON[m.reason] || m.reason}</td>
+              <td className="left small muted">{m.order_id || ''}</td>
+            </tr>
+          ))}
+          {!moves.length && <tr><td colSpan="5" className="muted">No movements yet.</td></tr>}
+        </tbody>
+      </table>
     </section>
   )
 }
