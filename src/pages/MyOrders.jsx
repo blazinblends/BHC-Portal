@@ -1,0 +1,42 @@
+import React, { useEffect, useState } from 'react'
+import { sb, check, loadOrders } from '../lib.js'
+import OrderCard from './OrderCard.jsx'
+
+export default function MyOrders({ me, ref_ }) {
+  const [orders, setOrders] = useState(null)
+  const [showOld, setShowOld] = useState(false)
+  const [err, setErr] = useState('')
+
+  const load = async () => {
+    try { setOrders((await loadOrders({ store: me.store_code })).reverse()) } catch (e) { setErr(e.message) }
+  }
+  useEffect(() => { load() }, [])
+
+  async function receive(o) {
+    const who = prompt('Received by (your name):', me.name || '')
+    if (who === null) return
+    try { check(await sb.rpc('set_order_status', { p_order: o.id, p_status: 'Received', p_received_by: who })); load() }
+    catch (e) { alert(e.message) }
+  }
+
+  if (!orders) return <p className="muted">Loading…</p>
+  const list = orders.filter((o) => showOld || !['Closed', 'Cancelled'].includes(o.status))
+  return (
+    <section>
+      <div className="row">
+        <h2>My Orders</h2>
+        <label className="check"><input type="checkbox" checked={showOld} onChange={(e) => setShowOld(e.target.checked)} /> Show closed &amp; cancelled</label>
+      </div>
+      {err && <p className="error">{err}</p>}
+      {!list.length && <p className="muted">No open orders.</p>}
+      <div className="cards">
+        {list.map((o) => (
+          <OrderCard key={o.id} o={o} ref_={ref_} showStore={false}>
+            {o.status === 'Shipped' && <button className="primary" onClick={() => receive(o)}>✔ Mark RECEIVED</button>}
+            {o.status === 'Cancelled' && <span className="error small">Cancelled by management</span>}
+          </OrderCard>
+        ))}
+      </div>
+    </section>
+  )
+}

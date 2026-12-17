@@ -1,0 +1,101 @@
+import React, { useEffect, useState } from 'react'
+import { sb, check, loadOrders, OPEN } from '../lib.js'
+import OrderCard from './OrderCard.jsx'
+
+const NEXT = { Submitted: 'Prepared', Prepared: 'Shipped', Received: 'Closed' }
+const BACK = { Prepared: 'Submitted', Shipped: 'Prepared', Closed: 'Received' }
+
+export default function Board({ me, ref_ }) {
+  const [orders, setOrders] = useState(null)
+  const [show, setShow] = useState('open') // open | closed | cancelled
+  const [editing, setEditing] = useState(null)
+  const [err, setErr] = useState('')
+
+  const load = async () => {
+    try {
+      const st = show === 'open' ? OPEN : show === 'closed' ? ['Closed'] : ['Cancelled']
+      const list = await loadOrders({ statuses: st })
+      setOrders(show === 'open' ? list : list.reverse())
+    } catch (e) { setErr(e.message) }
+  }
+  useEffect(() => { load() }, [show])
+
+  const run = async (fn, args) => {
+    try { check(await sb.rpc(fn, args)); await load() } catch (e) { alert(e.message) }
+  }
+  const setStatus = (o, s) => run('set_order_status', { p_order: o.id, p_status: s })
+  const cancel = (o) => {
+    const r = prompt(`Cancel ${o.id}?\nCancel reason:`)
+    if (r) run('cancel_order', { p_order: o.id, p_reason: r })
+  }
+
+  if (!orders) return <p className="muted">Loading…</p>
+  const stores = ref_.stores.filter((s) => orders.some((o) => o.store_code === s.code))
+  return (
+    <section>
+      <div className="row">
+        <h2>Order Board</h2>
+        <div className="seg">
+          {[['open', 'Open'], ['closed', 'Closed'], ['cancelled', 'Cancelled']].map(([k, l]) => (
+            <button key={k} className={show === k ? 'on' : ''} onClick={() => setShow(k)}>{l}</button>
+          ))}
+          <button onClick={load}>↻ Refresh</button>
+        </div>
+      </div>
+      {err && <p className="error">{err}</p>}
+      {!orders.length && <p className="muted">No orders here.</p>}
+      {stores.map((s) => (
+        <div key={s.code} className="storegroup">
+          <h3>{s.code} · {s.name}</h3>
+          <div className="cards">
+            {orders.filter((o) => o.store_code === s.code).map((o) => (
+              <OrderCard key={o.id} o={o} ref_={ref_} showStore={false}>
+                {BACK[o.status] && <button onClick={() => setStatus(o, BACK[o.status])}>← {BACK[o.status]}</button>}
+                {NEXT[o.status] && <button className="primary" onClick={() => setStatus(o, NEXT[o.status])}>Mark {NEXT[o.status]} →</button>}
+                {o.status === 'Shipped' && <span className="muted small">Waiting for store to receive</span>}
+                {['Shipped', 'Received', 'Closed'].includes(o.status) && <a className="btn" href={'#receipt/' + encodeURIComponent(o.id)} target="_blank">🖨 Receipt</a>}
+                {me.is_admin && ['Submitted', 'Prepared', 'Shipped'].includes(o.status) && (
+                  <>
+                    <button onClick={() => { if (confirm(`Close ${o.id} without store receipt?`)) setStatus(o, 'Closed') }}>Close</button>
+                    {o.status !== 'Shipped' && <button onClick={() => setEditing(o)}>✎ Edit</button>}
+                    <button className="danger" onClick={() => cancel(o)}>✖ Cancel</button>
+                  </>
+                )}
+                {me.is_admin && o.status === 'Cancelled' && <button onClick={() => run('restore_order', { p_order: o.id })}>↩ Restore</button>}
+              </OrderCard>
+            ))}
+          </div>
+        </div>
+      ))}
+      {editing && <EditDialog o={editing} ref_={ref_} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load() }} />}
+    </section>
+  )
+}
+
+function EditDialog({ o, ref_, onClose, onSaved }) {
+  const [vals, setVals] = useState(() => Object.fromEntries(ref_.products.map((p) => [p.id, o.order_lines.find((l) => l.product_id === p.id)?.final_qty ?? 0])))
+  const [reason, setReason] = useState('')
+  async function save() {
+    try {
+      check(await sb.rpc('edit_order', { p_order: o.id, p_reason: reason, p_lines: Object.entries(vals).map(([k, v]) => ({ product_id: Number(k), qty: Number(v) || 0 })) }))
+      onSaved()
+    } catch (e) { alert(e.message) }
+  }
+  return (
+    <div className="modal" onClick={onClose}>
+      <div className="card" onClick={(e) => e.stopPropagation()}>
+        <h3>Edit {o.id}</h3>
+        <table className="grid">
+          <tbody>
+            {ref_.products.filter((p) => p.active).map((p) => (
+              <tr key={p.id}><td className="left">{p.name}</td>
+                <td><input className="num" type="number" min="0" value={vals[p.id]} onChange={(e) => setVals({ ...vals, [p.id]: e.target.value })} /></td></tr>
+            ))}
+          </tbody>
+        </table>
+        <label>Edit reason<input value={reason} onChange={(e) => setReason(e.target.value)} /></label>
+        <div className="actions"><button onClick={onClose}>Cancel</button><button className="primary" onClick={save}>Save ✔</button></div>
+      </div>
+    </div>
+  )
+}

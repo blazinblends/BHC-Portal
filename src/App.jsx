@@ -1,0 +1,100 @@
+import React, { useEffect, useState, useCallback } from 'react'
+import { sb, loadRef } from './lib.js'
+import Login from './pages/Login.jsx'
+import NewOrder from './pages/NewOrder.jsx'
+import MyOrders from './pages/MyOrders.jsx'
+import Board from './pages/Board.jsx'
+import ToPrepare from './pages/ToPrepare.jsx'
+import ProductionList from './pages/ProductionList.jsx'
+import Stock from './pages/Stock.jsx'
+import Admin from './pages/Admin.jsx'
+import Receipt from './pages/Receipt.jsx'
+
+function useHash() {
+  const [hash, setHash] = useState(location.hash.slice(1) || '')
+  useEffect(() => {
+    const f = () => setHash(location.hash.slice(1) || '')
+    addEventListener('hashchange', f)
+    return () => removeEventListener('hashchange', f)
+  }, [])
+  return hash
+}
+
+export default function App() {
+  const [session, setSession] = useState(undefined)
+  const [me, setMe] = useState(null)
+  const [ref, setRef] = useState(null)
+  const [err, setErr] = useState('')
+  const hash = useHash()
+
+  useEffect(() => {
+    sb.auth.getSession().then(({ data }) => setSession(data.session))
+    const { data } = sb.auth.onAuthStateChange((_e, s) => setSession(s))
+    return () => data.subscription.unsubscribe()
+  }, [])
+
+  const reloadRef = useCallback(async () => setRef(await loadRef()), [])
+
+  useEffect(() => {
+    if (!session) { setMe(null); return }
+    ;(async () => {
+      try {
+        const { data, error } = await sb.from('app_users').select('*').eq('email', session.user.email.toLowerCase()).maybeSingle()
+        if (error) throw error
+        if (!data || !data.active) { setErr('This account is not active in the BHC Portal.'); return }
+        setMe(data)
+        await reloadRef()
+      } catch (e) { setErr(e.message) }
+    })()
+  }, [session, reloadRef])
+
+  if (session === undefined) return <div className="center muted">Loading…</div>
+  if (!session) return <Login />
+  if (err) return <div className="center"><p className="error">{err}</p><button onClick={() => sb.auth.signOut()}>Sign out</button></div>
+  if (!me || !ref) return <div className="center muted">Loading…</div>
+
+  const prod = me.is_production || me.is_admin
+  const tabs = []
+  if (me.store_code) tabs.push(['order', 'New Order'], ['mine', 'My Orders'])
+  if (prod) tabs.push(['board', 'Order Board'], ['prepare', 'To Prepare'], ['production', 'Production List'], ['stock', 'Westlake Stock'])
+  if (me.is_admin) tabs.push(['admin', 'Admin'])
+
+  const [page, arg] = hash.split('/')
+  if (page === 'receipt') return <Receipt id={decodeURIComponent(arg || '')} ref_={ref} />
+  const current = tabs.find((t) => t[0] === page) ? page : tabs[0]?.[0]
+  const storeName = me.store_code ? ref.stores.find((s) => s.code === me.store_code)?.name : null
+
+  const props = { me, ref_: ref, reloadRef }
+  return (
+    <div className="app">
+      <header className="top">
+        <div className="brand">
+          <img src="/logo.png" alt="BHC" />
+          <div>
+            <div className="b1">BLAZIN' HOT CHICKEN</div>
+            <div className="b2">Production &amp; Logistics Portal</div>
+          </div>
+        </div>
+        <div className="who">
+          <div>{me.name || me.email}</div>
+          <div className="muted small">{storeName ? `${me.store_code} · ${storeName}` : me.is_admin ? 'Admin' : 'Production'}</div>
+          <button className="link" onClick={() => sb.auth.signOut()}>Sign out</button>
+        </div>
+      </header>
+      <nav className="tabs">
+        {tabs.map(([k, label]) => (
+          <a key={k} href={'#' + k} className={k === current ? 'on' : ''}>{label}</a>
+        ))}
+      </nav>
+      <main>
+        {current === 'order' && <NewOrder {...props} />}
+        {current === 'mine' && <MyOrders {...props} />}
+        {current === 'board' && <Board {...props} />}
+        {current === 'prepare' && <ToPrepare {...props} />}
+        {current === 'production' && <ProductionList {...props} />}
+        {current === 'stock' && <Stock {...props} />}
+        {current === 'admin' && <Admin {...props} />}
+      </main>
+    </div>
+  )
+}
