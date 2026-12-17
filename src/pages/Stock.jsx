@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { sb, check, fmt } from '../lib.js'
 
-const REASON = { order: 'Order prepared', 'order undo': 'Order moved back', cancel: 'Order cancelled', restore: 'Order restored', edit: 'Order edited', count: 'Manual count' }
+const REASON = { order: 'Order prepared', 'order undo': 'Order moved back', cancel: 'Order cancelled', restore: 'Order restored', edit: 'Order edited', count: 'Manual count', production: 'Batch produced', 'production undo': 'Batch removed' }
 
 export default function Stock({ ref_, ro }) {
   const [stock, setStock] = useState(null)
@@ -33,7 +33,7 @@ export default function Stock({ ref_, ro }) {
   return (
     <section>
       <h2>Production Stock</h2>
-      <p className="muted">Finished backup stock at Westlake. It <b>goes down automatically</b> when an order is marked Prepared (and comes back if the order is moved back or cancelled).
+      <p className="muted">Finished backup stock at Westlake. It <b>goes down automatically</b> when an order is marked Prepared (and comes back if the order is moved back or cancelled), and <b>goes up automatically</b> when a finished batch is added in the Production List.
         {!ro && <> To correct it, count the shelf, type the real number under <b>Count</b> and save — only the products you type are changed.</>}</p>
       <table className="grid">
         <thead><tr><th className="left">Product</th><th>PAR</th><th>On hand</th>{!ro && <><th>Count</th><th>Difference</th></>}<th className="left">Last manual count</th></tr></thead>

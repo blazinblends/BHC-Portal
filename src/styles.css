@@ -124,3 +124,6 @@ fieldset.ro input:disabled, fieldset.ro select:disabled, input:disabled { backgr
   .who { text-align: left; }
   .roles { justify-content: flex-start; }
 }
+
+.addbatch { display: inline-flex; gap: 6px; align-items: center; margin-right: 8px; }
+.batch { display: inline-block; background: #dff3e4; border-radius: 99px; padding: 2px 9px; font-size: 12px; font-weight: 700; margin: 2px 4px 2px 0; }
