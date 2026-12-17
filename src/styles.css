@@ -115,3 +115,12 @@ fieldset.ro input:disabled, fieldset.ro select:disabled, input:disabled { backgr
 .legend { display: flex; gap: 14px; font-size: 12px; font-weight: 600; margin-bottom: 8px; color: var(--muted); }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
 .tip { position: fixed; background: var(--ink); color: #fff; font-size: 13px; font-weight: 600; padding: 6px 10px; border-radius: 8px; pointer-events: none; z-index: 20; }
+
+/* phones: show every tab (wrap instead of hiding them off-screen) */
+@media (max-width: 760px) {
+  .tabs { flex-wrap: wrap; overflow-x: visible; padding: 4px 8px; gap: 2px; }
+  .tabs a { padding: 8px 10px; font-size: 14px; border-bottom-width: 3px; }
+  .top { flex-wrap: wrap; gap: 8px; }
+  .who { text-align: left; }
+  .roles { justify-content: flex-start; }
+}
