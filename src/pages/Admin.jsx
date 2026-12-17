@@ -163,7 +163,7 @@ function Users({ ref_ }) {
     try {
       const clean = rows.filter((r) => r.email.trim()).map((r) => ({
         email: r.email.trim().toLowerCase(), name: r.name || null, store_code: r.store_code || null,
-        is_production: !!r.is_production, is_admin: !!r.is_admin, is_viewer: !!r.is_viewer, active: !!r.active }))
+        is_production: !!r.is_production, is_admin: !!r.is_admin, is_viewer: !!r.is_viewer, is_driver: !!r.is_driver, active: !!r.active }))
       check(await sb.from('app_users').upsert(clean))
       setM({ ok: 'Users saved ✔ — new people can now open the portal and choose "First time here? Create your password".' }); load()
     } catch (e) { setM({ err: e.message }) }
@@ -171,7 +171,7 @@ function Users({ ref_ }) {
   return (
     <>
       <table className="grid">
-        <thead><tr><th className="left">E-mail</th><th className="left">Name</th><th>Store</th><th>Production</th><th>Admin</th><th>View only</th><th>Active</th><th className="left">Account</th><th></th></tr></thead>
+        <thead><tr><th className="left">E-mail</th><th className="left">Name</th><th>Store</th><th>Chief of Production</th><th>Driver</th><th>Admin</th><th>View only</th><th>Active</th><th className="left">Account</th><th></th></tr></thead>
         <tbody>
           {rows.map((r, i) => (
             <tr key={i}>
@@ -180,6 +180,7 @@ function Users({ ref_ }) {
               <td><select value={r.store_code || ''} onChange={(e) => upd(i, 'store_code', e.target.value)}>
                 <option value="">—</option>{ref_.stores.map((s) => <option key={s.code} value={s.code}>{s.code}</option>)}</select></td>
               <td><input type="checkbox" checked={!!r.is_production} onChange={(e) => upd(i, 'is_production', e.target.checked)} /></td>
+              <td><input type="checkbox" checked={!!r.is_driver} onChange={(e) => upd(i, 'is_driver', e.target.checked)} /></td>
               <td><input type="checkbox" checked={!!r.is_admin} onChange={(e) => upd(i, 'is_admin', e.target.checked)} /></td>
               <td><input type="checkbox" checked={!!r.is_viewer} onChange={(e) => upd(i, 'is_viewer', e.target.checked)} /></td>
               <td><input type="checkbox" checked={!!r.active} onChange={(e) => upd(i, 'active', e.target.checked)} /></td>
@@ -192,10 +193,10 @@ function Users({ ref_ }) {
         </tbody>
       </table>
       <div className="actions">
-        <button onClick={() => setRows([...rows, { email: '', name: '', store_code: '', is_production: false, is_admin: false, is_viewer: false, active: true }])}>+ Add user</button>
+        <button onClick={() => setRows([...rows, { email: '', name: '', store_code: '', is_production: false, is_admin: false, is_viewer: false, is_driver: false, active: true }])}>+ Add user</button>
         <button className="primary" onClick={save}>Save users</button>
       </div>
-      <p className="muted small">Store = the store this person orders for. Production = sees the Order Board, To Prepare, Production List and Westlake Stock. Admin = everything, including cancel / edit / close and this page. View only = sees everything (like Admin) but cannot change anything — for owners.</p>
+      <p className="muted small">Store = the store this person orders for. Chief of Production = Order Board, To Prepare, Production List and Westlake Stock; marks orders Prepared and Shipped. Driver = only "My Deliveries"; marks orders Delivered. Admin = everything, including cancel / edit / close and this page. View only = sees everything (like Admin) but cannot change anything — for owners.</p>
       <Msg m={m} />
     </>
   )

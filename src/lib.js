@@ -11,8 +11,8 @@ export const fmt = (d) =>
 export const fmtDate = (d) =>
   d ? new Date(d).toLocaleDateString('en-US', { timeZone: TZ, month: '2-digit', day: '2-digit', year: 'numeric' }) : ''
 
-export const STATUSES = ['Submitted', 'Prepared', 'Shipped', 'Received', 'Closed', 'Cancelled']
-export const OPEN = ['Submitted', 'Prepared', 'Shipped', 'Received']
+export const STATUSES = ['Submitted', 'Prepared', 'Shipped', 'Delivered', 'Received', 'Closed', 'Cancelled']
+export const OPEN = ['Submitted', 'Prepared', 'Shipped', 'Delivered', 'Received']
 
 // Throw a readable error from a Supabase response
 export function check({ data, error }) {

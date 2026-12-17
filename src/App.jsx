@@ -9,6 +9,7 @@ import ProductionList from './pages/ProductionList.jsx'
 import Stock from './pages/Stock.jsx'
 import Admin from './pages/Admin.jsx'
 import Receipt from './pages/Receipt.jsx'
+import Deliveries from './pages/Deliveries.jsx'
 
 function useHash() {
   const [hash, setHash] = useState(location.hash.slice(1) || '')
@@ -57,6 +58,7 @@ export default function App() {
   const ro = !!me.is_viewer && !me.is_production && !me.is_admin
   const tabs = []
   if (me.store_code) tabs.push(['order', 'New Order'], ['mine', 'My Orders'])
+  if (me.is_driver && !me.is_admin) tabs.push(['deliveries', 'My Deliveries'])
   if (prod || ro) tabs.push(['board', 'Order Board'], ['prepare', 'To Prepare'], ['production', 'Production List'], ['stock', 'Westlake Stock'])
   if (me.is_admin || ro) tabs.push(['admin', 'Admin'])
 
@@ -87,7 +89,7 @@ export default function App() {
         </div>
         <div className="who">
           <div>{me.name && me.name !== storeName ? me.name : me.email}</div>
-          <div className="muted small">{storeName ? `${me.store_code} · ${storeName}` : me.is_admin ? 'Admin' : ro ? 'View only' : 'Production'}</div>
+          <div className="muted small">{storeName ? `${me.store_code} · ${storeName}` : me.is_admin ? 'Admin' : ro ? 'View only' : me.is_production ? 'Chief of Production' : me.is_driver ? 'Driver' : ''}</div>
           <button className="link" onClick={changePassword}>Change password</button> · <button className="link" onClick={() => sb.auth.signOut()}>Sign out</button>
         </div>
       </header>
@@ -98,6 +100,7 @@ export default function App() {
       </nav>
       {ro && <div className="viewbar">👁 View only — you can see everything, but changes are made by Production &amp; Logistics management.</div>}
       <main>
+        {current === 'deliveries' && <Deliveries {...props} />}
         {current === 'order' && <NewOrder {...props} />}
         {current === 'mine' && <MyOrders {...props} />}
         {current === 'board' && <Board {...props} />}

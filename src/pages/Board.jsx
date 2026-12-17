@@ -2,8 +2,9 @@ import React, { useEffect, useState } from 'react'
 import { sb, check, loadOrders, OPEN } from '../lib.js'
 import OrderCard from './OrderCard.jsx'
 
-const NEXT = { Submitted: 'Prepared', Prepared: 'Shipped', Received: 'Closed' }
-const BACK = { Prepared: 'Submitted', Shipped: 'Prepared', Closed: 'Received' }
+// who can do what is enforced in the database; the buttons just mirror it
+const NEXT = { Submitted: ['Prepared', 'prod'], Prepared: ['Shipped', 'prod'], Shipped: ['Delivered', 'admin'], Received: ['Closed', 'admin'] }
+const BACK = { Prepared: ['Submitted', 'prod'], Shipped: ['Prepared', 'prod'], Delivered: ['Shipped', 'admin'], Closed: ['Received', 'admin'] }
 
 export default function Board({ me, ref_, ro }) {
   const [orders, setOrders] = useState(null)
@@ -23,7 +24,15 @@ export default function Board({ me, ref_, ro }) {
   const run = async (fn, args) => {
     try { check(await sb.rpc(fn, args)); await load() } catch (e) { alert(e.message) }
   }
-  const setStatus = (o, s) => run('set_order_status', { p_order: o.id, p_status: s })
+  const setStatus = (o, s) => {
+    if (s === 'Delivered') {
+      const who = prompt(`Mark ${o.id} as Delivered.\nName of the person who received it at the store:`)
+      if (!who) return
+      return run('set_order_status', { p_order: o.id, p_status: s, p_received_by: who })
+    }
+    run('set_order_status', { p_order: o.id, p_status: s })
+  }
+  const can = (lvl) => !ro && (lvl === 'admin' ? me.is_admin : (me.is_admin || me.is_production))
   const cancel = (o) => {
     const r = prompt(`Cancel ${o.id}?\nCancel reason:`)
     if (r) run('cancel_order', { p_order: o.id, p_reason: r })
@@ -43,6 +52,9 @@ export default function Board({ me, ref_, ro }) {
         </div>
       </div>
       {err && <p className="error">{err}</p>}
+      {show === 'open' && orders.some((o) => o.status === 'Delivered') && (
+        <p className="notice">🚚 {orders.filter((o) => o.status === 'Delivered').length} delivered order(s) waiting for the store to confirm:{' '}
+          {[...new Set(orders.filter((o) => o.status === 'Delivered').map((o) => o.store_code))].join(', ')}</p>)}
       {!orders.length && <p className="muted">No orders here.</p>}
       {stores.map((s) => (
         <div key={s.code} className="storegroup">
@@ -50,18 +62,19 @@ export default function Board({ me, ref_, ro }) {
           <div className="cards">
             {orders.filter((o) => o.store_code === s.code).map((o) => (
               <OrderCard key={o.id} o={o} ref_={ref_} showStore={false}>
-                {!ro && BACK[o.status] && <button onClick={() => setStatus(o, BACK[o.status])}>← {BACK[o.status]}</button>}
-                {!ro && NEXT[o.status] && <button className="primary" onClick={() => setStatus(o, NEXT[o.status])}>Mark {NEXT[o.status]} →</button>}
-                {o.status === 'Shipped' && <span className="muted small">Waiting for store to receive</span>}
-                {['Shipped', 'Received', 'Closed'].includes(o.status) && <a className="btn" href={'#receipt/' + encodeURIComponent(o.id)} target="_blank">🖨 Receipt</a>}
-                {me.is_admin && ['Submitted', 'Prepared', 'Shipped'].includes(o.status) && (
+                {BACK[o.status] && can(BACK[o.status][1]) && <button onClick={() => setStatus(o, BACK[o.status][0])}>← {BACK[o.status][0]}</button>}
+                {NEXT[o.status] && can(NEXT[o.status][1]) && <button className="primary" onClick={() => setStatus(o, NEXT[o.status][0])}>Mark {NEXT[o.status][0]} →</button>}
+                {o.status === 'Shipped' && <span className="muted small">With the driver</span>}
+                {o.status === 'Delivered' && <span className="muted small">Waiting for the store to confirm</span>}
+                {['Shipped', 'Delivered', 'Received', 'Closed'].includes(o.status) && <a className="btn" href={'#receipt/' + encodeURIComponent(o.id)} target="_blank">🖨 Receipt</a>}
+                {!ro && me.is_admin && ['Submitted', 'Prepared', 'Shipped', 'Delivered'].includes(o.status) && (
                   <>
-                    <button onClick={() => { if (confirm(`Close ${o.id} without store receipt?`)) setStatus(o, 'Closed') }}>Close</button>
-                    {o.status !== 'Shipped' && <button onClick={() => setEditing(o)}>✎ Edit</button>}
-                    <button className="danger" onClick={() => cancel(o)}>✖ Cancel</button>
+                    <button onClick={() => { if (confirm(`Close ${o.id} now, without the store confirming it?`)) setStatus(o, 'Closed') }}>Close</button>
+                    {['Submitted', 'Prepared'].includes(o.status) && <button onClick={() => setEditing(o)}>✎ Edit</button>}
+                    {o.status !== 'Delivered' && <button className="danger" onClick={() => cancel(o)}>✖ Cancel</button>}
                   </>
                 )}
-                {me.is_admin && o.status === 'Cancelled' && <button onClick={() => run('restore_order', { p_order: o.id })}>↩ Restore</button>}
+                {!ro && me.is_admin && o.status === 'Cancelled' && <button onClick={() => run('restore_order', { p_order: o.id })}>↩ Restore</button>}
               </OrderCard>
             ))}
           </div>
