@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { sb, check } from '../lib.js'
+import { sb, check, fmt } from '../lib.js'
 
 export default function Admin({ ref_, reloadRef }) {
   const [tab, setTab] = useState('pars')
@@ -137,11 +137,26 @@ function Stores({ ref_, reloadRef }) {
 
 function Users({ ref_ }) {
   const [rows, setRows] = useState(null)
+  const [accts, setAccts] = useState({})
   const [m, setM] = useState(null)
-  const load = async () => setRows(check(await sb.from('app_users').select('*').order('store_code', { nullsFirst: true }).order('email')).map((r) => ({ ...r, _orig: r.email })))
+  const load = async () => {
+    const a = await sb.rpc('admin_accounts')
+    if (!a.error) setAccts(Object.fromEntries(a.data.map((x) => [x.email, x])))
+    return loadUsers()
+  }
+  const loadUsers = async () => setRows(check(await sb.from('app_users').select('*').order('store_code', { nullsFirst: true }).order('email')).map((r) => ({ ...r, _orig: r.email })))
   useEffect(() => { load() }, [])
   if (!rows) return <p className="muted">Loading…</p>
   const upd = (i, k, val) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: val } : r)))
+  async function reset(r) {
+    const temp = 'Bhc-' + Math.floor(1000 + Math.random() * 9000) + '-' + Math.random().toString(36).slice(2, 6)
+    const pw = prompt(`New temporary password for ${r.email}:\n(at least 8 characters — give it to the person, they can change it after signing in)`, temp)
+    if (pw === null) return
+    try {
+      check(await sb.rpc('admin_set_password', { p_email: r.email, p_password: pw }))
+      setM({ ok: `Password for ${r.email} is now:  ${pw}  — they can change it with "Change password" after signing in.` })
+    } catch (e) { setM({ err: e.message }) }
+  }
   async function save() {
     try {
       const clean = rows.filter((r) => r.email.trim()).map((r) => ({
@@ -154,7 +169,7 @@ function Users({ ref_ }) {
   return (
     <>
       <table className="grid">
-        <thead><tr><th className="left">E-mail</th><th className="left">Name</th><th>Store</th><th>Production</th><th>Admin</th><th>Active</th></tr></thead>
+        <thead><tr><th className="left">E-mail</th><th className="left">Name</th><th>Store</th><th>Production</th><th>Admin</th><th>Active</th><th className="left">Account</th><th></th></tr></thead>
         <tbody>
           {rows.map((r, i) => (
             <tr key={i}>
@@ -165,6 +180,10 @@ function Users({ ref_ }) {
               <td><input type="checkbox" checked={!!r.is_production} onChange={(e) => upd(i, 'is_production', e.target.checked)} /></td>
               <td><input type="checkbox" checked={!!r.is_admin} onChange={(e) => upd(i, 'is_admin', e.target.checked)} /></td>
               <td><input type="checkbox" checked={!!r.active} onChange={(e) => upd(i, 'active', e.target.checked)} /></td>
+              <td className="left small">{accts[r.email]
+                ? <span>✔ Created{accts[r.email].last_sign_in_at ? <span className="muted"><br />last in {fmt(accts[r.email].last_sign_in_at)}</span> : ''}</span>
+                : <span className="muted">Not yet</span>}</td>
+              <td>{accts[r.email] && <button className="small" onClick={() => reset(r)}>🔑 Reset password</button>}</td>
             </tr>
           ))}
         </tbody>

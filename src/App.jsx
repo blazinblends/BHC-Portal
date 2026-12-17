@@ -65,6 +65,15 @@ export default function App() {
   const storeName = me.store_code ? ref.stores.find((s) => s.code === me.store_code)?.name : null
 
   const props = { me, ref_: ref, reloadRef }
+  async function changePassword() {
+    const p1 = prompt('New password (at least 8 characters):')
+    if (p1 === null) return
+    if (p1.length < 8) return alert('Use at least 8 characters.')
+    const p2 = prompt('Type the new password again:')
+    if (p2 !== p1) return alert('The passwords do not match.')
+    const { error } = await sb.auth.updateUser({ password: p1 })
+    alert(error ? error.message : 'Password changed ✔')
+  }
   return (
     <div className="app">
       <header className="top">
@@ -78,7 +87,7 @@ export default function App() {
         <div className="who">
           <div>{me.name || me.email}</div>
           <div className="muted small">{storeName ? `${me.store_code} · ${storeName}` : me.is_admin ? 'Admin' : 'Production'}</div>
-          <button className="link" onClick={() => sb.auth.signOut()}>Sign out</button>
+          <button className="link" onClick={changePassword}>Change password</button> · <button className="link" onClick={() => sb.auth.signOut()}>Sign out</button>
         </div>
       </header>
       <nav className="tabs">

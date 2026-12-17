@@ -46,6 +46,7 @@ export default function Login() {
         <button type="button" className="link" onClick={() => { setMode(mode === 'in' ? 'up' : 'in'); setMsg('') }}>
           {mode === 'in' ? 'First time here? Create your password' : 'I already have a password'}
         </button>
+        {mode === 'in' && <p className="muted small">Forgot your password? Ask Production &amp; Logistics management to reset it.</p>}
       </form>
     </div>
   )
