@@ -10,6 +10,7 @@ import Stock from './pages/Stock.jsx'
 import Admin from './pages/Admin.jsx'
 import Receipt from './pages/Receipt.jsx'
 import Deliveries from './pages/Deliveries.jsx'
+import Analytics from './pages/Analytics.jsx'
 
 function useHash() {
   const [hash, setHash] = useState(location.hash.slice(1) || '')
@@ -60,7 +61,7 @@ export default function App() {
   if (me.store_code) tabs.push(['order', 'New Order'], ['mine', 'My Orders'])
   if (me.is_driver && !me.is_admin) tabs.push(['deliveries', 'My Deliveries'])
   if (prod || ro) tabs.push(['board', 'Order Board'], ['prepare', 'To Prepare'], ['production', 'Production List'], ['stock', 'Westlake Stock'])
-  if (me.is_admin || ro) tabs.push(['admin', 'Admin'])
+  if (me.is_admin || ro) tabs.push(['analytics', 'Analytics'], ['admin', 'Admin'])
 
   const [page, arg] = hash.split('/')
   if (page === 'receipt') return <Receipt id={decodeURIComponent(arg || '')} ref_={ref} />
@@ -68,6 +69,12 @@ export default function App() {
   const storeName = me.store_code ? ref.stores.find((s) => s.code === me.store_code)?.name : null
 
   const props = { me, ref_: ref, reloadRef, ro }
+  const roles = []
+  if (me.is_admin) roles.push('Admin')
+  if (ro) roles.push('View only')
+  if (me.is_production && !me.is_admin) roles.push('Chief of Production')
+  if (me.is_driver && !me.is_admin) roles.push('Driver')
+  if (me.store_code) roles.push(`Store manager · ${me.store_code} ${storeName || ''}`.trim())
   async function changePassword() {
     const p1 = prompt('New password (at least 8 characters):')
     if (p1 === null) return
@@ -88,8 +95,9 @@ export default function App() {
           </div>
         </div>
         <div className="who">
-          <div>{me.name && me.name !== storeName ? me.name : me.email}</div>
-          <div className="muted small">{storeName ? `${me.store_code} · ${storeName}` : me.is_admin ? 'Admin' : ro ? 'View only' : me.is_production ? 'Chief of Production' : me.is_driver ? 'Driver' : ''}</div>
+          <div className="whoname">👤 {me.name || storeName || me.email}</div>
+          <div className="muted small">{me.email}</div>
+          <div className="roles">{roles.map((r) => <span key={r} className="role">{r}</span>)}</div>
           <button className="link" onClick={changePassword}>Change password</button> · <button className="link" onClick={() => sb.auth.signOut()}>Sign out</button>
         </div>
       </header>
@@ -107,6 +115,7 @@ export default function App() {
         {current === 'prepare' && <ToPrepare {...props} />}
         {current === 'production' && <ProductionList {...props} />}
         {current === 'stock' && <Stock {...props} />}
+        {current === 'analytics' && <Analytics {...props} />}
         {current === 'admin' && <Admin {...props} />}
       </main>
     </div>
