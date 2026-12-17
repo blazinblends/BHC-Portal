@@ -5,7 +5,7 @@ import OrderCard from './OrderCard.jsx'
 const NEXT = { Submitted: 'Prepared', Prepared: 'Shipped', Received: 'Closed' }
 const BACK = { Prepared: 'Submitted', Shipped: 'Prepared', Closed: 'Received' }
 
-export default function Board({ me, ref_ }) {
+export default function Board({ me, ref_, ro }) {
   const [orders, setOrders] = useState(null)
   const [show, setShow] = useState('open') // open | closed | cancelled
   const [editing, setEditing] = useState(null)
@@ -50,8 +50,8 @@ export default function Board({ me, ref_ }) {
           <div className="cards">
             {orders.filter((o) => o.store_code === s.code).map((o) => (
               <OrderCard key={o.id} o={o} ref_={ref_} showStore={false}>
-                {BACK[o.status] && <button onClick={() => setStatus(o, BACK[o.status])}>← {BACK[o.status]}</button>}
-                {NEXT[o.status] && <button className="primary" onClick={() => setStatus(o, NEXT[o.status])}>Mark {NEXT[o.status]} →</button>}
+                {!ro && BACK[o.status] && <button onClick={() => setStatus(o, BACK[o.status])}>← {BACK[o.status]}</button>}
+                {!ro && NEXT[o.status] && <button className="primary" onClick={() => setStatus(o, NEXT[o.status])}>Mark {NEXT[o.status]} →</button>}
                 {o.status === 'Shipped' && <span className="muted small">Waiting for store to receive</span>}
                 {['Shipped', 'Received', 'Closed'].includes(o.status) && <a className="btn" href={'#receipt/' + encodeURIComponent(o.id)} target="_blank">🖨 Receipt</a>}
                 {me.is_admin && ['Submitted', 'Prepared', 'Shipped'].includes(o.status) && (

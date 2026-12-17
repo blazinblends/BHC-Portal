@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { sb, check, fmt } from '../lib.js'
 
-export default function Stock({ ref_ }) {
+export default function Stock({ ref_, ro }) {
   const [stock, setStock] = useState(null)
   const [vals, setVals] = useState({})
   const [msg, setMsg] = useState(null)
@@ -34,14 +34,14 @@ export default function Stock({ ref_ }) {
               <tr key={p.id}>
                 <td className="left strong">{p.name}</td>
                 <td>{p.westlake_par}</td>
-                <td><input className="num" type="number" min="0" value={vals[p.id] ?? ''} onChange={(e) => setVals({ ...vals, [p.id]: e.target.value })} /></td>
+                <td><input className="num" type="number" min="0" disabled={ro} value={vals[p.id] ?? ''} onChange={(e) => setVals({ ...vals, [p.id]: e.target.value })} /></td>
                 <td className="left muted small">{s?.counted_at ? fmt(s.counted_at) : '—'}</td>
               </tr>
             )
           })}
         </tbody>
       </table>
-      <div className="actions"><button className="primary" onClick={save}>Save count</button></div>
+      {!ro && <div className="actions"><button className="primary" onClick={save}>Save count</button></div>}
       {msg?.ok && <p className="ok">{msg.ok}</p>}
       {msg?.err && <p className="error">{msg.err}</p>}
     </section>

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { sb, check, loadOrders, fmt, total } from '../lib.js'
 
-export default function ToPrepare({ ref_ }) {
+export default function ToPrepare({ ref_, ro }) {
   const [orders, setOrders] = useState(null)
   const load = async () => setOrders(await loadOrders({ statuses: ['Submitted'] }))
   useEffect(() => { load() }, [])
@@ -31,7 +31,7 @@ export default function ToPrepare({ ref_ }) {
                 <td className="left"><div className="strong">{o.store_code} · {ref_.stores.find((s) => s.code === o.store_code)?.name}</div><div className="muted small">{fmt(o.placed_at)}</div></td>
                 {products.map((p) => <td key={p.id}>{q(o, p) || ''}</td>)}
                 <td className="strong">{total(o)}</td>
-                <td><button className="primary small" onClick={() => prepared(o)}>Prepared ✓</button></td>
+                <td>{!ro && <button className="primary small" onClick={() => prepared(o)}>Prepared ✓</button>}</td>
               </tr>
             ))}
             {!orders.length && <tr><td colSpan={products.length + 3} className="muted">Nothing to prepare 🎉</td></tr>}

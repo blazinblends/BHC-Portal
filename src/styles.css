@@ -81,3 +81,8 @@ main { padding: 20px; max-width: 1200px; margin: 0 auto; }
 
 .grid.orderform { width: 100%; max-width: 860px; }
 .grid.orderform th:first-child { width: 42%; }
+
+fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
+fieldset.ro .actions, fieldset.ro button.primary { display: none; }
+fieldset.ro input:disabled, fieldset.ro select:disabled, input:disabled { background: #f3f1ec; color: var(--ink); opacity: 1; }
+.viewbar { background: var(--yellow-l); border-bottom: 2px solid var(--yellow); padding: 8px 20px; font-weight: 700; font-size: 13px; }

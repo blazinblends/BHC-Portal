@@ -54,17 +54,18 @@ export default function App() {
   if (!me || !ref) return <div className="center muted">Loading…</div>
 
   const prod = me.is_production || me.is_admin
+  const ro = !!me.is_viewer && !me.is_production && !me.is_admin
   const tabs = []
   if (me.store_code) tabs.push(['order', 'New Order'], ['mine', 'My Orders'])
-  if (prod) tabs.push(['board', 'Order Board'], ['prepare', 'To Prepare'], ['production', 'Production List'], ['stock', 'Westlake Stock'])
-  if (me.is_admin) tabs.push(['admin', 'Admin'])
+  if (prod || ro) tabs.push(['board', 'Order Board'], ['prepare', 'To Prepare'], ['production', 'Production List'], ['stock', 'Westlake Stock'])
+  if (me.is_admin || ro) tabs.push(['admin', 'Admin'])
 
   const [page, arg] = hash.split('/')
   if (page === 'receipt') return <Receipt id={decodeURIComponent(arg || '')} ref_={ref} />
   const current = tabs.find((t) => t[0] === page) ? page : tabs[0]?.[0]
   const storeName = me.store_code ? ref.stores.find((s) => s.code === me.store_code)?.name : null
 
-  const props = { me, ref_: ref, reloadRef }
+  const props = { me, ref_: ref, reloadRef, ro }
   async function changePassword() {
     const p1 = prompt('New password (at least 8 characters):')
     if (p1 === null) return
@@ -86,7 +87,7 @@ export default function App() {
         </div>
         <div className="who">
           <div>{me.name && me.name !== storeName ? me.name : me.email}</div>
-          <div className="muted small">{storeName ? `${me.store_code} · ${storeName}` : me.is_admin ? 'Admin' : 'Production'}</div>
+          <div className="muted small">{storeName ? `${me.store_code} · ${storeName}` : me.is_admin ? 'Admin' : ro ? 'View only' : 'Production'}</div>
           <button className="link" onClick={changePassword}>Change password</button> · <button className="link" onClick={() => sb.auth.signOut()}>Sign out</button>
         </div>
       </header>
@@ -95,6 +96,7 @@ export default function App() {
           <a key={k} href={'#' + k} className={k === current ? 'on' : ''}>{label}</a>
         ))}
       </nav>
+      {ro && <div className="viewbar">👁 View only — you can see everything, but changes are made by Production &amp; Logistics management.</div>}
       <main>
         {current === 'order' && <NewOrder {...props} />}
         {current === 'mine' && <MyOrders {...props} />}
