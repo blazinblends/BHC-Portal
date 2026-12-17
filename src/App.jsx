@@ -85,7 +85,7 @@ export default function App() {
           </div>
         </div>
         <div className="who">
-          <div>{me.name || me.email}</div>
+          <div>{me.name && me.name !== storeName ? me.name : me.email}</div>
           <div className="muted small">{storeName ? `${me.store_code} · ${storeName}` : me.is_admin ? 'Admin' : 'Production'}</div>
           <button className="link" onClick={changePassword}>Change password</button> · <button className="link" onClick={() => sb.auth.signOut()}>Sign out</button>
         </div>

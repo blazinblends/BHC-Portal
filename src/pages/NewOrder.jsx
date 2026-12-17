@@ -40,7 +40,7 @@ export default function NewOrder({ me, ref_ }) {
       <h2>New Order</h2>
       <p className="muted">Count what you have on hand. The order is suggested to bring you back to PAR — you can change it.</p>
       {['Seasoning', 'Sauce'].map((cat) => (
-        <table className="grid" key={cat}>
+        <table className="grid orderform" key={cat}>
           <thead>
             <tr><th className="left">{cat === 'Seasoning' ? 'Seasonings (bags)' : 'Sauce concentrates (buckets)'}</th><th>PAR</th><th>On hand</th><th>Suggested</th><th>Order</th></tr>
           </thead>

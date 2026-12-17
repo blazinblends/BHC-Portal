@@ -78,3 +78,6 @@ main { padding: 20px; max-width: 1200px; margin: 0 auto; }
 @media (max-width: 640px) {
   main { padding: 12px; } .brand img { height: 40px; } .b2 { display: none; } .grid { font-size: 14px; } input.num { width: 64px; }
 }
+
+.grid.orderform { width: 100%; max-width: 860px; }
+.grid.orderform th:first-child { width: 42%; }
