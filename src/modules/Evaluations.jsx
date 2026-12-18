@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import Icon from '../Icon.jsx'
 import { sb, check, fmtDate } from '../lib.js'
 import { SearchBox } from '../pages/IngredientCost.jsx'
+import Photos, { removePhotos, BUCKET } from './Photos.jsx'
 
 const TZ = 'America/Chicago'
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: TZ })
@@ -102,7 +103,11 @@ function List({ ref_, readAll, canScore, me, isAdmin }) {
   }
   async function delDraft(r) {
     if (!await ask.confirm(`Delete the draft for ${r.store_code} from ${dmy(r.eval_date)}? This can’t be undone.`)) return
-    try { check(await sb.from('evaluations').delete().eq('id', r.id)); setMsg('Draft deleted.'); load() } catch (e) { ask.alert(e.message) }
+    try {
+      const { data: files } = await sb.storage.from(BUCKET).list(String(r.id), { limit: 1000 })
+      if (files?.length) await removePhotos(files.map((f) => r.id + '/' + f.name))
+      check(await sb.from('evaluations').delete().eq('id', r.id))
+      setMsg('Draft deleted.'); load() } catch (e) { ask.alert(e.message) }
   }
   useEffect(() => { load() }, [])
   if (err) return <p className="error">{err}</p>
@@ -243,7 +248,11 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
     location.hash = '#eval/list'
   }
   async function reopen() { if (await ask.confirm('Reopen this scorecard? It goes back to draft and the store stops seeing it.')) { try { check(await sb.rpc('reopen_evaluation', { p_id: id })); load() } catch (x) { ask.alert(x.message) } } }
-  async function del() { if (await ask.confirm('Delete this scorecard? This can’t be undone.')) { try { check(await sb.from('evaluations').delete().eq('id', id)); location.hash = '#eval/list' } catch (x) { ask.alert(x.message) } } }
+  async function del() { if (await ask.confirm('Delete this scorecard? This can’t be undone.')) { try {
+    const { data: files } = await sb.storage.from(BUCKET).list(String(id), { limit: 1000 })
+    if (files?.length) await removePhotos(files.map((f) => id + '/' + f.name))
+    check(await sb.from('evaluations').delete().eq('id', id))
+    location.hash = '#eval/list' } catch (x) { ask.alert(x.message) } } }
   async function acknowledge() { try { check(await sb.rpc('acknowledge_evaluation', { p_id: id, p_comment: ack })); load() } catch (x) { ask.alert(x.message) } }
 
   return (
@@ -293,10 +302,14 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
                 {devs.length > 0 && <ol className="devs">{devs.map((d, i) => (
                   <li key={i}>{editable ? <span className="devrow">
                     <input value={d.note || ''} placeholder="What was found" autoFocus={!d.note}
-                      onChange={(x) => saveLine(l, { deviations: devs.map((y, j) => (j === i ? { note: x.target.value } : y)) }, true)}
+                      onChange={(x) => saveLine(l, { deviations: devs.map((y, j) => (j === i ? { ...y, note: x.target.value } : y)) }, true)}
                       onBlur={() => saveLine(l, {})} />
-                    <button className="link small" aria-label="Remove deviation" onClick={() => { const rest = devs.filter((_, j) => j !== i); saveLine(l, { deviations: rest, checked: rest.length > 0 }) }}><Icon name="x" size={16} /></button>
-                  </span> : d.note}</li>))}</ol>}
+                    <button className="link small" aria-label="Remove deviation" onClick={async () => {
+                      if ((d.photos || []).length && !await ask.confirm('Remove this deviation and its photos?')) return
+                      removePhotos(d.photos); const rest = devs.filter((_, j) => j !== i); saveLine(l, { deviations: rest, checked: rest.length > 0 }) }}><Icon name="x" size={16} /></button>
+                  </span> : d.note}
+                  <Photos evalId={id} paths={d.photos || []} editable={editable}
+                    onChange={(ph) => saveLine(l, { deviations: devs.map((y, j) => (j === i ? { ...y, photos: ph } : y)) })} /></li>))}</ol>}
                 {!editable && !devs.length && <p className="small ok"><Icon name="done" size={14} /> No deviations found</p>}
                 {editable && <div className="actions devactions">
                   {!devs.length && <button className={'small nodev' + (l.checked ? ' on' : '')} aria-pressed={!!l.checked} onClick={() => saveLine(l, { checked: !l.checked })}>
