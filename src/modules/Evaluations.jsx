@@ -9,12 +9,25 @@ const today = () => new Date().toLocaleDateString('en-CA', { timeZone: TZ })
 const dmy = (d) => (d ? new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '')
 
 // scales from the Master Copy
+// total score in % (out of 100)
 export function totalBand(t) {
-  if (t == null) return { label: '—', cls: 'b-none' }
-  if (t < 6) return { label: 'Critical', cls: 'b-bad' }
-  if (t < 7.5) return { label: 'At risk', cls: 'b-warn' }
-  if (t < 9) return { label: 'Acceptable', cls: 'b-ok' }
+  if (t == null || isNaN(t)) return { label: '—', cls: 'b-none' }
+  if (t < 60) return { label: 'Critical', cls: 'b-bad' }
+  if (t < 75) return { label: 'At risk', cls: 'b-warn' }
+  if (t < 90) return { label: 'Acceptable', cls: 'b-ok' }
   return { label: 'Excellent', cls: 'b-top' }
+}
+export const pctOf = (r) => (r.total_pct != null ? Number(r.total_pct) : r.total != null ? Number(r.total) * 10 : null)
+const pctTxt = (v, d = 1) => (v == null || isNaN(v) ? '—' : Number(v).toFixed(d) + '%')
+const num = (v) => (v === '' || v == null ? null : Number(v))
+// score of one aspect (0–10): metric vs target, or 10 minus points per deviation
+export function lineScore(l) {
+  const pts = Number(l.pts_per_unit ?? 1)
+  if (l.kind === 'metric') {
+    if (l.actual == null || l.actual === '') return null
+    return Math.max(0, Math.min(10, 10 - Math.max(0, Number(l.actual) - Number(l.target)) * pts))
+  }
+  return Math.max(0, 10 - (l.deviations || []).length * pts)
 }
 export function scoreBand(s) {
   if (s == null) return { label: '', cls: 'b-none' }
@@ -25,8 +38,8 @@ export function scoreBand(s) {
 }
 const Band = ({ b }) => <span className={'band ' + b.cls}>{b.label}</span>
 const partial = (scores) => {
-  const done = scores.filter((s) => s.score != null)
-  return { done: done.length, of: scores.length, total: done.reduce((t, s) => t + Number(s.score) * Number(s.weight), 0) / 100, max: done.reduce((t, s) => t + Number(s.weight), 0) / 10 }
+  const done = scores.map((x) => ({ ...x, sc: lineScore(x) })).filter((x) => x.sc != null)
+  return { done: done.length, of: scores.length, pct: done.reduce((t, x) => t + x.sc * Number(x.weight), 0) / 10, max: done.reduce((t, x) => t + Number(x.weight), 0) }
 }
 
 export default function Evaluations({ me, ref_, route }) {
@@ -105,10 +118,10 @@ function List({ ref_, readAll, canScore, me }) {
       {!shown.length && <p className="muted">No scorecards yet.</p>}
       <div className="evallist">
         {shown.map((r) => {
-          const b = totalBand(r.total == null ? null : Number(r.total))
+          const b = totalBand(pctOf(r))
           return (
             <a key={r.id} href={'#eval/card/' + r.id} className="evalrow">
-              <div className={'evalscore ' + b.cls}>{r.status === 'draft' ? <span className="small">Draft</span> : Number(r.total).toFixed(1)}</div>
+              <div className={'evalscore ' + b.cls}>{r.status === 'draft' ? <span className="small">Draft</span> : pctTxt(pctOf(r), 0)}</div>
               <div className="evalmain">
                 <b>{r.store_code} · {storeName(r.store_code)}</b>
                 <span className="muted small">{dmy(r.eval_date)} · Manager: {r.manager_name || '—'} · By {r.evaluator_name || r.evaluator_email}</span>
@@ -179,21 +192,29 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
   const editable = e.status === 'draft' && (e.evaluator_email === me.email || isAdmin)
   const storeName = ref_.stores.find((s) => s.code === e.store_code)?.name || ''
   const p = partial(scores)
-  const total = e.status === 'submitted' ? Number(e.total) : p.done === p.of ? p.total : null
+  const total = e.status === 'submitted' ? pctOf(e) : p.done === p.of ? p.pct : null
 
-  async function setScore(s, patch) {
-    const next = scores.map((x) => (x.aspect_name === s.aspect_name ? { ...x, ...patch } : x))
-    setScores(next); setSaving('Saving…')
-    try { check(await sb.from('evaluation_scores').update(patch).eq('evaluation_id', id).eq('aspect_name', s.aspect_name)); setSaving('Saved') }
-    catch (x) { setSaving(''); alert(x.message) }
+  // save one aspect: its inputs plus the score they give
+  async function saveLine(l, patch, local = false) {
+    const next = { ...l, ...patch }
+    setScores((all) => all.map((x) => (x.aspect_name === l.aspect_name ? next : x)))
+    if (local) return
+    setSaving('Saving…')
+    try {
+      const { deviations, actual, period, comment } = next
+      check(await sb.from('evaluation_scores').update({ deviations, actual: num(actual), period: period || null, comment: comment || null, score: lineScore(next) })
+        .eq('evaluation_id', id).eq('aspect_name', l.aspect_name))
+      setSaving('Saved')
+    } catch (x) { setSaving(''); alert(x.message) }
   }
   async function setHead(patch) {
     setE({ ...e, ...patch }); setSaving('Saving…')
     try { check(await sb.from('evaluations').update(patch).eq('id', id)); setSaving('Saved') } catch (x) { setSaving(''); alert(x.message) }
   }
   async function submit() {
-    if (p.done < p.of) return alert(`Score every aspect first (${p.of - p.done} missing).`)
-    if (!confirm(`Submit this scorecard with a total of ${p.total.toFixed(2)} / 10? After this the store can see it, and only an admin can reopen it.`)) return
+    if (p.done < p.of) return alert('Type the actual % for: ' + scores.filter((x) => lineScore(x) == null).map((x) => x.aspect_name).join(', '))
+    if (scores.some((x) => (x.deviations || []).some((d) => !d.note?.trim()))) return alert('Describe every deviation (or remove the empty ones) before submitting.')
+    if (!confirm(`Submit this scorecard with a total of ${p.pct.toFixed(1)}%? After this the store can see it, and only an admin can reopen it.`)) return
     try { check(await sb.rpc('submit_evaluation', { p_id: id })); load() } catch (x) { alert(x.message) }
   }
   async function reopen() { if (confirm('Reopen this scorecard? It goes back to draft and the store stops seeing it.')) { try { check(await sb.rpc('reopen_evaluation', { p_id: id })); load() } catch (x) { alert(x.message) } } }
@@ -208,7 +229,7 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
           <h2>{e.store_code} · {storeName}</h2>
           <div className="muted small">{dmy(e.eval_date)} · By {e.evaluator_name || e.evaluator_email}{e.status === 'draft' ? ' · Draft' : ''}</div>
         </div>
-        <div className={'bigtotal ' + totalBand(total).cls}><div>{total == null ? '—' : total.toFixed(2)}<span>/10</span></div><Band b={totalBand(total)} /></div>
+        <div className={'bigtotal ' + totalBand(total).cls}><div>{total == null ? '—' : total.toFixed(1)}<span>%</span></div><Band b={totalBand(total)} /></div>
       </div>
       {editable ? (
         <div className="inline">
@@ -218,26 +239,43 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
       ) : <p><b>Store manager:</b> {e.manager_name || '—'}</p>}
 
       <div className="aspects">
-        {scores.map((s) => {
-          const sb_ = scoreBand(s.score == null ? null : Number(s.score))
+        {scores.map((l) => {
+          const sc = e.status === 'submitted' && l.score != null ? Number(l.score) : lineScore(l)
+          const b = scoreBand(sc)
+          const devs = l.deviations || []
+          const pts = Number(l.pts_per_unit ?? 1)
           return (
-            <div key={s.aspect_name} className="aspect">
+            <div key={l.aspect_name} className="aspect">
               <div className="aspecthead">
-                <div><b>{s.aspect_name}</b> <span className="muted small">· {Number(s.weight)}%</span><div className="muted small">{s.description}</div></div>
-                <div className={'aspectscore ' + sb_.cls}>{s.score == null ? '—' : Number(s.score)}<Band b={sb_} /></div>
+                <div><b>{l.aspect_name}</b> <span className="muted small">· weight {Number(l.weight)}%</span></div>
+                <div className={'aspectscore ' + b.cls}><div>{sc == null ? '—' : +sc.toFixed(1)}<span className="small muted">/10</span></div><Band b={b} /></div>
               </div>
-              {editable ? <>
-                <div className="scorebtns" role="group" aria-label={'Score for ' + s.aspect_name}>
-                  {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
-                    <button key={n} className={'sb ' + (Number(s.score) === n && s.score != null ? 'on ' + scoreBand(n).cls : '')} aria-pressed={Number(s.score) === n && s.score != null}
-                      onClick={() => setScore(s, { score: n })}>{n}</button>))}
-                </div>
-                <textarea rows="2" placeholder="Comments / notes" value={s.comment || ''} onChange={(x) => setScores(scores.map((y) => (y.aspect_name === s.aspect_name ? { ...y, comment: x.target.value } : y)))}
-                  onBlur={(x) => setScore(s, { comment: x.target.value || null })} />
+              {l.description && <p className="criteria">{l.description}</p>}
+              {l.kind === 'metric' ? <>
+                <p className="small muted rule">Target {Number(l.target)}% · loses {pts} point{pts === 1 ? '' : 's'} per 1% over</p>
+                {editable ? (
+                  <div className="inline">
+                    <label>Actual %<input className="num" type="number" inputMode="decimal" step="0.1" min="0" max="100" value={l.actual ?? ''}
+                      onChange={(x) => saveLine(l, { actual: x.target.value }, true)} onBlur={(x) => saveLine(l, { actual: x.target.value })} /></label>
+                    <label>P&amp;L month<input type="month" value={l.period || ''} onChange={(x) => saveLine(l, { period: x.target.value })} /></label>
+                  </div>
+                ) : <p className="metricline"><b>{l.actual != null ? Number(l.actual) + '%' : '—'}</b> vs target {Number(l.target)}%{l.period ? <span className="muted small"> · {l.period}</span> : null}
+                  {l.actual != null && Number(l.actual) > Number(l.target) && <span className="down small"> · {(Number(l.actual) - Number(l.target)).toFixed(1)}% over</span>}</p>}
+                {l.actual != null && l.actual !== '' && Number(l.target) - Number(l.actual) > 3 && <p className="notice small">More than 3% under target: check portions.</p>}
               </> : <>
-                <div className="scorebar"><div className={sb_.cls} style={{ width: `${(Number(s.score || 0) / 10) * 100}%` }} /></div>
-                {s.comment && <p className="aspectnote">{s.comment}</p>}
+                <p className="small muted rule">Starts at 10 · loses {pts} point{pts === 1 ? '' : 's'} per deviation found</p>
+                {devs.length > 0 && <ol className="devs">{devs.map((d, i) => (
+                  <li key={i}>{editable ? <span className="devrow">
+                    <input value={d.note || ''} placeholder="What was found" autoFocus={!d.note}
+                      onChange={(x) => saveLine(l, { deviations: devs.map((y, j) => (j === i ? { note: x.target.value } : y)) }, true)}
+                      onBlur={() => saveLine(l, {})} />
+                    <button className="link small" aria-label="Remove deviation" onClick={() => saveLine(l, { deviations: devs.filter((_, j) => j !== i) })}><Icon name="x" size={16} /></button>
+                  </span> : d.note}</li>))}</ol>}
+                {!editable && !devs.length && <p className="small ok"><Icon name="done" size={14} /> No deviations found</p>}
+                {editable && <div className="actions"><button className="small" onClick={() => saveLine(l, { deviations: [...devs, { note: '' }] }, true)}>+ Add deviation</button></div>}
               </>}
+              {editable ? <textarea rows="2" placeholder="Comments (optional)" value={l.comment || ''} onChange={(x) => saveLine(l, { comment: x.target.value }, true)} onBlur={() => saveLine(l, {})} />
+                : l.comment && <p className="aspectnote">{l.comment}</p>}
             </div>
           )
         })}
@@ -246,7 +284,7 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
       {editable ? <>
         <label>Summary for the store (optional)<textarea rows="3" value={e.summary || ''} onChange={(x) => setE({ ...e, summary: x.target.value })} onBlur={(x) => setHead({ summary: x.target.value || null })} placeholder="Main wins and what to fix before the next visit" /></label>
         <div className="submitbar">
-          <div><div className="big">{p.done}/{p.of} scored</div><div className="small muted">{saving}{p.done ? ` · so far ${p.total.toFixed(2)} of ${p.max.toFixed(1)} possible` : ''}</div></div>
+          <div><div className="big">{p.done === p.of ? p.pct.toFixed(1) + '%' : `${p.done}/${p.of} ready`}</div><div className="small muted">{saving}{p.done < p.of ? ' · type the actual % for Food Cost and Labor' : ''}</div></div>
           <div className="actions"><button className="danger" onClick={del}>Delete draft</button><button className="primary" onClick={submit}><Icon name="check" /> Submit scorecard</button></div>
         </div>
       </> : <>
@@ -282,7 +320,7 @@ function Trends({ ref_, readAll, myStore }) {
     ;(async () => {
       try {
         const ev = check(await sb.from('evaluations').select('*').eq('status', 'submitted').order('eval_date'))
-        setRows(ev)
+        setRows(ev.map((r) => ({ ...r, pct: pctOf(r) })))
         if (ev.length) setScores(check(await sb.from('evaluation_scores').select('evaluation_id, aspect_name, sort, score, weight').in('evaluation_id', ev.map((x) => x.id))))
       } catch (e) { setErr(e.message) }
     })()
@@ -300,8 +338,8 @@ function Trends({ ref_, readAll, myStore }) {
     const list = rows.filter((r) => r.store_code === s.code)
     const last = list[list.length - 1], prev = list[list.length - 2]
     const inPeriod = ev.filter((r) => r.store_code === s.code)
-    return { s, last, prev, avg: inPeriod.reduce((t, r) => t + Number(r.total), 0) / inPeriod.length, n: inPeriod.length }
-  }).sort((a, b) => Number(b.last.total) - Number(a.last.total))
+    return { s, last, prev, avg: inPeriod.reduce((t, r) => t + r.pct, 0) / inPeriod.length, n: inPeriod.length }
+  }).sort((a, b) => b.last.pct - a.last.pct)
 
   const aspects = [...new Map(scores.map((x) => [x.aspect_name, x.sort])).entries()].sort((a, b) => a[1] - b[1]).map((x) => x[0])
   const avg = (code, asp) => {
@@ -311,7 +349,7 @@ function Trends({ ref_, readAll, myStore }) {
   }
   const managers = [...new Set(ev.filter((r) => r.manager_name).map((r) => r.manager_name.trim()))].map((m) => {
     const list = ev.filter((r) => (r.manager_name || '').trim() === m)
-    return { m, n: list.length, avg: list.reduce((t, r) => t + Number(r.total), 0) / list.length, last: list[list.length - 1], stores: [...new Set(list.map((r) => r.store_code))] }
+    return { m, n: list.length, avg: list.reduce((t, r) => t + r.pct, 0) / list.length, last: list[list.length - 1], stores: [...new Set(list.map((r) => r.store_code))] }
   }).sort((a, b) => b.avg - a.avg)
 
   return (
@@ -324,8 +362,8 @@ function Trends({ ref_, readAll, myStore }) {
       {!ev.length ? <p className="muted">No submitted scorecards in this period yet.</p> : <>
         <div className="kpis">
           <div className="kpi"><div className="muted small">Scorecards</div><div className="kv">{ev.length}</div></div>
-          <div className="kpi"><div className="muted small">Average score</div><div className="kv">{(ev.reduce((t, r) => t + Number(r.total), 0) / ev.length).toFixed(2)}</div></div>
-          <div className="kpi"><div className="muted small">Stores at risk or critical (latest)</div><div className="kv">{ranking.filter((x) => Number(x.last.total) < 7.5).length}</div></div>
+          <div className="kpi"><div className="muted small">Average score</div><div className="kv">{(ev.reduce((t, r) => t + r.pct, 0) / ev.length).toFixed(1)}%</div></div>
+          <div className="kpi"><div className="muted small">Stores at risk or critical (latest)</div><div className="kv">{ranking.filter((x) => x.last.pct < 75).length}</div></div>
         </div>
         <div className="chartcard">
           <h3>Total score over time</h3>
@@ -336,11 +374,11 @@ function Trends({ ref_, readAll, myStore }) {
           <div className="scroll"><table className="grid">
             <thead><tr><th className="left">Store</th><th>Latest</th><th>Rating</th><th>Change</th><th>Avg (period)</th><th>Visits</th><th className="left">Manager</th></tr></thead>
             <tbody>{ranking.map(({ s, last, prev, avg: a, n }) => {
-              const d = prev ? Number(last.total) - Number(prev.total) : null
+              const d = prev ? last.pct - prev.pct : null
               return <tr key={s.code}><td className="left"><i className="dot" style={{ background: color(s.code) }} /> {s.code} · {s.name}</td>
-                <td className="strong"><a href={'#eval/card/' + last.id}>{Number(last.total).toFixed(2)}</a></td><td><Band b={totalBand(Number(last.total))} /></td>
-                <td className={d == null ? 'muted' : d >= 0 ? 'up' : 'down'}>{d == null ? '—' : (d >= 0 ? '▲ ' : '▼ ') + Math.abs(d).toFixed(2)}</td>
-                <td>{a.toFixed(2)}</td><td>{n}</td><td className="left">{last.manager_name || '—'}</td></tr>
+                <td className="strong"><a href={'#eval/card/' + last.id}>{pctTxt(last.pct)}</a></td><td><Band b={totalBand(last.pct)} /></td>
+                <td className={d == null ? 'muted' : d >= 0 ? 'up' : 'down'}>{d == null ? '—' : (d >= 0 ? '▲ ' : '▼ ') + Math.abs(d).toFixed(1) + ' pts'}</td>
+                <td>{pctTxt(a)}</td><td>{n}</td><td className="left">{last.manager_name || '—'}</td></tr>
             })}</tbody>
           </table></div>
         </div>
@@ -356,7 +394,7 @@ function Trends({ ref_, readAll, myStore }) {
           <h3>By manager</h3>
           <div className="scroll"><table className="grid">
             <thead><tr><th className="left">Manager</th><th>Visits</th><th>Average</th><th>Latest</th><th className="left">Store(s)</th></tr></thead>
-            <tbody>{managers.map((x) => <tr key={x.m}><td className="left">{x.m}</td><td>{x.n}</td><td className="strong">{x.avg.toFixed(2)}</td><td>{Number(x.last.total).toFixed(2)}</td><td className="left">{x.stores.join(', ')}</td></tr>)}</tbody>
+            <tbody>{managers.map((x) => <tr key={x.m}><td className="left">{x.m}</td><td>{x.n}</td><td className="strong">{pctTxt(x.avg)}</td><td>{pctTxt(x.last.pct)}</td><td className="left">{x.stores.join(', ')}</td></tr>)}</tbody>
           </table></div>
         </div>}
       </>}
@@ -366,28 +404,28 @@ function Trends({ ref_, readAll, myStore }) {
 
 function Lines({ ev, stores, color, name }) {
   const [tip, setTip] = useState(null)
-  const W = 900, H = 260, L = 34, R = 14, T = 12, B = 30
+  const W = 900, H = 260, L = 46, R = 14, T = 12, B = 30
   const t0 = new Date(ev[0].eval_date).getTime(), t1 = Math.max(t0 + 86400000 * 7, new Date(ev[ev.length - 1].eval_date).getTime())
   const x = (d) => L + ((new Date(d).getTime() - t0) / (t1 - t0)) * (W - L - R)
-  const y = (v) => T + (1 - v / 10) * (H - T - B)
+  const y = (v) => T + (1 - v / 100) * (H - T - B)
   const ticks = []; { const d = new Date(t0); d.setDate(1); while (d.getTime() <= t1) { if (d.getTime() >= t0) ticks.push(new Date(d)); d.setMonth(d.getMonth() + 1) } }
   return (
     <div className="linechart">
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Total score over time by store">
-        {[0, 2, 4, 6, 7.5, 8, 10].map((v) => <g key={v}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} className={v === 7.5 || v === 6 ? 'gl ref' : 'gl'} /><text x={L - 6} y={y(v) + 4} textAnchor="end" className="ax">{v}</text></g>)}
+        {[0, 20, 40, 60, 75, 90, 100].map((v) => <g key={v}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} className={v === 75 || v === 60 ? 'gl ref' : 'gl'} /><text x={L - 6} y={y(v) + 4} textAnchor="end" className="ax">{v}%</text></g>)}
         {ticks.map((d) => <text key={+d} x={x(d)} y={H - 8} textAnchor="middle" className="ax">{d.toLocaleDateString('en-US', { month: 'short' })}</text>)}
         {stores.map((s) => {
           const pts = ev.filter((r) => r.store_code === s.code)
           return <g key={s.code}>
-            <polyline fill="none" stroke={color(s.code)} strokeWidth="2.5" points={pts.map((r) => `${x(r.eval_date)},${y(Number(r.total))}`).join(' ')} />
-            {pts.map((r) => <circle key={r.id} cx={x(r.eval_date)} cy={y(Number(r.total))} r="5" fill={color(s.code)} stroke="#fff" strokeWidth="1.5"
-              onMouseMove={(e) => setTip({ x: e.clientX, y: e.clientY, text: `${s.code} · ${dmy(r.eval_date)}: ${Number(r.total).toFixed(2)}` })} onMouseLeave={() => setTip(null)}
+            <polyline fill="none" stroke={color(s.code)} strokeWidth="2.5" points={pts.map((r) => `${x(r.eval_date)},${y(r.pct)}`).join(' ')} />
+            {pts.map((r) => <circle key={r.id} cx={x(r.eval_date)} cy={y(r.pct)} r="5" fill={color(s.code)} stroke="#fff" strokeWidth="1.5"
+              onMouseMove={(e) => setTip({ x: e.clientX, y: e.clientY, text: `${s.code} · ${dmy(r.eval_date)}: ${r.pct.toFixed(1)}%` })} onMouseLeave={() => setTip(null)}
               onClick={() => { location.hash = '#eval/card/' + r.id }} style={{ cursor: 'pointer' }} />)}
           </g>
         })}
       </svg>
       <div className="legend">{stores.map((s) => <span key={s.code}><i style={{ background: color(s.code) }} />{s.code} · {name(s.code)}</span>)}</div>
-      <p className="muted small">Dashed lines: 6 (below is Critical) and 7.5 (below is At risk). Tap a dot to open that scorecard.</p>
+      <p className="muted small">Dashed lines: 60% (below is Critical) and 75% (below is At risk). Tap a dot to open that scorecard.</p>
       {tip && <div className="tip" style={{ left: tip.x + 12, top: tip.y + 12 }}>{tip.text}</div>}
     </div>
   )
@@ -411,45 +449,65 @@ function Aspects() {
   const load = async () => setRows(check(await sb.from('eval_aspects').select('*').order('sort')).map((r) => ({ ...r })))
   useEffect(() => { load() }, [])
   if (!rows) return <p className="muted">Loading…</p>
-  const active = rows.filter((r) => r.active && !r._del)
-  const sum = active.reduce((t, r) => t + Number(r.weight || 0), 0)
+  const live = rows.filter((r) => !r._del && r.active)
+  const sum = Math.round(live.reduce((t, r) => t + Number(r.weight || 0), 0) * 100) / 100
+  const gap = Math.round((100 - sum) * 100) / 100
   const set = (i, k, v) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)))
   const move = (i, d) => { const j = i + d; if (j < 0 || j >= rows.length) return; const n = [...rows]; [n[i], n[j]] = [n[j], n[i]]; setRows(n) }
   async function save() {
     try {
-      if (Math.abs(sum - 100) > 0.001) throw new Error(`The weights of the active aspects must add up to 100% (now ${sum}%).`)
-      for (const r of rows.filter((r) => r._del && r.id)) check(await sb.from('eval_aspects').update({ active: false }).eq('id', r.id))
-      const keep = rows.filter((r) => !r._del).map((r, i) => ({ ...(r.id ? { id: r.id } : {}), name: r.name.trim(), description: r.description || null, weight: Number(r.weight || 0), sort: i + 1, active: r.active }))
-      if (keep.some((r) => !r.name)) throw new Error('Every aspect needs a name.')
-      const upd = keep.filter((r) => r.id), ins = keep.filter((r) => !r.id)
+      const keep = rows.filter((r) => !r._del)
+      if (keep.some((r) => !r.name?.trim())) throw new Error('Every aspect needs a name.')
+      const zero = keep.filter((r) => r.active && !(Number(r.weight) > 0))
+      if (zero.length) throw new Error(`Give a weight to: ${zero.map((r) => r.name).join(', ')}.`)
+      if (gap !== 0) throw new Error(gap > 0 ? `The weights add up to ${sum}%: ${gap}% is still missing.` : `The weights add up to ${sum}%: ${-gap}% too much.`)
+      if (keep.some((r) => !(Number(r.pts_per_unit) > 0))) throw new Error('Points lost must be more than 0.')
+      if (keep.some((r) => r.kind === 'metric' && !(Number(r.target) > 0))) throw new Error('Food Cost and Labor need a target.')
+      for (const r of rows.filter((r) => r._del && r.id && !r.locked)) check(await sb.from('eval_aspects').update({ active: false }).eq('id', r.id))
+      const out = keep.map((r, i) => ({ ...(r.id ? { id: r.id } : {}), name: r.name.trim(), description: r.description || null, weight: Number(r.weight), sort: i + 1,
+        active: r.locked ? true : !!r.active, kind: r.kind || 'deviations', pts_per_unit: Number(r.pts_per_unit), target: r.kind === 'metric' ? Number(r.target) : null }))
+      const upd = out.filter((r) => r.id), ins = out.filter((r) => !r.id)
       if (upd.length) check(await sb.from('eval_aspects').upsert(upd))
       if (ins.length) check(await sb.from('eval_aspects').insert(ins))
-      setM({ ok: 'Saved. New scorecards use these aspects and weights; scorecards already started keep theirs.' }); load()
+      setM({ ok: 'Saved. New scorecards use these aspects; scorecards already started keep theirs.' }); load()
     } catch (e) { setM({ err: e.message }) }
   }
   return (
     <>
-      <p className="muted">Add, remove or reorder aspects, and change their names, descriptions and weights. Press Save when done. Changes apply to new scorecards only. Scorecards already started keep the weights they had, so the history stays comparable.</p>
+      <p className="muted">Food Cost and Labor % are fixed: change their target, points and weight. The other aspects can be added, removed, reordered and edited. The weights of the active aspects must add up to 100%. Changes apply to new scorecards only.</p>
       <div className="aspectedit">
         {rows.map((r, i) => r._del ? null : (
           <div key={r.id || 'n' + i} className={'ingcard' + (r.active ? '' : ' muted')}>
             <div className="inline">
-              <label style={{ flex: '2 1 200px' }}>Aspect<input value={r.name} onChange={(e) => set(i, 'name', e.target.value)} /></label>
+              {r.locked ? <div className="lockedname"><b>{r.name}</b> <span className="role">Fixed · metric</span></div>
+                : <label style={{ flex: '2 1 200px' }}>Aspect<input value={r.name} onChange={(e) => set(i, 'name', e.target.value)} placeholder="e.g. Drive-thru" /></label>}
               <label>Weight %<input className="num sm" type="number" min="0" max="100" step="any" value={r.weight} onChange={(e) => set(i, 'weight', e.target.value)} /></label>
-              <label className="check"><input type="checkbox" checked={r.active} onChange={(e) => set(i, 'active', e.target.checked)} /> Active</label>
+              {!r.locked && <label className="check"><input type="checkbox" checked={r.active} onChange={(e) => set(i, 'active', e.target.checked)} /> Active</label>}
               <span className="reorder">
                 <button className="small" onClick={() => move(i, -1)} aria-label={'Move ' + r.name + ' up'}>▲</button>
                 <button className="small" onClick={() => move(i, 1)} aria-label={'Move ' + r.name + ' down'}>▼</button>
-                <button className="small danger" onClick={() => { if (confirm(`Remove “${r.name || 'this aspect'}” from new scorecards? Past scorecards keep it.`)) set(i, '_del', true) }} aria-label={'Remove ' + r.name}><Icon name="x" size={16} /></button>
+                {!r.locked && <button className="small danger" onClick={() => { if (confirm(`Remove “${r.name || 'this aspect'}” from new scorecards? Past scorecards keep it.`)) set(i, '_del', true) }} aria-label={'Remove ' + r.name}><Icon name="x" size={16} /></button>}
               </span>
             </div>
-            <label>What is being evaluated<input value={r.description || ''} onChange={(e) => set(i, 'description', e.target.value)} /></label>
+            {r.kind === 'metric' ? (
+              <div className="inline">
+                <label>Target %<input className="num sm" type="number" min="0" max="100" step="0.1" value={r.target ?? ''} onChange={(e) => set(i, 'target', e.target.value)} /></label>
+                <label>Points lost per 1% over target<input className="num sm" type="number" min="0" step="0.5" value={r.pts_per_unit} onChange={(e) => set(i, 'pts_per_unit', e.target.value)} /></label>
+              </div>
+            ) : (
+              <div className="inline">
+                <label>Points lost per deviation<input className="num sm" type="number" min="0" step="0.5" value={r.pts_per_unit} onChange={(e) => set(i, 'pts_per_unit', e.target.value)} /></label>
+              </div>
+            )}
+            <label>Criteria (shown to the store)<textarea rows="2" value={r.description || ''} onChange={(e) => set(i, 'description', e.target.value)} placeholder="What is checked, and what counts as a deviation" /></label>
           </div>
         ))}
       </div>
       <div className="submitbar">
-        <div><div className={'big ' + (Math.abs(sum - 100) > 0.001 ? 'down' : 'up')}>{sum}%</div><div className="small muted">must be 100%</div></div>
-        <div className="actions"><button onClick={() => setRows([...rows, { name: '', description: '', weight: 0, active: true }])}>+ Aspect</button><button className="primary" onClick={save}><Icon name="check" /> Save</button></div>
+        <div><div className={'big ' + (gap === 0 ? 'up' : 'down')}>{sum}%</div>
+          <div className="small muted">{gap === 0 ? 'Adds up to 100%' : gap > 0 ? `${gap}% missing` : `${-gap}% too much`}</div></div>
+        <div className="actions"><button onClick={() => setRows([...rows, { name: '', description: '', weight: '', active: true, kind: 'deviations', pts_per_unit: 1 }])}>+ Aspect</button>
+          <button className="primary" onClick={save}><Icon name="check" /> Save</button></div>
       </div>
       {m && <p className={m.err ? 'error' : 'ok'}>{m.err || m.ok}</p>}
     </>

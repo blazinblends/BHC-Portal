@@ -280,3 +280,12 @@ button .icon, .btn .icon { margin-right: 2px; }
 .grid tr.inactive td { opacity: .55; }
 .modcheck { border: 2px solid var(--ink); border-radius: 10px; padding: 8px 12px; background: #fff; }
 .grid.access .role { margin-left: 6px; }
+.criteria { margin: 0; font-size: 14px; color: #3d3833; background: #faf6ee; border-left: 0; border-radius: 8px; padding: 8px 10px; }
+.rule { margin: 0; }
+.devs { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; }
+.devs li { font-size: 14.5px; }
+.devrow { display: flex; gap: 6px; align-items: center; } .devrow input { flex: 1; min-width: 0; margin: 0; }
+.metricline { margin: 0; font-size: 16px; }
+.lockedname { flex: 2 1 200px; display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.aspectscore .small { font-size: 12px; font-weight: 600; }
+.ingcard textarea { width: 100%; box-sizing: border-box; font: inherit; }
