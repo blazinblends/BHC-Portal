@@ -12,6 +12,7 @@ import Admin from './pages/Admin.jsx'
 import Receipt from './pages/Receipt.jsx'
 import Deliveries from './pages/Deliveries.jsx'
 import Analytics from './pages/Analytics.jsx'
+import { Desktop, Menu, Access, loadWorkspace } from './Workspace.jsx'
 
 function useHash() {
   const [hash, setHash] = useState(location.hash.slice(1) || '')
@@ -28,6 +29,8 @@ export default function App() {
   const [me, setMe] = useState(null)
   const [ref, setRef] = useState(null)
   const [err, setErr] = useState('')
+  const [ws, setWs] = useState(null)
+  const [menu, setMenu] = useState(false)
   const hash = useHash()
 
   useEffect(() => {
@@ -37,6 +40,7 @@ export default function App() {
   }, [])
 
   const reloadRef = useCallback(async () => setRef(await loadRef()), [])
+  const reloadWs = useCallback(async () => { if (session) setWs(await loadWorkspace(session.user.email.toLowerCase())) }, [session])
 
   useEffect(() => {
     if (!session) { setMe(null); return }
@@ -46,7 +50,7 @@ export default function App() {
         if (error) throw error
         if (!data || !data.active) { setErr('This account is not active in the BHC Portal.'); return }
         setMe(data)
-        await reloadRef()
+        await Promise.all([reloadRef(), reloadWs()])
       } catch (e) { setErr(e.message) }
     })()
   }, [session, reloadRef])
@@ -54,7 +58,7 @@ export default function App() {
   if (session === undefined) return <div className="center muted">Loading…</div>
   if (!session) return <Login />
   if (err) return <div className="center"><p className="error">{err}</p><button onClick={() => sb.auth.signOut()}>Sign out</button></div>
-  if (!me || !ref) return <div className="center muted">Loading…</div>
+  if (!me || !ref || !ws) return <div className="center muted">Loading…</div>
 
   const prod = me.is_production || me.is_admin
   const ro = !!me.is_viewer && !me.is_production && !me.is_admin
@@ -66,6 +70,10 @@ export default function App() {
 
   const [page, arg] = hash.split('/')
   if (page === 'receipt') return <Receipt id={decodeURIComponent(arg || '')} ref_={ref} />
+  // workspace screens; any old Production link (#board, #order…) still opens Production & Logistics
+  const canProd = ws.mine.includes('production')
+  const view = page === 'workspace' && me.is_admin ? 'workspace'
+    : canProd && (page === 'prod' || tabs.some((t) => t[0] === page)) ? 'production' : 'home'
   const current = tabs.find((t) => t[0] === page) ? page : tabs[0]?.[0]
   const storeName = me.store_code ? ref.stores.find((s) => s.code === me.store_code)?.name : null
 
@@ -89,36 +97,42 @@ export default function App() {
     <div className="app">
       <header className="top">
         <div className="brand">
-          <img src="/logo.png" alt="BHC" />
+          <button className="iconbtn menubtn" onClick={() => setMenu(true)} aria-label="Open menu"><Icon name="menu" size={22} /></button>
+          <a href="#home" className="brandlink" aria-label="Go to desktop"><img src="/logo.png" alt="BHC" /></a>
           <div>
             <div className="b1">BLAZIN' HOT CHICKEN</div>
-            <div className="b2">Production &amp; Logistics Portal</div>
+            <div className="b2">{view === 'production' ? 'Production & Logistics' : view === 'workspace' ? 'Workspace · Users & Access' : 'Workspace'}</div>
           </div>
         </div>
         <div className="who">
           <div className="whoname"><Icon name="user" /> {me.name || storeName || me.email}</div>
           <div className="muted small">{me.email}</div>
-          <div className="roles">{roles.map((r) => <span key={r} className="role">{r}</span>)}</div>
-          <button className="link" onClick={changePassword}>Change password</button> · <button className="link" onClick={() => sb.auth.signOut()}>Sign out</button>
+          {view === 'production' && <div className="roles">{roles.map((r) => <span key={r} className="role">{r}</span>)}</div>}
         </div>
       </header>
-      <nav className="tabs">
-        {tabs.map(([k, label]) => (
-          <a key={k} href={'#' + k} className={k === current ? 'on' : ''}>{label}</a>
-        ))}
-      </nav>
-      {ro && <div className="viewbar"><Icon name="eye" /> View only — you can see everything, but changes are made by Production &amp; Logistics management.</div>}
-      <main>
-        {current === 'deliveries' && <Deliveries {...props} />}
-        {current === 'order' && <NewOrder {...props} />}
-        {current === 'mine' && <MyOrders {...props} />}
-        {current === 'board' && <Board {...props} />}
-        {current === 'prepare' && <ToPrepare {...props} />}
-        {current === 'production' && <ProductionList {...props} />}
-        {current === 'stock' && <Stock {...props} />}
-        {current === 'analytics' && <Analytics {...props} />}
-        {current === 'admin' && <Admin {...props} />}
-      </main>
+      <Menu open={menu} onClose={() => setMenu(false)} me={me} ws={ws} current={view === 'home' ? 'home' : view} onPassword={changePassword} />
+      {view === 'home' && <main><Desktop me={me} ws={ws} /></main>}
+      {view === 'workspace' && <main><Access ws={ws} reloadWs={reloadWs} /></main>}
+      {view === 'production' && <>
+        <nav className="tabs">
+          <a href="#home" className="backdesk" aria-label="Back to desktop"><Icon name="grid" /> <span>Desktop</span></a>
+          {tabs.map(([k, label]) => (
+            <a key={k} href={'#' + k} className={k === current ? 'on' : ''}>{label}</a>
+          ))}
+        </nav>
+        {ro && <div className="viewbar"><Icon name="eye" /> View only — you can see everything, but changes are made by Production &amp; Logistics management.</div>}
+        <main>
+          {current === 'deliveries' && <Deliveries {...props} />}
+          {current === 'order' && <NewOrder {...props} />}
+          {current === 'mine' && <MyOrders {...props} />}
+          {current === 'board' && <Board {...props} />}
+          {current === 'prepare' && <ToPrepare {...props} />}
+          {current === 'production' && <ProductionList {...props} />}
+          {current === 'stock' && <Stock {...props} />}
+          {current === 'analytics' && <Analytics {...props} />}
+          {current === 'admin' && <Admin {...props} />}
+        </main>
+      </>}
     </div>
   )
 }
