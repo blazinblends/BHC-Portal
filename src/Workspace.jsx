@@ -65,7 +65,7 @@ export function Menu({ open, onClose, me, ws, current, onPassword }) {
         <button className="drawerbtn" onClick={() => { onClose(); onPassword() }}><Icon name="lock" size={18} /> Change password</button>
         <div className="drawerfill" />
         <div className="drawerwho"><b>{me.name || me.email}</b><span className="muted small">{me.email}</span></div>
-        <button className="drawerbtn" onClick={() => sb.auth.signOut()}><Icon name="logout" size={18} /> Sign out</button>
+        <button className="drawerbtn" onClick={() => { location.hash = '#home'; sb.auth.signOut() }}><Icon name="logout" size={18} /> Sign out</button>
       </nav>
     </div>
   )

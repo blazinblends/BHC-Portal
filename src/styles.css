@@ -337,3 +337,23 @@ button.addphoto { border-style: dashed; color: var(--ink); background: #fff; }
 .lightbox { position: fixed; inset: 0; z-index: 1000; background: rgba(10,10,10,.88); display: grid; place-items: center; padding: 16px; }
 .lightbox img { max-width: 100%; max-height: 100%; border-radius: 8px; }
 .lightbox .lbx { position: absolute; top: 14px; right: 14px; width: 40px; height: 40px; border-radius: 99px; background: rgba(255,255,255,.15); color: #fff; border: 0; display: grid; place-items: center; }
+/* evaluation period + trends */
+.period { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 14px; margin: 6px 0 2px; }
+.period label { max-width: 260px; }
+.period .inline { margin: 0; }
+.storechips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 14px; }
+.chip { min-height: 34px; padding: 4px 12px; border-radius: 99px; border: 1px solid var(--line); background: #fff; color: var(--muted); font-weight: 700; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
+.chip i { width: 9px; height: 9px; border-radius: 99px; display: inline-block; opacity: .35; }
+.chip.on { border-color: var(--ink); color: var(--ink); background: #fffbea; }
+.chip.on i { opacity: 1; }
+.perfgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 12px; }
+.perfcard { border: 1px solid var(--line); border-left: 5px solid var(--band); border-radius: 12px; padding: 12px 14px; background: #fff; display: grid; gap: 6px; }
+.perfmain { display: flex; align-items: center; gap: 12px; }
+.perfval { font-size: 30px; font-weight: 900; color: var(--band); text-decoration: none; line-height: 1; }
+.perfmain .spark { margin-left: auto; width: 110px; height: 36px; flex: none; }
+.legend i.dash { background: none !important; border-top: 2px dashed #1d1d1b; opacity: .55; height: 0 !important; width: 16px; vertical-align: middle; }
+.up { color: #2b8a3e; } .down { color: var(--red); }
+.linechart .legend { flex-wrap: wrap; }
+.linechart .legend span { white-space: nowrap; }
+.perfmain { flex-wrap: wrap; }
+@media (max-width: 520px) { .perfmain .spark { width: 100%; margin: 0; } }

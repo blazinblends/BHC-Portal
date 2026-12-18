@@ -59,7 +59,7 @@ export default function App() {
 
   if (session === undefined) return <div className="center muted">Loading…</div>
   if (!session) return <Login />
-  if (err) return <div className="center"><p className="error">{err}</p><button onClick={() => sb.auth.signOut()}>Sign out</button></div>
+  if (err) return <div className="center"><p className="error">{err}</p><button onClick={() => { location.hash = '#home'; sb.auth.signOut() }}>Sign out</button></div>
   if (!me || !ref || !ws) return <div className="center muted">Loading…</div>
 
   const prod = me.is_production || me.is_admin

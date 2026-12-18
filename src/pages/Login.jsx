@@ -17,11 +17,13 @@ export default function Login() {
       if (mode === 'in') {
         const { error } = await sb.auth.signInWithPassword({ email: em, password: pw })
         if (error) throw error
+        location.hash = '#home'   // every sign-in starts on the desktop
       } else {
         if (pw.length < 8) throw new Error('Use at least 8 characters.')
         if (pw !== pw2) throw new Error('The passwords do not match.')
         const { data, error } = await sb.auth.signUp({ email: em, password: pw })
         if (error) throw error
+        if (data.session) location.hash = '#home'
         if (!data.session) setMsg('Account created. Check your e-mail to confirm it, then sign in.')
       }
     } catch (e) {

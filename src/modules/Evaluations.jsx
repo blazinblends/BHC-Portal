@@ -40,6 +40,60 @@ export function scoreBand(s) {
   if (s <= 8) return { label: 'Good', cls: 'b-ok' }
   return { label: 'Excellent', cls: 'b-top' }
 }
+/* ── Evaluation period helpers (dates as 'YYYY-MM-DD' strings) ── */
+const pad = (n) => String(n).padStart(2, '0')
+const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+const D = (s) => new Date(s + 'T12:00:00')
+export const monthStart = (ym) => ym + '-01'
+export const monthEnd = (ym) => { const [y, m] = ym.split('-').map(Number); return ymd(new Date(y, m, 0, 12)) }
+const addDays = (s, n) => { const d = D(s); d.setDate(d.getDate() + n); return ymd(d) }
+const ymOf = (s) => s.slice(0, 7)
+const monthName = (ym) => D(ym + '-01').toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+const monthShort = (ym) => D(ym + '-01').toLocaleDateString('en-US', { month: 'short' })
+const nextYm = (ym) => ymOf(addDays(monthEnd(ym), 1))
+// the last month that is already over
+export const lastClosedYm = () => ymOf(addDays(today().slice(0, 7) + '-01', -1))
+export const isFullMonth = (a, b) => !!a && !!b && a === monthStart(ymOf(a)) && b === monthEnd(ymOf(a))
+export function periodLabel(a, b) {
+  if (!a || !b) return 'No period'
+  if (isFullMonth(a, b)) return monthName(ymOf(a))
+  const o = { month: 'short', day: 'numeric' }
+  return `${D(a).toLocaleDateString('en-US', o)} – ${D(b).toLocaleDateString('en-US', { ...o, year: 'numeric' })}`
+}
+// default period for a store: the month after its last scorecard (or last month if it has none); never a month that isn't over
+export function suggestPeriod(prevEnd) {
+  const closed = lastClosedYm()
+  if (!prevEnd) return { from: monthStart(closed), to: monthEnd(closed), note: 'First scorecard for this store: last month is filled in.' }
+  const from = addDays(prevEnd, 1)
+  const to = monthEnd(ymOf(from))
+  if (ymOf(from) > closed) return { from: '', to: '', upToDate: true,
+    note: `This store is up to date — ${periodLabel(...prevPeriod(prevEnd))} was already evaluated. ${monthName(ymOf(from)).split(' ')[0]} can be evaluated after ${D(monthEnd(ymOf(from))).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}.` }
+  const skipped = []; for (let m = nextYm(ymOf(from)); m <= closed; m = nextYm(m)) skipped.push(monthShort(m))
+  return { from, to, note: skipped.length ? `Periods still to evaluate after this one: ${skipped.join(', ')}.` : '', warn: skipped.length > 0 }
+}
+const prevPeriod = (end) => [monthStart(ymOf(end)), end]
+
+// month picker with an optional custom range; nothing can end after today
+function PeriodPicker({ from, to, onChange, disabled }) {
+  const [custom, setCustom] = useState(() => !!from && !isFullMonth(from, to))
+  const closed = lastClosedYm()
+  return (
+    <div className="period">
+      {!custom ? (
+        <label>Evaluation period<input type="month" max={closed} value={from ? ymOf(from) : ''} disabled={disabled}
+          onChange={(e) => e.target.value && onChange(monthStart(e.target.value), monthEnd(e.target.value))} /></label>
+      ) : (
+        <div className="inline">
+          <label>From<input type="date" max={to || today()} value={from || ''} disabled={disabled} onChange={(e) => onChange(e.target.value, to)} /></label>
+          <label>To<input type="date" min={from || undefined} max={today()} value={to || ''} disabled={disabled} onChange={(e) => onChange(from, e.target.value)} /></label>
+        </div>
+      )}
+      {!disabled && <button type="button" className="link small" onClick={() => { if (custom && from) onChange(monthStart(ymOf(from)), monthEnd(ymOf(from))); setCustom(!custom) }}>
+        {custom ? 'Use a full month' : 'Custom dates'}</button>}
+    </div>
+  )
+}
+
 const Band = ({ b }) => <span className={'band ' + b.cls}>{b.label}</span>
 const partial = (scores) => {
   const done = scores.map((x) => ({ ...x, sc: lineScore(x) })).filter((x) => x.sc != null)
@@ -98,7 +152,7 @@ function List({ ref_, readAll, canScore, me, isAdmin }) {
   const [err, setErr] = useState('')
   const [msg, setMsg] = useState(() => { try { const m = sessionStorage.getItem('evalMsg'); sessionStorage.removeItem('evalMsg'); return m } catch { return null } })
   const load = async () => {
-    try { setRows(check(await sb.from('evaluations').select('*').order('eval_date', { ascending: false }).order('id', { ascending: false }))) }
+    try { setRows(check(await sb.from('evaluations').select('*').order('period_start', { ascending: false, nullsFirst: false }).order('eval_date', { ascending: false }).order('id', { ascending: false }))) }
     catch (e) { setErr(e.message) }
   }
   async function delDraft(r) {
@@ -114,7 +168,7 @@ function List({ ref_, readAll, canScore, me, isAdmin }) {
   if (!rows) return <p className="muted">Loading…</p>
   const storeName = (c) => ref_.stores.find((s) => s.code === c)?.name || c
   const shown = rows.filter((r) => (store === 'all' || r.store_code === store) && (status === 'all' || r.status === status)
-    && (!q || `${r.store_code} ${storeName(r.store_code)} ${r.manager_name} ${r.evaluator_name} ${r.evaluator_email} ${dmy(r.eval_date)}`.toLowerCase().includes(q.toLowerCase())))
+    && (!q || `${r.store_code} ${storeName(r.store_code)} ${r.manager_name} ${r.evaluator_name} ${r.evaluator_email} ${dmy(r.eval_date)} ${periodLabel(r.period_start, r.period_end)}`.toLowerCase().includes(q.toLowerCase())))
   const draftList = rows.filter((r) => r.status === 'draft' && (isAdmin || r.evaluator_email === me.email))
   const drafts = draftList.length
   return (
@@ -126,7 +180,7 @@ function List({ ref_, readAll, canScore, me, isAdmin }) {
         <h3>Open drafts ({draftList.length})</h3>
         {draftList.map((r) => (
           <div key={r.id} className="draftrow">
-            <div><b>{r.store_code} · {storeName(r.store_code)}</b><div className="muted small">{dmy(r.eval_date)} · Manager: {r.manager_name || '—'}{r.evaluator_email !== me.email ? ' · By ' + (r.evaluator_name || r.evaluator_email) : ''}</div></div>
+            <div><b>{r.store_code} · {storeName(r.store_code)}</b><div className="muted small">{periodLabel(r.period_start, r.period_end)} · visit {dmy(r.eval_date)} · Manager: {r.manager_name || '—'}{r.evaluator_email !== me.email ? ' · By ' + (r.evaluator_name || r.evaluator_email) : ''}</div></div>
             <div className="actions"><button className="small danger" onClick={() => delDraft(r)} aria-label={'Delete draft for ' + r.store_code}><Icon name="x" size={14} /> Delete</button>
               <a className="btn small primary" href={'#eval/card/' + r.id}>Continue <Icon name="right" size={14} /></a></div>
           </div>))}
@@ -137,7 +191,7 @@ function List({ ref_, readAll, canScore, me, isAdmin }) {
         {canScore && <label>Status<select value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="submitted">Submitted</option><option value="draft">Drafts ({drafts})</option><option value="all">All</option></select></label>}
       </div>}
-      <div className="row listtools"><SearchBox value={q} onChange={setQ} placeholder="Search store, manager, evaluator, date" /></div>
+      <div className="row listtools"><SearchBox value={q} onChange={setQ} placeholder="Search store, manager, evaluator, month" /></div>
       {!shown.length && <p className="muted">No scorecards yet.</p>}
       <div className="evallist">
         {shown.map((r) => {
@@ -147,7 +201,8 @@ function List({ ref_, readAll, canScore, me, isAdmin }) {
               <div className={'evalscore ' + b.cls}>{r.status === 'draft' ? <span className="small">Draft</span> : pctTxt(pctOf(r), 0)}</div>
               <div className="evalmain">
                 <b>{r.store_code} · {storeName(r.store_code)}</b>
-                <span className="muted small">{dmy(r.eval_date)} · Manager: {r.manager_name || '—'} · By {r.evaluator_name || r.evaluator_email}</span>
+                <span className="small"><b>{periodLabel(r.period_start, r.period_end)}</b></span>
+                <span className="muted small">Visit {dmy(r.eval_date)} · Manager: {r.manager_name || '—'} · By {r.evaluator_name || r.evaluator_email}</span>
               </div>
               <div className="evalside">
                 {r.status === 'submitted' && <Band b={b} />}
@@ -164,17 +219,27 @@ function List({ ref_, readAll, canScore, me, isAdmin }) {
 
 /* ── New scorecard ─────────────────────────────────── */
 function NewCard({ ref_ }) {
-  const [f, setF] = useState({ store: '', date: today(), manager: '' })
+  const [f, setF] = useState({ store: '', date: today(), manager: '', from: '', to: '' })
+  const [hint, setHint] = useState(null)
   const [err, setErr] = useState('')
-  useEffect(() => {   // suggest the manager from the store's last scorecard
-    if (!f.store) return
-    sb.from('evaluations').select('manager_name').eq('store_code', f.store).not('manager_name', 'is', null).order('eval_date', { ascending: false }).limit(1)
-      .then(({ data }) => { if (data?.[0]?.manager_name) setF((x) => (x.manager ? x : { ...x, manager: data[0].manager_name })) })
+  useEffect(() => {   // suggest the manager and the period from the store's last scorecard
+    if (!f.store) { setHint(null); return }
+    ;(async () => {
+      const { data: m } = await sb.from('evaluations').select('manager_name').eq('store_code', f.store).not('manager_name', 'is', null).order('eval_date', { ascending: false }).limit(1)
+      const { data: p } = await sb.from('evaluations').select('period_end').eq('store_code', f.store).not('period_end', 'is', null).order('period_end', { ascending: false }).limit(1)
+      const sug = suggestPeriod(p?.[0]?.period_end)
+      setHint(sug)
+      setF((x) => ({ ...x, manager: x.manager || m?.[0]?.manager_name || '', from: sug.from, to: sug.to }))
+    })()
   }, [f.store])
   async function start() {
     try {
       if (!f.store) throw new Error('Choose the store.')
-      const id = check(await sb.rpc('start_evaluation', { p_store: f.store, p_date: f.date || null, p_manager: f.manager }))
+      if (!f.from || !f.to) throw new Error('Choose the evaluation period.')
+      if (f.to > today()) throw new Error('The period can’t end after today: a month is evaluated once it is over.')
+      const { data: dup } = await sb.from('evaluations').select('id').eq('store_code', f.store).lte('period_start', f.to).gte('period_end', f.from).limit(1)
+      if (dup?.length && !await ask.confirm(`${f.store} already has a scorecard for ${periodLabel(f.from, f.to)} (or part of it). Start another one anyway?`)) return
+      const id = check(await sb.rpc('start_evaluation', { p_store: f.store, p_date: f.date || null, p_manager: f.manager, p_from: f.from, p_to: f.to }))
       location.hash = '#eval/card/' + id
     } catch (e) { setErr(e.message) }
   }
@@ -182,8 +247,13 @@ function NewCard({ ref_ }) {
     <section className="narrow">
       <h2>New scorecard</h2>
       <div className="ingcard stack">
-        <label>Store<select value={f.store} onChange={(e) => setF({ ...f, store: e.target.value, manager: '' })}><option value="">Choose…</option>
+        <label>Store<select value={f.store} onChange={(e) => setF({ ...f, store: e.target.value, manager: '', from: '', to: '' })}><option value="">Choose…</option>
           {ref_.stores.filter((s) => s.active !== false).map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>
+        {f.store && <>
+          <PeriodPicker key={f.store + (hint ? 1 : 0)} from={f.from} to={f.to} onChange={(a, b) => setF({ ...f, from: a, to: b })} />
+          {f.from && f.to && <p className="small"><b>Evaluating:</b> {periodLabel(f.from, f.to)}</p>}
+          {hint?.note && <p className={'small ' + (hint.upToDate || hint.warn ? 'notice' : 'muted')}>{hint.note}</p>}
+        </>}
         <label>Visit date<input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></label>
         <label>Store manager in charge<input value={f.manager} onChange={(e) => setF({ ...f, manager: e.target.value })} placeholder="Name of the manager being evaluated" /></label>
         <p className="muted small">The scorecard is saved as a draft while you walk the store. The store sees it only after you submit it.</p>
@@ -234,7 +304,15 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
     setE({ ...e, ...patch }); setSaving('Saving…')
     try { check(await sb.from('evaluations').update(patch).eq('id', id)); setSaving('Saved') } catch (x) { setSaving(''); ask.alert(x.message) }
   }
+  // change the period; Food Cost / Labor P&L month follows it unless it was set to another month by hand
+  async function setPeriod(a, b) {
+    if (b && b > today()) return ask.alert('The period can’t end after today: a month is evaluated once it is over.')
+    const oldYm = e.period_start?.slice(0, 7)
+    await setHead({ period_start: a || null, period_end: b || null })
+    if (a) for (const l of scores.filter((x) => x.kind === 'metric' && (!x.period || x.period === oldYm))) await saveLine(l, { period: a.slice(0, 7) })
+  }
   async function submit() {
+    if (!e.period_start || !e.period_end) return ask.alert('Choose the evaluation period first.')
     if (p.done < p.of) return ask.alert('Still to review:\n' + scores.filter((x) => lineScore(x) == null).map((x) => '• ' + x.aspect_name + (x.kind === 'metric' ? ' (type the actual %)' : ' (add deviations or mark No deviations)')).join('\n'))
     if (scores.some((x) => (x.deviations || []).some((d) => !d.note?.trim()))) return ask.alert('Describe every deviation (or remove the empty ones) before submitting.')
     if (!await ask.confirm(`Submit this scorecard with a total of ${p.pct.toFixed(1)}%? After this the store can see it, and only an admin can reopen it.`)) return
@@ -271,6 +349,10 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
           <label>Visit date<input type="date" value={e.eval_date} onChange={(x) => setHead({ eval_date: x.target.value })} /></label>
         </div>
       ) : <p><b>Store manager:</b> {e.manager_name || '—'}</p>}
+      {editable ? <>
+        <PeriodPicker from={e.period_start} to={e.period_end} onChange={setPeriod} />
+        <p className="small"><b>Evaluating:</b> {periodLabel(e.period_start, e.period_end)}</p>
+      </> : <p><b>Period evaluated:</b> {periodLabel(e.period_start, e.period_end)}</p>}
 
       <div className="aspects">
         {scores.map((l) => {
@@ -362,87 +444,148 @@ function Trends({ ref_, readAll, myStore }) {
   const [rows, setRows] = useState(null)
   const [scores, setScores] = useState([])
   const [months, setMonths] = useState(12)
-  const [store, setStore] = useState(readAll ? 'all' : myStore)
+  const [sel, setSel] = useState(null)        // chosen store codes (null = all)
+  const [aspect, setAspect] = useState('')    // '' = total score
+  const [manager, setManager] = useState('')
   const [err, setErr] = useState('')
   useEffect(() => {
     ;(async () => {
       try {
-        const ev = check(await sb.from('evaluations').select('*').eq('status', 'submitted').order('eval_date'))
-        setRows(ev.map((r) => ({ ...r, pct: pctOf(r) })))
-        if (ev.length) setScores(check(await sb.from('evaluation_scores').select('evaluation_id, aspect_name, sort, score, weight').in('evaluation_id', ev.map((x) => x.id))))
+        const ev = check(await sb.from('evaluations').select('*').eq('status', 'submitted').order('period_start').order('eval_date'))
+        setRows(ev.map((r) => ({ ...r, pct: pctOf(r), ym: (r.period_start || r.eval_date).slice(0, 7) })))
+        if (ev.length) setScores(check(await sb.from('evaluation_scores').select('evaluation_id, aspect_name, sort, score, weight, deviations').in('evaluation_id', ev.map((x) => x.id))))
       } catch (e) { setErr(e.message) }
     })()
   }, [])
   if (err) return <p className="error">{err}</p>
   if (!rows) return <p className="muted">Loading…</p>
-  const since = months ? (() => { const d = new Date(); d.setMonth(d.getMonth() - months); return d.toLocaleDateString('en-CA') })() : '0000'
-  const ev = rows.filter((r) => r.eval_date >= since && (store === 'all' || r.store_code === store))
-  const stores = ref_.stores.filter((s) => ev.some((r) => r.store_code === s.code))
+  if (!rows.length) return <section className="analytics"><h2>Trends</h2><p className="muted">No submitted scorecards yet.</p></section>
+
   const name = (c) => ref_.stores.find((s) => s.code === c)?.name || c
-  const color = (c) => PALETTE[ref_.stores.findIndex((s) => s.code === c) % PALETTE.length]
+  const color = (c) => PALETTE[Math.max(0, ref_.stores.findIndex((s) => s.code === c)) % PALETTE.length]
+  const closed = lastClosedYm()
+  const lastYm = [closed, ...rows.map((r) => r.ym)].sort().pop()
+  let firstYm = months ? lastYm : rows[0].ym
+  if (months) for (let i = 1; i < months; i++) firstYm = ymOf(addDays(firstYm + '-01', -1))
+  const dataFirst = rows.map((r) => r.ym).sort()[0]
+  const axisStart = dataFirst > firstYm ? dataFirst : firstYm   // the chart starts at the first month with data
+  const axis = []; for (let m = axisStart; m <= lastYm; m = nextYm(m)) axis.push(m)
 
-  // latest per store, with change vs the one before
-  const ranking = stores.map((s) => {
-    const list = rows.filter((r) => r.store_code === s.code)
-    const last = list[list.length - 1], prev = list[list.length - 2]
-    const inPeriod = ev.filter((r) => r.store_code === s.code)
-    return { s, last, prev, avg: inPeriod.reduce((t, r) => t + r.pct, 0) / inPeriod.length, n: inPeriod.length }
-  }).sort((a, b) => b.last.pct - a.last.pct)
+  const allStores = ref_.stores.filter((s) => rows.some((r) => r.store_code === s.code))
+  const chosen = readAll ? (sel || allStores.map((s) => s.code)) : [myStore]
+  const toggle = (c) => { const cur = new Set(chosen); cur.has(c) ? cur.delete(c) : cur.add(c); setSel([...cur]) }
+  const aspects = [...new Map(scores.map((x) => [x.aspect_name, x.sort])).entries()].sort((x, y) => x[1] - y[1]).map((x) => x[0])
+  const managersAll = [...new Set(rows.filter((r) => r.manager_name).map((r) => r.manager_name.trim()))].sort()
+  const byEval = new Map(); scores.forEach((x) => { if (!byEval.has(x.evaluation_id)) byEval.set(x.evaluation_id, []); byEval.get(x.evaluation_id).push(x) })
+  // value shown: total % or one aspect (score /10 → %)
+  const val = (r) => { if (!aspect) return r.pct; const x = (byEval.get(r.id) || []).find((y) => y.aspect_name === aspect); return x?.score == null ? null : Number(x.score) * 10 }
 
-  const aspects = [...new Map(scores.map((x) => [x.aspect_name, x.sort])).entries()].sort((a, b) => a[1] - b[1]).map((x) => x[0])
-  const avg = (code, asp) => {
-    const ids = new Set(ev.filter((r) => r.store_code === code).map((r) => r.id))
-    const xs = scores.filter((x) => ids.has(x.evaluation_id) && x.aspect_name === asp && x.score != null)
-    return xs.length ? xs.reduce((t, x) => t + Number(x.score), 0) / xs.length : null
-  }
+  const inRange = rows.filter((r) => r.ym >= firstYm && r.ym <= lastYm && (!manager || (r.manager_name || '').trim() === manager))
+  const ev = inRange.filter((r) => chosen.includes(r.store_code) && val(r) != null)
+  const mean = (xs) => (xs.length ? xs.reduce((t, v) => t + v, 0) / xs.length : null)
+  const monthVal = (list, m) => mean(list.filter((r) => r.ym === m).map(val).filter((v) => v != null))
+  const stores = allStores.filter((s) => chosen.includes(s.code))
+  const series = stores.map((s) => {
+    const list = ev.filter((r) => r.store_code === s.code)
+    return { key: s.code, label: s.code, title: s.name, color: color(s.code),
+      pts: axis.map((m) => { const xs = list.filter((r) => r.ym === m); return xs.length ? { v: monthVal(list, m), id: xs[xs.length - 1].id, n: xs.length } : null }) }
+  }).filter((x) => x.pts.some(Boolean))
+  const network = readAll ? axis.map((m) => monthVal(inRange.filter((r) => val(r) != null), m)) : null
+
+  // performance by store
+  const perf = stores.map((s) => {
+    const all = rows.filter((r) => r.store_code === s.code && val(r) != null)
+    const list = ev.filter((r) => r.store_code === s.code)
+    const last = all[all.length - 1], prev = all[all.length - 2]
+    const asp = aspects.map((a) => {
+      const xs = list.flatMap((r) => (byEval.get(r.id) || []).filter((y) => y.aspect_name === a && y.score != null).map((y) => Number(y.score)))
+      return { a, v: mean(xs) }
+    }).filter((x) => x.v != null).sort((x, y) => y.v - x.v)
+    const done = new Set(rows.filter((r) => r.store_code === s.code).map((r) => r.ym))
+    const startYm = all.length ? (all[0].ym > firstYm ? all[0].ym : firstYm) : null
+    const missing = []; if (startYm) for (let m = startYm; m <= closed; m = nextYm(m)) if (!done.has(m)) missing.push(m)
+    return { s, last, prev, avg: mean(list.map(val)), n: list.length, best: asp[0], worst: asp.length > 1 ? asp[asp.length - 1] : null,
+      spark: axis.map((m) => monthVal(list, m)), missing }
+  }).sort((x, y) => (y.last ? val(y.last) : -1) - (x.last ? val(x.last) : -1))
+
+  // repeated deviations: aspect × store
+  const devCount = (code, a) => ev.filter((r) => r.store_code === code).reduce((t, r) => t + (byEval.get(r.id) || []).filter((y) => y.aspect_name === a).reduce((u, y) => u + (y.deviations || []).length, 0), 0)
+  const devRows = aspects.map((a) => ({ a, by: stores.map((s) => devCount(s.code, a)) })).map((x) => ({ ...x, total: x.by.reduce((t, v) => t + v, 0) })).filter((x) => x.total > 0).sort((x, y) => y.total - x.total)
+  const avgAsp = (code, a) => mean(ev.filter((r) => r.store_code === code).flatMap((r) => (byEval.get(r.id) || []).filter((y) => y.aspect_name === a && y.score != null).map((y) => Number(y.score))))
   const managers = [...new Set(ev.filter((r) => r.manager_name).map((r) => r.manager_name.trim()))].map((m) => {
     const list = ev.filter((r) => (r.manager_name || '').trim() === m)
-    return { m, n: list.length, avg: list.reduce((t, r) => t + r.pct, 0) / list.length, last: list[list.length - 1], stores: [...new Set(list.map((r) => r.store_code))] }
-  }).sort((a, b) => b.avg - a.avg)
+    return { m, n: list.length, avg: mean(list.map(val)), last: list[list.length - 1], stores: [...new Set(list.map((r) => r.store_code))] }
+  }).sort((x, y) => y.avg - x.avg)
+  const what = aspect || 'Total score'
+  const avgAll = mean(ev.map(val))
 
   return (
     <section className="analytics">
       <h2>Trends</h2>
       <div className="filters">
         <label>Period<select value={months} onChange={(e) => setMonths(Number(e.target.value))}><option value={3}>Last 3 months</option><option value={6}>Last 6 months</option><option value={12}>Last 12 months</option><option value={0}>All time</option></select></label>
-        {readAll && <label>Store<select value={store} onChange={(e) => setStore(e.target.value)}><option value="all">All stores</option>{ref_.stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>}
+        <label>Show<select value={aspect} onChange={(e) => setAspect(e.target.value)}><option value="">Total score</option>{aspects.map((a) => <option key={a} value={a}>{a}</option>)}</select></label>
+        {readAll && managersAll.length > 0 && <label>Manager<select value={manager} onChange={(e) => setManager(e.target.value)}><option value="">All managers</option>{managersAll.map((m) => <option key={m}>{m}</option>)}</select></label>}
       </div>
-      {!ev.length ? <p className="muted">No submitted scorecards in this period yet.</p> : <>
+      {readAll && <div className="storechips">
+        <button className={'chip' + (chosen.length === allStores.length ? ' on' : '')} onClick={() => setSel(chosen.length === allStores.length ? [] : null)}>{chosen.length === allStores.length ? 'All stores' : 'Select all'}</button>
+        {allStores.map((s) => <button key={s.code} className={'chip' + (chosen.includes(s.code) ? ' on' : '')} onClick={() => toggle(s.code)} title={s.name}>
+          <i style={{ background: color(s.code) }} />{s.code}</button>)}
+      </div>}
+      {!ev.length ? <p className="muted">No submitted scorecards for this selection.</p> : <>
         <div className="kpis">
           <div className="kpi"><div className="muted small">Scorecards</div><div className="kv">{ev.length}</div></div>
-          <div className="kpi"><div className="muted small">Average score</div><div className="kv">{(ev.reduce((t, r) => t + r.pct, 0) / ev.length).toFixed(1)}%</div></div>
-          <div className="kpi"><div className="muted small">Stores at risk or critical (latest)</div><div className="kv">{ranking.filter((x) => x.last.pct < 75).length}</div></div>
+          <div className="kpi"><div className="muted small">Average · {what}</div><div className="kv">{pctTxt(avgAll)}</div></div>
+          <div className="kpi"><div className="muted small">At risk or critical (latest)</div><div className="kv">{perf.filter((x) => x.last && val(x.last) < 75).length}</div></div>
+          <div className="kpi"><div className="muted small">Months not evaluated</div><div className="kv">{perf.reduce((t, x) => t + x.missing.length, 0)}</div></div>
         </div>
         <div className="chartcard">
-          <h3>Total score over time</h3>
-          <Lines ev={ev} stores={stores} color={color} name={name} />
+          <h3>{what} by month evaluated</h3>
+          <MonthLines axis={axis} series={series} network={network} />
         </div>
         <div className="chartcard">
-          <h3>Latest score by store</h3>
-          <div className="scroll"><table className="grid">
-            <thead><tr><th className="left">Store</th><th>Latest</th><th>Rating</th><th>Change</th><th>Avg (period)</th><th>Visits</th><th className="left">Manager</th></tr></thead>
-            <tbody>{ranking.map(({ s, last, prev, avg: a, n }) => {
-              const d = prev ? last.pct - prev.pct : null
-              return <tr key={s.code}><td className="left"><i className="dot" style={{ background: color(s.code) }} /> {s.code} · {s.name}</td>
-                <td className="strong"><a href={'#eval/card/' + last.id}>{pctTxt(last.pct)}</a></td><td><Band b={totalBand(last.pct)} /></td>
-                <td className={d == null ? 'muted' : d >= 0 ? 'up' : 'down'}>{d == null ? '—' : (d >= 0 ? '▲ ' : '▼ ') + Math.abs(d).toFixed(1) + ' pts'}</td>
-                <td>{pctTxt(a)}</td><td>{n}</td><td className="left">{last.manager_name || '—'}</td></tr>
-            })}</tbody>
+          <h3>Store performance</h3>
+          <div className="perfgrid">{perf.map((x) => {
+            const lv = x.last ? val(x.last) : null, pv = x.prev ? val(x.prev) : null, d = lv != null && pv != null ? lv - pv : null, b = totalBand(lv)
+            return (
+              <div key={x.s.code} className={'perfcard ' + b.cls}>
+                <div className="perfhead"><b><i className="dot" style={{ background: color(x.s.code) }} /> {x.s.code} · {x.s.name}</b></div>
+                {x.last ? <>
+                  <div className="perfmain">
+                    <a href={'#eval/card/' + x.last.id} className="perfval">{pctTxt(lv)}</a>
+                    <div><Band b={b} /><div className={'small ' + (d == null ? 'muted' : d >= 0 ? 'up' : 'down')}>{d == null ? 'First scorecard' : (d >= 0 ? '▲ ' : '▼ ') + Math.abs(d).toFixed(1) + ' pts vs previous'}</div></div>
+                    <Spark values={x.spark} color={color(x.s.code)} />
+                  </div>
+                  <div className="small muted">Latest: {periodLabel(x.last.period_start, x.last.period_end)} · Avg in period {pctTxt(x.avg)} ({x.n})</div>
+                  {!aspect && x.best && <div className="small"><span className="up">Best:</span> {x.best.a} {x.best.v.toFixed(1)}{x.worst && <> · <span className="down">Weakest:</span> {x.worst.a} {x.worst.v.toFixed(1)}</>}</div>}
+                  <div className={'small ' + (x.missing.length ? 'pendingtxt' : 'ok')}>{x.missing.length ? 'Not evaluated: ' + x.missing.map(monthShort).join(', ') : 'Up to date'}</div>
+                </> : <div className="small muted">No scorecards yet.</div>}
+              </div>
+            )
+          })}</div>
+        </div>
+        {devRows.length > 0 && <div className="chartcard">
+          <h3>Most repeated deviations</h3>
+          <p className="muted small">Number of deviations found per aspect in the selected period. High numbers show problems that keep coming back.</p>
+          <div className="scroll"><table className="grid heat">
+            <thead><tr><th className="left">Aspect</th><th>Total</th>{stores.map((s) => <th key={s.code} title={s.name}>{s.code}</th>)}</tr></thead>
+            <tbody>{devRows.map((r) => <tr key={r.a}><td className="left">{r.a}</td><td className="strong">{r.total}</td>
+              {r.by.map((v, i) => <td key={stores[i].code} className={'heatcell ' + (v === 0 ? '' : v >= 5 ? 'b-bad' : v >= 3 ? 'b-warn' : 'b-none')}>{v || ''}</td>)}</tr>)}</tbody>
           </table></div>
-        </div>
-        <div className="chartcard">
+        </div>}
+        {!aspect && <div className="chartcard">
           <h3>Average score by aspect</h3>
           <p className="muted small">Lower scores show where each store needs the most work.</p>
           <div className="scroll"><table className="grid heat">
             <thead><tr><th className="left">Aspect</th>{stores.map((s) => <th key={s.code} title={s.name}>{s.code}</th>)}</tr></thead>
-            <tbody>{aspects.map((a) => <tr key={a}><td className="left">{a}</td>{stores.map((s) => { const v = avg(s.code, a); return <td key={s.code} className={'heatcell ' + scoreBand(v == null ? null : Math.round(v)).cls}>{v == null ? '' : v.toFixed(1)}</td> })}</tr>)}</tbody>
+            <tbody>{aspects.map((a) => <tr key={a}><td className="left">{a}</td>{stores.map((s) => { const v = avgAsp(s.code, a); return <td key={s.code} className={'heatcell ' + scoreBand(v == null ? null : Math.round(v)).cls}>{v == null ? '' : v.toFixed(1)}</td> })}</tr>)}</tbody>
           </table></div>
-        </div>
+        </div>}
         {managers.length > 0 && <div className="chartcard">
           <h3>By manager</h3>
           <div className="scroll"><table className="grid">
-            <thead><tr><th className="left">Manager</th><th>Visits</th><th>Average</th><th>Latest</th><th className="left">Store(s)</th></tr></thead>
-            <tbody>{managers.map((x) => <tr key={x.m}><td className="left">{x.m}</td><td>{x.n}</td><td className="strong">{pctTxt(x.avg)}</td><td>{pctTxt(x.last.pct)}</td><td className="left">{x.stores.join(', ')}</td></tr>)}</tbody>
+            <thead><tr><th className="left">Manager</th><th>Scorecards</th><th>Average</th><th>Latest</th><th className="left">Store(s)</th></tr></thead>
+            <tbody>{managers.map((x) => <tr key={x.m}><td className="left">{x.m}</td><td>{x.n}</td><td className="strong">{pctTxt(x.avg)}</td><td>{pctTxt(val(x.last))}</td><td className="left">{x.stores.join(', ')}</td></tr>)}</tbody>
           </table></div>
         </div>}
       </>}
@@ -450,30 +593,40 @@ function Trends({ ref_, readAll, myStore }) {
   )
 }
 
-function Lines({ ev, stores, color, name }) {
+function Spark({ values, color }) {
+  const pts = values.map((v, i) => (v == null ? null : [i, v])).filter(Boolean)
+  if (pts.length < 2) return <span className="spark" />
+  const W = 110, H = 36, n = Math.max(1, values.length - 1)
+  const x = (i) => 3 + (i / n) * (W - 6), y = (v) => 3 + (1 - v / 100) * (H - 6)
+  return <svg className="spark" viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
+    <polyline fill="none" stroke={color} strokeWidth="2" points={pts.map(([i, v]) => `${x(i)},${y(v)}`).join(' ')} />
+    <circle cx={x(pts[pts.length - 1][0])} cy={y(pts[pts.length - 1][1])} r="3" fill={color} /></svg>
+}
+
+function MonthLines({ axis, series, network }) {
   const [tip, setTip] = useState(null)
   const W = 900, H = 260, L = 46, R = 14, T = 12, B = 30
-  const t0 = new Date(ev[0].eval_date).getTime(), t1 = Math.max(t0 + 86400000 * 7, new Date(ev[ev.length - 1].eval_date).getTime())
-  const x = (d) => L + ((new Date(d).getTime() - t0) / (t1 - t0)) * (W - L - R)
+  const n = Math.max(1, axis.length - 1)
+  const x = (i) => (axis.length === 1 ? (L + W - R) / 2 : L + (i / n) * (W - L - R))
   const y = (v) => T + (1 - v / 100) * (H - T - B)
-  const ticks = []; { const d = new Date(t0); d.setDate(1); while (d.getTime() <= t1) { if (d.getTime() >= t0) ticks.push(new Date(d)); d.setMonth(d.getMonth() + 1) } }
+  const every = Math.ceil(axis.length / 12)
+  const path = (vals) => vals.map((v, i) => (v == null ? null : `${x(i)},${y(v)}`)).filter(Boolean).join(' ')
   return (
     <div className="linechart">
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Total score over time by store">
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Score by month evaluated">
         {[0, 20, 40, 60, 75, 90, 100].map((v) => <g key={v}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} className={v === 75 || v === 60 ? 'gl ref' : 'gl'} /><text x={L - 6} y={y(v) + 4} textAnchor="end" className="ax">{v}%</text></g>)}
-        {ticks.map((d) => <text key={+d} x={x(d)} y={H - 8} textAnchor="middle" className="ax">{d.toLocaleDateString('en-US', { month: 'short' })}</text>)}
-        {stores.map((s) => {
-          const pts = ev.filter((r) => r.store_code === s.code)
-          return <g key={s.code}>
-            <polyline fill="none" stroke={color(s.code)} strokeWidth="2.5" points={pts.map((r) => `${x(r.eval_date)},${y(r.pct)}`).join(' ')} />
-            {pts.map((r) => <circle key={r.id} cx={x(r.eval_date)} cy={y(r.pct)} r="5" fill={color(s.code)} stroke="#fff" strokeWidth="1.5"
-              onMouseMove={(e) => setTip({ x: e.clientX, y: e.clientY, text: `${s.code} · ${dmy(r.eval_date)}: ${r.pct.toFixed(1)}%` })} onMouseLeave={() => setTip(null)}
-              onClick={() => { location.hash = '#eval/card/' + r.id }} style={{ cursor: 'pointer' }} />)}
-          </g>
-        })}
+        {axis.map((m, i) => i % every === 0 && <text key={m} x={x(i)} y={H - 8} textAnchor="middle" className="ax">{monthShort(m)}{m.endsWith('-01') || i === 0 ? ' ' + m.slice(2, 4) : ''}</text>)}
+        {network && <polyline fill="none" stroke="#1d1d1b" strokeWidth="2" strokeDasharray="6 5" opacity=".55" points={path(network)} />}
+        {series.map((s) => <g key={s.key}>
+          <polyline fill="none" stroke={s.color} strokeWidth="2.5" points={path(s.pts.map((p) => p?.v ?? null))} />
+          {s.pts.map((p, i) => p && <circle key={i} cx={x(i)} cy={y(p.v)} r="5" fill={s.color} stroke="#fff" strokeWidth="1.5" style={{ cursor: 'pointer' }}
+            onMouseMove={(e) => setTip({ x: e.clientX, y: e.clientY, text: `${s.key} · ${monthName(axis[i])}: ${p.v.toFixed(1)}%${network?.[i] != null ? ` (all stores ${network[i].toFixed(1)}%)` : ''}` })}
+            onMouseLeave={() => setTip(null)} onClick={() => { location.hash = '#eval/card/' + p.id }} />)}
+        </g>)}
       </svg>
-      <div className="legend">{stores.map((s) => <span key={s.code}><i style={{ background: color(s.code) }} />{s.code} · {name(s.code)}</span>)}</div>
-      <p className="muted small">Dashed lines: 60% (below is Critical) and 75% (below is At risk). Tap a dot to open that scorecard.</p>
+      <div className="legend">{series.map((s) => <span key={s.key} title={s.title}><i style={{ background: s.color }} />{s.label}</span>)}
+        {network && <span><i className="dash" />All stores average</span>}</div>
+      <p className="muted small">Each point is the month evaluated. Gray lines: 60% (below is Critical) and 75% (below is At risk). Tap a dot to open that scorecard.</p>
       {tip && <div className="tip" style={{ left: tip.x + 12, top: tip.y + 12 }}>{tip.text}</div>}
     </div>
   )
