@@ -73,7 +73,7 @@ export default function App() {
   if (page === 'receipt') return <Receipt id={decodeURIComponent(arg || '')} ref_={ref} />
   // workspace screens; any old Production link (#board, #order…) still opens Production & Logistics
   const canProd = ws.mine.includes('production')
-  const view = page === 'workspace' && me.is_admin ? 'workspace'
+  const view = page === 'workspace' && me.is_ws_admin ? 'workspace'
     : page === 'eval' && ws.mine.includes('evaluations') ? 'evaluations'
     : canProd && (page === 'prod' || tabs.some((t) => t[0] === page)) ? 'production' : 'home'
   const current = tabs.find((t) => t[0] === page) ? page : tabs[0]?.[0]
@@ -114,7 +114,7 @@ export default function App() {
       </header>
       <Menu open={menu} onClose={() => setMenu(false)} me={me} ws={ws} current={view === 'home' ? 'home' : view} onPassword={changePassword} />
       {view === 'home' && <main><Desktop me={me} ws={ws} /></main>}
-      {view === 'workspace' && <main><Access ws={ws} reloadWs={reloadWs} /></main>}
+      {view === 'workspace' && <main><Access ws={ws} reloadWs={reloadWs} ref_={ref} /></main>}
       {view === 'evaluations' && <Evaluations me={me} ref_={ref} route={hash.split('/').slice(1)} />}
       {view === 'production' && <>
         <nav className="tabs">

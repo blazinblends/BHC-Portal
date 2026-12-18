@@ -142,64 +142,46 @@ function Stores({ ref_, reloadRef }) {
 
 function Users({ ref_ }) {
   const [rows, setRows] = useState(null)
-  const [accts, setAccts] = useState({})
   const [m, setM] = useState(null)
+  const [q, setQ] = useState('')
   const load = async () => {
-    const a = await sb.rpc('admin_accounts')
-    if (!a.error) setAccts(Object.fromEntries(a.data.map((x) => [x.email, x])))
-    return loadUsers()
+    const [u, g] = await Promise.all([sb.from('app_users').select('*').order('store_code', { nullsFirst: true }).order('name'), sb.from('user_modules').select('email').eq('module_key', 'production')])
+    const inMod = new Set(check(g).map((x) => x.email))
+    setRows(check(u).filter((r) => inMod.has(r.email)))
   }
-  const loadUsers = async () => setRows(check(await sb.from('app_users').select('*').order('store_code', { nullsFirst: true }).order('email')).map((r) => ({ ...r, _orig: r.email })))
   useEffect(() => { load() }, [])
   if (!rows) return <p className="muted">Loading…</p>
-  const upd = (i, k, val) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: val } : r)))
-  async function reset(r) {
-    const temp = 'Bhc-' + Math.floor(1000 + Math.random() * 9000) + '-' + Math.random().toString(36).slice(2, 6)
-    const pw = prompt(`New temporary password for ${r.email}:\n(at least 8 characters — give it to the person, they can change it after signing in)`, temp)
-    if (pw === null) return
-    try {
-      check(await sb.rpc('admin_set_password', { p_email: r.email, p_password: pw }))
-      setM({ ok: `Password for ${r.email} is now:  ${pw}  — they can change it with "Change password" after signing in.` })
-    } catch (e) { setM({ err: e.message }) }
-  }
+  const upd = (i, k, val) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: val, _dirty: true } : r)))
   async function save() {
     try {
-      const clean = rows.filter((r) => r.email.trim()).map((r) => ({
-        email: r.email.trim().toLowerCase(), name: r.name || null, store_code: r.store_code || null,
-        is_production: !!r.is_production, is_admin: !!r.is_admin, is_viewer: !!r.is_viewer, is_driver: !!r.is_driver, active: !!r.active }))
-      check(await sb.from('app_users').upsert(clean))
-      setM({ ok: 'Users saved — new people can now open the portal and choose "First time here? Create your password".' }); load()
+      for (const r of rows.filter((r) => r._dirty))
+        check(await sb.from('app_users').update({ is_production: !!r.is_production, is_admin: !!r.is_admin, is_viewer: !!r.is_viewer, is_driver: !!r.is_driver }).eq('email', r.email))
+      setM({ ok: 'Roles saved.' }); load()
     } catch (e) { setM({ err: e.message }) }
   }
+  const storeName = (c) => ref_.stores.find((s) => s.code === c)?.name || ''
+  const shown = rows.map((r, i) => [r, i]).filter(([r]) => !q || `${r.name} ${r.email} ${r.store_code || ''}`.toLowerCase().includes(q.toLowerCase()))
   return (
     <>
+      <p className="muted">People are added in the desktop menu → <a href="#workspace">Users &amp; Access</a>, where you also give them this module. Here you only choose what they do in Production &amp; Logistics.</p>
+      <div className="row listtools"><label className="searchbox"><Icon name="search" size={18} /><input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search people" aria-label="Search people" /></label></div>
       <div className="scroll"><table className="grid">
-        <thead><tr><th className="left">E-mail</th><th className="left">Name</th><th>Store</th><th>Chief of Production</th><th>Driver</th><th>Admin</th><th>View only</th><th>Active</th><th className="left">Account</th><th></th></tr></thead>
+        <thead><tr><th className="left">Person</th><th className="left">Store manager of</th><th>Chief of Production</th><th>Driver</th><th>Admin</th><th>View only</th></tr></thead>
         <tbody>
-          {rows.map((r, i) => (
-            <tr key={i}>
-              <td className="left"><input value={r.email} disabled={!!r._orig} onChange={(e) => upd(i, 'email', e.target.value)} /></td>
-              <td className="left"><input value={r.name || ''} onChange={(e) => upd(i, 'name', e.target.value)} /></td>
-              <td><select value={r.store_code || ''} onChange={(e) => upd(i, 'store_code', e.target.value)}>
-                <option value="">—</option>{ref_.stores.map((s) => <option key={s.code} value={s.code}>{s.code}</option>)}</select></td>
-              <td><input type="checkbox" checked={!!r.is_production} onChange={(e) => upd(i, 'is_production', e.target.checked)} /></td>
-              <td><input type="checkbox" checked={!!r.is_driver} onChange={(e) => upd(i, 'is_driver', e.target.checked)} /></td>
-              <td><input type="checkbox" checked={!!r.is_admin} onChange={(e) => upd(i, 'is_admin', e.target.checked)} /></td>
-              <td><input type="checkbox" checked={!!r.is_viewer} onChange={(e) => upd(i, 'is_viewer', e.target.checked)} /></td>
-              <td><input type="checkbox" checked={!!r.active} onChange={(e) => upd(i, 'active', e.target.checked)} /></td>
-              <td className="left small">{accts[r.email]
-                ? <span><Icon name="done" size={14} /> Created{accts[r.email].last_sign_in_at ? <span className="muted"><br />last in {fmt(accts[r.email].last_sign_in_at)}</span> : ''}</span>
-                : <span className="muted">Not yet</span>}</td>
-              <td>{accts[r.email] && <button className="small" onClick={() => reset(r)}><Icon name="key" /> Reset password</button>}</td>
+          {shown.map(([r, i]) => (
+            <tr key={r.email} className={r.active ? '' : 'inactive'}>
+              <td className="left"><b>{r.name || r.email}</b><div className="muted small">{r.email}{r.active ? '' : ' · inactive'}</div></td>
+              <td className="left small">{r.store_code ? `${r.store_code} · ${storeName(r.store_code)}` : '—'}</td>
+              <td><input type="checkbox" checked={!!r.is_production} onChange={(e) => upd(i, 'is_production', e.target.checked)} aria-label="Chief of Production" /></td>
+              <td><input type="checkbox" checked={!!r.is_driver} onChange={(e) => upd(i, 'is_driver', e.target.checked)} aria-label="Driver" /></td>
+              <td><input type="checkbox" checked={!!r.is_admin} onChange={(e) => upd(i, 'is_admin', e.target.checked)} aria-label="Admin" /></td>
+              <td><input type="checkbox" checked={!!r.is_viewer} onChange={(e) => upd(i, 'is_viewer', e.target.checked)} aria-label="View only" /></td>
             </tr>
           ))}
         </tbody>
       </table></div>
-      <div className="actions">
-        <button onClick={() => setRows([...rows, { email: '', name: '', store_code: '', is_production: false, is_admin: false, is_viewer: false, is_driver: false, active: true }])}>+ Add user</button>
-        <button className="primary" onClick={save}>Save users</button>
-      </div>
-      <p className="muted small">Store = the store this person orders for. Chief of Production = Order Board, To Prepare, Production List and Production Stock; marks orders Prepared and Shipped. Driver = only "My Deliveries"; marks orders Delivered. Admin = everything, including cancel / edit / close and this page. View only = sees everything except this user list, and cannot change anything — for owners.</p>
+      <div className="actions"><button className="primary" onClick={save}><Icon name="check" /> Save roles</button></div>
+      <p className="muted small">Store manager = the store set for the person in Users &amp; Access; they order for that store. Chief of Production = Order Board, To Prepare, Production List and Production Stock; marks orders Prepared and Shipped. Driver = only "My Deliveries"; marks orders Delivered. Admin = everything in this module, including cancel / edit / close and this page. View only = sees everything, changes nothing — for owners.</p>
       <Msg m={m} />
     </>
   )

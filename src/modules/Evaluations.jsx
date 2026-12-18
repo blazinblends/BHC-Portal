@@ -480,18 +480,18 @@ function People() {
   const list = users.filter((u) => access.has(u.email))
   return (
     <>
-      <p className="muted">Who sees this module is set on the desktop menu → Users &amp; Access. Here you choose what each person does inside it.</p>
+      <p className="muted">People are added, and given this module, in the desktop menu → <a href="#workspace">Users &amp; Access</a>. Here you choose what each person does inside it.</p>
       <ul className="muted small">
         <li><b>Evaluator</b>: starts and scores scorecards (general management on store visits).</li>
         <li><b>Viewer</b>: sees every store's results, changes nothing (owners).</li>
-        <li><b>Admin</b>: everything, plus aspects, weights and roles. Portal admins are always Admin here.</li>
+        <li><b>Admin</b>: everything, plus aspects, weights and roles. Workspace admins are always Admin here.</li>
         <li><b>Store results</b>: a store account with no role sees only its own store's submitted scorecards.</li>
       </ul>
       <div className="scroll"><table className="grid">
         <thead><tr><th className="left">Person</th><th>Role in Evaluations</th></tr></thead>
         <tbody>{list.map((u) => (
           <tr key={u.email}><td className="left"><b>{u.name || u.email}</b><div className="muted small">{u.email}</div></td>
-            <td>{u.is_admin ? <span className="role">Admin (portal admin)</span> : (
+            <td>{u.is_ws_admin ? <span className="role">Admin (workspace admin)</span> : (
               <select value={roles[u.email] || ''} onChange={(e) => setRole(u.email, e.target.value)} aria-label={'Role for ' + (u.name || u.email)}>
                 <option value="">{u.store_code ? `Store results (${u.store_code})` : 'No role'}</option>
                 <option value="evaluator">Evaluator</option><option value="viewer">Viewer</option><option value="admin">Admin</option>
