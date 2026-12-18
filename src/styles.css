@@ -187,3 +187,10 @@ button .icon, .btn .icon { margin-right: 2px; }
 @media (max-width: 760px) { .hb { grid-template-columns: 110px 1fr minmax(38px, auto); } }
 .costblock { margin-top: 26px; border-top: 3px solid var(--ink); padding-top: 6px; }
 .sectiontitle { font-size: 20px; text-transform: uppercase; font-weight: 900; }
+/* Ingredient Cost: one card per row, stacked */
+.ingcards, .reccards { grid-template-columns: 1fr; max-width: 860px; }
+.ingcard.stack { max-width: 860px; margin-bottom: 10px; }
+.scaler { align-items: center; gap: 6px; }
+.scaler button.on { background: var(--yellow); }
+.scaler label { display: flex; align-items: center; gap: 6px; margin: 0; }
+.scaler label input { margin: 0; }

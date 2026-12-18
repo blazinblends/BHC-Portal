@@ -11,7 +11,7 @@ const UnitSelect = ({ value, onChange }) => (
 )
 const Msg = ({ m }) => (m ? <p className={m.err ? 'error' : 'ok'}>{m.err || m.ok}</p> : null)
 
-export default function IngredientCost({ ref_, ro }) {
+export default function IngredientCost({ ref_, ro, reloadRef }) {
   const [d, setD] = useState(null)
   const [tab, setTab] = useState('ingredients')
   const [err, setErr] = useState('')
@@ -27,7 +27,7 @@ export default function IngredientCost({ ref_, ro }) {
           {[['ingredients', 'Ingredients'], ['recipes', 'Recipes']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
         </div>
       </div>
-      {tab === 'ingredients' ? <Ingredients d={d} reload={load} ro={ro} /> : <Recipes d={d} ref_={ref_} reload={load} ro={ro} />}
+      {tab === 'ingredients' ? <Ingredients d={d} reload={load} ro={ro} /> : <Recipes d={d} ref_={ref_} reload={load} reloadRef={reloadRef} ro={ro} />}
     </>
   )
 }
@@ -140,11 +140,39 @@ function IngredientCard({ ing, prices, latest, editing: startEditing, onDone, ro
 }
 
 /* ── Recipes: batch cost per product ───────────────────────── */
-function Recipes({ d, ref_, reload, ro }) {
+function Recipes({ d, ref_, reload, reloadRef, ro }) {
+  const [adding, setAdding] = useState(null)
+  const [m, setM] = useState(null)
+  async function addItem() {
+    try {
+      const name = adding.name.trim()
+      if (!name) throw new Error('Type the name of the new item.')
+      const sort = Math.max(0, ...ref_.products.map((p) => p.sort || 0)) + 1
+      const p = check(await sb.from('products').insert({ name, unit: adding.unit, category: adding.category, sort, active: true, westlake_par: 0 }).select().single())
+      check(await sb.from('recipes').insert({ product_id: p.id, batch_name: 'Base batch', batch_yield: null }))
+      setAdding(null); setM({ ok: `${name} added. Now open its recipe below and add the ingredients. Remember to set its PARs in Store PARs and Products.` })
+      await reloadRef(); reload()
+    } catch (e) { setM({ err: e.message }) }
+  }
   return (
-    <div className="cards reccards">
-      {ref_.products.filter((p) => p.active).map((p) => <RecipeCard key={p.id} p={p} d={d} reload={reload} ro={ro} />)}
-    </div>
+    <>
+      {!ro && (adding ? (
+        <div className="ingcard editing stack">
+          <div className="ingname">New item</div>
+          <label>Name<input value={adding.name} onChange={(e) => setAdding({ ...adding, name: e.target.value })} placeholder="e.g. Garlic Parmesan Seasoning" autoFocus /></label>
+          <div className="inline">
+            <label>Comes in<select value={adding.unit} onChange={(e) => setAdding({ ...adding, unit: e.target.value, category: e.target.value === 'Bucket' ? 'Sauce' : 'Seasoning' })}><option value="Bag">Bags</option><option value="Bucket">Buckets</option></select></label>
+            <label>Type<select value={adding.category} onChange={(e) => setAdding({ ...adding, category: e.target.value })}><option>Seasoning</option><option>Sauce</option></select></label>
+          </div>
+          <p className="muted small">This adds the item everywhere in the portal (orders, Production List, stock) with PAR 0, and creates its empty recipe.</p>
+          <div className="actions"><button onClick={() => setAdding(null)}>Cancel</button><button className="primary" onClick={addItem}><Icon name="check" /> Add item</button></div>
+        </div>
+      ) : <div className="actions"><button className="primary" onClick={() => setAdding({ name: '', unit: 'Bag', category: 'Seasoning' })}>+ New item with recipe</button></div>)}
+      <Msg m={m} />
+      <div className="cards reccards">
+        {ref_.products.filter((p) => p.active).map((p) => <RecipeCard key={p.id} p={p} d={d} reload={reload} ro={ro} />)}
+      </div>
+    </>
   )
 }
 
@@ -154,7 +182,12 @@ function RecipeCard({ p, d, reload, ro }) {
   const c = d.costOf(p.id)
   const [edit, setEdit] = useState(null)
   const [m, setM] = useState(null)
+  const [make, setMake] = useState('')
   const unit = p.unit.toLowerCase()
+  const base = Number(recipe?.batch_yield) || null
+  const n = Number(make) > 0 ? Number(make) : base
+  const k = base && n ? n / base : 1           // scale factor vs the base batch
+  const fmtQty = (q) => Number((q * k).toFixed(2)).toString()
 
   function start() { setEdit({ batch_name: recipe?.batch_name || 'Batch', batch_yield: recipe?.batch_yield ?? '', lines: lines.map((l) => ({ ...l })) }) }
   async function save() {
@@ -175,7 +208,11 @@ function RecipeCard({ p, d, reload, ro }) {
         {!ro && !edit && <button className="small" onClick={start} aria-label={'Edit recipe ' + p.name}><Icon name="edit" /></button>}
       </div>
       {edit ? <>
-        <div className="inline"><label>One batch gives<input className="num sm" type="number" min="0" step="any" value={edit.batch_yield} onChange={(e) => setEdit({ ...edit, batch_yield: e.target.value })} /></label><span>{unit}s</span></div>
+        <div className="inline">
+          <label>Portions in this batch<input className="num sm" type="number" min="0" step="any" value={edit.batch_yield} onChange={(e) => setEdit({ ...edit, batch_yield: e.target.value })} /></label><span>{unit}s</span>
+          <label>Batch name<input value={edit.batch_name || ''} onChange={(e) => setEdit({ ...edit, batch_name: e.target.value })} /></label>
+        </div>
+        <p className="muted small">Type the ingredient amounts for this number of {unit}s. The weight per {unit} is the total weight ÷ portions.</p>
         <table className="lines"><tbody>
           {edit.lines.map((l, i) => (
             <tr key={i}>
@@ -188,16 +225,20 @@ function RecipeCard({ p, d, reload, ro }) {
         <div className="actions"><button className="small" onClick={() => setEdit({ ...edit, lines: [...edit.lines, { ingredient_id: '', qty: '', unit: 'lb' }] })}>+ Ingredient</button></div>
         <div className="actions"><button onClick={() => setEdit(null)}>Cancel</button><button className="primary" onClick={save}><Icon name="check" /> Save recipe</button></div>
       </> : <>
+        {base && <div className="inline scaler"><label>Show amounts for<input className="num sm" type="number" min="1" step="1" value={make} placeholder={String(base)} onChange={(e) => setMake(e.target.value)} /></label><span>{unit}s</span>
+          {[2, 4, 6, 8, 10, 12, 14].filter(() => p.unit === 'Bag').map((x) => <button key={x} className={'small' + (n === x ? ' on' : '')} onClick={() => setMake(String(x))}>{x}</button>)}</div>}
         <table className="lines"><tbody>
           {c.lines.map((l) => (
-            <tr key={l.id}><td>{l.ing?.name}</td><td className="num">{Number(l.qty)} {unitLabel(l.unit)}</td><td className="num">{l.missing ? <span className="error small">{l.missing}</span> : money(l.cost)}</td></tr>))}
+            <tr key={l.id}><td>{l.ing?.name}</td><td className="num">{fmtQty(Number(l.qty))} {unitLabel(l.unit)}</td><td className="num">{l.missing ? <span className="error small">{l.missing}</span> : money(l.cost * k)}</td></tr>))}
         </tbody></table>
         <div className="costsum">
-          <div><span className="muted small">Batch</span><b>{c.missing.length ? '—' : money(c.batch)}</b></div>
+          <div><span className="muted small">Total weight{c.weightApprox ? ' (≈)' : ''}</span><b>{c.weightLb ? (c.weightLb * k).toFixed(1) + ' lb' : '—'}</b></div>
+          <div><span className="muted small">Weight per {unit}</span><b>{c.weightPerUnit ? c.weightPerUnit.toFixed(1) + ' lb' : '—'}</b></div>
+          <div><span className="muted small">Cost{n && n !== base ? ` (${n} ${unit}s)` : ' of batch'}</span><b>{c.missing.length ? '—' : money(c.batch * k)}</b></div>
           {c.weightLb > 0 && !c.missing.length && <div><span className="muted small">Per lb</span><b>{money(c.batch / c.weightLb)}</b></div>}
           <div><span className="muted small">Per {unit}</span><b>{c.perUnit != null ? money(c.perUnit) : '—'}</b></div>
         </div>
-        {!recipe?.batch_yield && lines.length > 0 && <p className="small notice">Set how many {unit}s one batch gives to see the cost per {unit}.</p>}
+        {!base && lines.length > 0 && <p className="small notice">Set the number of portions ({unit}s) in this batch to see the weight and cost per {unit}.</p>}
       </>}
       <Msg m={m} />
     </div>

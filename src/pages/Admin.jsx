@@ -21,7 +21,7 @@ export default function Admin({ ref_, reloadRef, ro }) {
       {tab === 'stores' && <Stores ref_={ref_} reloadRef={reloadRef} />}
       {tab === 'users' && !ro && <Users ref_={ref_} />}
       </fieldset>
-      {tab === 'cost' && <IngredientCost ref_={ref_} ro={ro} />}
+      {tab === 'cost' && <IngredientCost ref_={ref_} ro={ro} reloadRef={reloadRef} />}
     </section>
   )
 }

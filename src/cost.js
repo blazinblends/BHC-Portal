@@ -41,17 +41,27 @@ export function amountCost(ing, price, qty, unit) {
 // cost per 1 of the ingredient's own unit (e.g. per lb)
 export const unitCost = (ing, price) => (price ? packCost(price) / Number(ing.pack_qty) : null)
 
+// weight of one recipe line in lb (volume goes through the weight of 1 cup)
+function lineWeightLb(l, ing, out) {
+  const [k, f] = UNITS[l.unit]
+  if (k === 'w') return (Number(l.qty) * f) / 16
+  if (k === 'v' && ing?.cup_weight_oz) { out.weightApprox = true; return ((Number(l.qty) * f) / 8) * Number(ing.cup_weight_oz) / 16 }
+  if (k !== 'e') out.weightApprox = true
+  return 0
+}
+
 // batch cost of a product's recipe
 export function recipeCost(recipe, lines, ingById, priceById) {
-  const out = { lines: [], batch: 0, missing: [], perUnit: null, weightLb: 0 }
+  const out = { lines: [], batch: 0, missing: [], perUnit: null, weightLb: 0, weightApprox: false, weightPerUnit: null }
   for (const l of lines) {
     const ing = ingById[l.ingredient_id]
     const r = ing ? amountCost(ing, priceById[l.ingredient_id], l.qty, l.unit) : { missing: 'unknown ingredient' }
     if (r.missing) out.missing.push(`${ing?.name || '?'}: ${r.missing}`); else out.batch += r.cost
-    if (UNITS[l.unit][0] === 'w') out.weightLb += (Number(l.qty) * UNITS[l.unit][1]) / 16
+    out.weightLb += lineWeightLb(l, ing, out)
     out.lines.push({ ...l, ing, ...r })
   }
   if (recipe?.batch_yield && !out.missing.length) out.perUnit = out.batch / Number(recipe.batch_yield)
+  if (recipe?.batch_yield && out.weightLb) out.weightPerUnit = out.weightLb / Number(recipe.batch_yield)
   return out
 }
 
