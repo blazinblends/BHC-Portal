@@ -2,8 +2,10 @@
 import React, { useEffect, useState } from 'react'
 import Icon from './Icon.jsx'
 import { sb, check } from './lib.js'
+import ModuleArt, { hasArt } from './ModuleArt.jsx'
 
 // where each module opens (its first page is chosen by the module itself)
+const MENU_ICON = { production: 'truck', evaluations: 'clipboard' }
 export const MODULE_HOME = { production: '#prod', evaluations: '#eval' }
 // fallback when the workspace tables are not there yet
 export const FALLBACK_MODULES = [{ key: 'production', name: 'Production & Logistics', description: 'Spice & sauce orders, production list, stock and ingredient cost', icon: 'box', sort: 1, active: true }]
@@ -28,7 +30,7 @@ export function Desktop({ me, ws }) {
       <div className="tiles">
         {mods.map((m) => (
           <a key={m.key} className="tile" href={MODULE_HOME[m.key] || '#home'}>
-            <span className="tileicon"><Icon name={m.icon || 'grid'} size={38} /></span>
+            <span className="tileicon">{hasArt(m.key) ? <ModuleArt name={m.key} size={58} /> : <Icon name={m.icon || 'grid'} size={38} />}</span>
             <span className="tilename">{m.name}</span>
             {m.description && <span className="tiledesc">{m.description}</span>}
           </a>
@@ -56,7 +58,7 @@ export function Menu({ open, onClose, me, ws, current, onPassword }) {
         </div>
         <a href="#home" onClick={go} className={current === 'home' ? 'on' : ''}><Icon name="grid" size={18} /> Desktop</a>
         <div className="drawerlabel">MODULES</div>
-        {mods.map((m) => <a key={m.key} href={MODULE_HOME[m.key] || '#home'} onClick={go} className={current === m.key ? 'on' : ''}><Icon name={m.icon || 'grid'} size={18} /> {m.name}</a>)}
+        {mods.map((m) => <a key={m.key} href={MODULE_HOME[m.key] || '#home'} onClick={go} className={current === m.key ? 'on' : ''}><Icon name={MENU_ICON[m.key] || m.icon || 'grid'} size={18} /> {m.name}</a>)}
         <div className="drawerlabel">SETTINGS</div>
         {me.is_admin && <a href="#workspace" onClick={go} className={current === 'workspace' ? 'on' : ''}><Icon name="users" size={18} /> Users &amp; Access</a>}
         <button className="drawerbtn" onClick={() => { onClose(); onPassword() }}><Icon name="lock" size={18} /> Change password</button>

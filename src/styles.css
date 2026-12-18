@@ -276,3 +276,4 @@ button .icon, .btn .icon { margin-right: 2px; }
   .cardhead { flex-direction: column; } .bigtotal > div { font-size: 28px; }
 }
 @media print { .tabs, .top, .noprint, .menuwrap { display: none !important; } .aspect { break-inside: avoid; } }
+.tileicon { width: 76px; height: 76px; border-radius: 20px; background: linear-gradient(145deg, #ef2b2b, #c80f15); box-shadow: inset 0 -3px 0 rgba(0,0,0,.15); }
