@@ -4,7 +4,7 @@ import Icon from './Icon.jsx'
 import { sb, check } from './lib.js'
 
 // where each module opens (its first page is chosen by the module itself)
-export const MODULE_HOME = { production: '#prod' }
+export const MODULE_HOME = { production: '#prod', evaluations: '#eval' }
 // fallback when the workspace tables are not there yet
 export const FALLBACK_MODULES = [{ key: 'production', name: 'Production & Logistics', description: 'Spice & sauce orders, production list, stock and ingredient cost', icon: 'box', sort: 1, active: true }]
 

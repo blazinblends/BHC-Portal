@@ -234,3 +234,45 @@ button .icon, .btn .icon { margin-right: 2px; }
 .grid.access input[type=checkbox] { width: 22px; height: 22px; }
 @media (prefers-reduced-motion: reduce) { .tile { transition: none; } }
 @media (max-width: 760px) { .tabs a.backdesk span { display: none; } .menubtn { width: 40px; height: 40px; } }
+
+/* ── Evaluations ───────────────────────────────────── */
+.narrow { max-width: 860px; }
+.b-bad { --band: #c92a2a; --bandbg: #ffe3e3; } .b-warn { --band: #b35900; --bandbg: #fff0d6; }
+.b-ok { --band: #2b8a3e; --bandbg: #e3f6e8; } .b-top { --band: #1864ab; --bandbg: #e0efff; } .b-none { --band: var(--muted); --bandbg: #f1efea; }
+.band { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 800; color: var(--band); background: var(--bandbg); white-space: nowrap; }
+.evallist { display: flex; flex-direction: column; gap: 10px; max-width: 860px; }
+.evalrow { display: flex; align-items: center; gap: 14px; background: #fff; border: 2px solid var(--ink); border-radius: 14px; padding: 12px 14px; color: var(--ink); text-decoration: none; }
+.evalrow:hover { box-shadow: 4px 4px 0 var(--yellow); }
+.evalscore { width: 64px; height: 56px; flex: none; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 900; color: var(--band); background: var(--bandbg); }
+.evalmain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.evalside { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.cardhead { align-items: flex-start; margin: 6px 0 10px; }
+.bigtotal { text-align: center; color: var(--band); background: var(--bandbg); border-radius: 14px; padding: 8px 16px; font-weight: 900; }
+.bigtotal > div { font-size: 34px; line-height: 1.1; } .bigtotal span { font-size: 15px; color: var(--muted); }
+.aspects { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; }
+.aspect { background: #fff; border: 2px solid var(--ink); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.aspecthead { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.aspectscore { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 24px; font-weight: 900; color: var(--band); min-width: 60px; }
+.scorebtns { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); gap: 5px; }
+.scorebtns .sb { min-height: 46px; padding: 0; font-size: 17px; font-weight: 800; border-radius: 10px; box-shadow: none; }
+.scorebtns .sb.on { background: var(--band); color: #fff; border-color: var(--band); }
+.aspect textarea, .narrow textarea { width: 100%; box-sizing: border-box; font: inherit; }
+.scorebar { height: 10px; background: #f1efea; border-radius: 99px; overflow: hidden; } .scorebar > div { height: 100%; background: var(--band); border-radius: 99px; }
+.aspectnote { margin: 0; padding: 8px 10px; background: #f7f4ee; border-radius: 8px; font-size: 14px; white-space: pre-wrap; }
+.ackbox { background: #fff; border: 2px dashed var(--ink); border-radius: 14px; padding: 10px 14px; margin: 12px 0; }
+.ackbox h3 { margin: 0 0 4px; }
+.linechart svg { width: 100%; height: auto; display: block; }
+.linechart .gl { stroke: #e6e1d8; } .linechart .gl.ref { stroke: #9a9187; stroke-dasharray: 5 4; }
+.linechart .ax { font-size: 12px; fill: var(--muted); }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; vertical-align: 0; }
+.up { color: #2b8a3e; font-weight: 800; } .down { color: #c92a2a; font-weight: 800; }
+.grid.heat td.heatcell { color: var(--band); background: var(--bandbg); font-weight: 800; }
+.aspectedit { display: flex; flex-direction: column; gap: 10px; max-width: 860px; }
+.reorder { display: inline-flex; gap: 4px; margin-left: auto; }
+.reorder button { min-width: 40px; min-height: 40px; }
+@media (max-width: 760px) {
+  .scorebtns { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .evalrow { flex-wrap: wrap; } .evalside { flex-direction: row; align-items: center; width: 100%; justify-content: flex-start; padding-left: 78px; }
+  .cardhead { flex-direction: column; } .bigtotal > div { font-size: 28px; }
+}
+@media print { .tabs, .top, .noprint, .menuwrap { display: none !important; } .aspect { break-inside: avoid; } }

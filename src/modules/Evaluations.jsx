@@ -1,0 +1,503 @@
+// Evaluations module: store scorecards from general-management visits.
+import React, { useEffect, useMemo, useState } from 'react'
+import Icon from '../Icon.jsx'
+import { sb, check, fmtDate } from '../lib.js'
+import { SearchBox } from '../pages/IngredientCost.jsx'
+
+const TZ = 'America/Chicago'
+const today = () => new Date().toLocaleDateString('en-CA', { timeZone: TZ })
+const dmy = (d) => (d ? new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '')
+
+// scales from the Master Copy
+export function totalBand(t) {
+  if (t == null) return { label: '—', cls: 'b-none' }
+  if (t < 6) return { label: 'Critical', cls: 'b-bad' }
+  if (t < 7.5) return { label: 'At risk', cls: 'b-warn' }
+  if (t < 9) return { label: 'Acceptable', cls: 'b-ok' }
+  return { label: 'Excellent', cls: 'b-top' }
+}
+export function scoreBand(s) {
+  if (s == null) return { label: '', cls: 'b-none' }
+  if (s <= 4) return { label: 'Poor', cls: 'b-bad' }
+  if (s <= 6) return { label: 'Needs improvement', cls: 'b-warn' }
+  if (s <= 8) return { label: 'Good', cls: 'b-ok' }
+  return { label: 'Excellent', cls: 'b-top' }
+}
+const Band = ({ b }) => <span className={'band ' + b.cls}>{b.label}</span>
+const partial = (scores) => {
+  const done = scores.filter((s) => s.score != null)
+  return { done: done.length, of: scores.length, total: done.reduce((t, s) => t + Number(s.score) * Number(s.weight), 0) / 100, max: done.reduce((t, s) => t + Number(s.weight), 0) / 10 }
+}
+
+export default function Evaluations({ me, ref_, route }) {
+  const [role, setRole] = useState(undefined)
+  const [myStore, setMyStore] = useState(null)
+  const [err, setErr] = useState('')
+  useEffect(() => {
+    ;(async () => {
+      try {
+        const [r, s] = await Promise.all([sb.rpc('eval_role'), sb.rpc('eval_my_store')])
+        setRole(check(r)); setMyStore(check(s))
+      } catch (e) { setErr(e.message) }
+    })()
+  }, [])
+  if (err) return <p className="error">{err}</p>
+  if (role === undefined) return <p className="muted">Loading…</p>
+  const canScore = role === 'admin' || role === 'evaluator'
+  const readAll = !!role
+  if (!readAll && !myStore) return <p className="notice">You have access to Evaluations, but no role yet. Ask an admin to set your role in Evaluations → Settings.</p>
+  const ctx = { me, ref_, role, canScore, readAll, isAdmin: role === 'admin', myStore }
+
+  const [sub, id] = route
+  const tabs = [['list', readAll ? 'Scorecards' : 'My scorecards']]
+  if (canScore) tabs.push(['new', 'New scorecard'])
+  tabs.push(['trends', 'Trends'])
+  if (role === 'admin') tabs.push(['settings', 'Settings'])
+  const cur = sub === 'card' ? 'card' : tabs.find((t) => t[0] === sub) ? sub : 'list'
+  return (
+    <>
+      <nav className="tabs">
+        <a href="#home" className="backdesk" aria-label="Back to desktop"><Icon name="grid" /> <span>Desktop</span></a>
+        {tabs.map(([k, l]) => <a key={k} href={'#eval/' + k} className={k === cur || (cur === 'card' && k === 'list') ? 'on' : ''}>{l}</a>)}
+      </nav>
+      {!readAll && <div className="viewbar"><Icon name="eye" /> You see your store's scorecards. You can mark them as read and leave a comment.</div>}
+      <main>
+        {cur === 'list' && <List {...ctx} />}
+        {cur === 'new' && <NewCard {...ctx} />}
+        {cur === 'card' && <Card {...ctx} id={Number(id)} />}
+        {cur === 'trends' && <Trends {...ctx} />}
+        {cur === 'settings' && <Settings {...ctx} />}
+      </main>
+    </>
+  )
+}
+
+/* ── List ─────────────────────────────────────────── */
+function List({ ref_, readAll, canScore, me }) {
+  const [rows, setRows] = useState(null)
+  const [store, setStore] = useState('all')
+  const [status, setStatus] = useState('submitted')
+  const [q, setQ] = useState('')
+  const [err, setErr] = useState('')
+  useEffect(() => {
+    ;(async () => {
+      try { setRows(check(await sb.from('evaluations').select('*').order('eval_date', { ascending: false }).order('id', { ascending: false }))) }
+      catch (e) { setErr(e.message) }
+    })()
+  }, [])
+  if (err) return <p className="error">{err}</p>
+  if (!rows) return <p className="muted">Loading…</p>
+  const storeName = (c) => ref_.stores.find((s) => s.code === c)?.name || c
+  const shown = rows.filter((r) => (store === 'all' || r.store_code === store) && (status === 'all' || r.status === status)
+    && (!q || `${r.store_code} ${storeName(r.store_code)} ${r.manager_name} ${r.evaluator_name} ${r.evaluator_email} ${dmy(r.eval_date)}`.toLowerCase().includes(q.toLowerCase())))
+  const drafts = rows.filter((r) => r.status === 'draft').length
+  return (
+    <section>
+      <div className="row"><h2>{readAll ? 'Scorecards' : 'My scorecards'}</h2>
+        {canScore && <a className="btn primary" href="#eval/new">+ New scorecard</a>}</div>
+      {(readAll || canScore) && <div className="filters">
+        {readAll && <label>Store<select value={store} onChange={(e) => setStore(e.target.value)}><option value="all">All stores</option>
+          {ref_.stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>}
+        {canScore && <label>Status<select value={status} onChange={(e) => setStatus(e.target.value)}>
+          <option value="submitted">Submitted</option><option value="draft">Drafts ({drafts})</option><option value="all">All</option></select></label>}
+      </div>}
+      <div className="row listtools"><SearchBox value={q} onChange={setQ} placeholder="Search store, manager, evaluator, date" /></div>
+      {!shown.length && <p className="muted">No scorecards yet.</p>}
+      <div className="evallist">
+        {shown.map((r) => {
+          const b = totalBand(r.total == null ? null : Number(r.total))
+          return (
+            <a key={r.id} href={'#eval/card/' + r.id} className="evalrow">
+              <div className={'evalscore ' + b.cls}>{r.status === 'draft' ? <span className="small">Draft</span> : Number(r.total).toFixed(1)}</div>
+              <div className="evalmain">
+                <b>{r.store_code} · {storeName(r.store_code)}</b>
+                <span className="muted small">{dmy(r.eval_date)} · Manager: {r.manager_name || '—'} · By {r.evaluator_name || r.evaluator_email}</span>
+              </div>
+              <div className="evalside">
+                {r.status === 'submitted' && <Band b={b} />}
+                {r.status === 'submitted' && <span className="small muted">{r.ack_at ? 'Read by store' : 'Not read yet'}</span>}
+                {r.status === 'draft' && r.evaluator_email === me.email && <span className="small muted">Your draft</span>}
+              </div>
+            </a>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
+/* ── New scorecard ─────────────────────────────────── */
+function NewCard({ ref_ }) {
+  const [f, setF] = useState({ store: '', date: today(), manager: '' })
+  const [err, setErr] = useState('')
+  useEffect(() => {   // suggest the manager from the store's last scorecard
+    if (!f.store) return
+    sb.from('evaluations').select('manager_name').eq('store_code', f.store).not('manager_name', 'is', null).order('eval_date', { ascending: false }).limit(1)
+      .then(({ data }) => { if (data?.[0]?.manager_name) setF((x) => (x.manager ? x : { ...x, manager: data[0].manager_name })) })
+  }, [f.store])
+  async function start() {
+    try {
+      if (!f.store) throw new Error('Choose the store.')
+      const id = check(await sb.rpc('start_evaluation', { p_store: f.store, p_date: f.date || null, p_manager: f.manager }))
+      location.hash = '#eval/card/' + id
+    } catch (e) { setErr(e.message) }
+  }
+  return (
+    <section className="narrow">
+      <h2>New scorecard</h2>
+      <div className="ingcard stack">
+        <label>Store<select value={f.store} onChange={(e) => setF({ ...f, store: e.target.value, manager: '' })}><option value="">Choose…</option>
+          {ref_.stores.filter((s) => s.active !== false).map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>
+        <label>Visit date<input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></label>
+        <label>Store manager in charge<input value={f.manager} onChange={(e) => setF({ ...f, manager: e.target.value })} placeholder="Name of the manager being evaluated" /></label>
+        <p className="muted small">The scorecard is saved as a draft while you walk the store. The store sees it only after you submit it.</p>
+        <div className="actions"><button className="primary" onClick={start}>Start scorecard <Icon name="right" /></button></div>
+        {err && <p className="error">{err}</p>}
+      </div>
+    </section>
+  )
+}
+
+/* ── One scorecard: edit (draft) or read (submitted) ─────────── */
+function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
+  const [e, setE] = useState(null)
+  const [scores, setScores] = useState([])
+  const [err, setErr] = useState('')
+  const [saving, setSaving] = useState('')
+  const [ack, setAck] = useState('')
+  const load = async () => {
+    try {
+      const ev = check(await sb.from('evaluations').select('*').eq('id', id).maybeSingle())
+      if (!ev) throw new Error('Scorecard not found, or you can’t see it.')
+      setE(ev); setAck(ev.manager_comment || '')
+      setScores(check(await sb.from('evaluation_scores').select('*').eq('evaluation_id', id).order('sort')))
+    } catch (x) { setErr(x.message) }
+  }
+  useEffect(() => { load() }, [id])
+  if (err) return <p className="error">{err}</p>
+  if (!e) return <p className="muted">Loading…</p>
+  const editable = e.status === 'draft' && (e.evaluator_email === me.email || isAdmin)
+  const storeName = ref_.stores.find((s) => s.code === e.store_code)?.name || ''
+  const p = partial(scores)
+  const total = e.status === 'submitted' ? Number(e.total) : p.done === p.of ? p.total : null
+
+  async function setScore(s, patch) {
+    const next = scores.map((x) => (x.aspect_name === s.aspect_name ? { ...x, ...patch } : x))
+    setScores(next); setSaving('Saving…')
+    try { check(await sb.from('evaluation_scores').update(patch).eq('evaluation_id', id).eq('aspect_name', s.aspect_name)); setSaving('Saved') }
+    catch (x) { setSaving(''); alert(x.message) }
+  }
+  async function setHead(patch) {
+    setE({ ...e, ...patch }); setSaving('Saving…')
+    try { check(await sb.from('evaluations').update(patch).eq('id', id)); setSaving('Saved') } catch (x) { setSaving(''); alert(x.message) }
+  }
+  async function submit() {
+    if (p.done < p.of) return alert(`Score every aspect first (${p.of - p.done} missing).`)
+    if (!confirm(`Submit this scorecard with a total of ${p.total.toFixed(2)} / 10? After this the store can see it, and only an admin can reopen it.`)) return
+    try { check(await sb.rpc('submit_evaluation', { p_id: id })); load() } catch (x) { alert(x.message) }
+  }
+  async function reopen() { if (confirm('Reopen this scorecard? It goes back to draft and the store stops seeing it.')) { try { check(await sb.rpc('reopen_evaluation', { p_id: id })); load() } catch (x) { alert(x.message) } } }
+  async function del() { if (confirm('Delete this scorecard? This can’t be undone.')) { try { check(await sb.from('evaluations').delete().eq('id', id)); location.hash = '#eval/list' } catch (x) { alert(x.message) } } }
+  async function acknowledge() { try { check(await sb.rpc('acknowledge_evaluation', { p_id: id, p_comment: ack })); load() } catch (x) { alert(x.message) } }
+
+  return (
+    <section className="narrow">
+      <a href="#eval/list" className="small"><Icon name="left" size={14} /> All scorecards</a>
+      <div className="row cardhead">
+        <div>
+          <h2>{e.store_code} · {storeName}</h2>
+          <div className="muted small">{dmy(e.eval_date)} · By {e.evaluator_name || e.evaluator_email}{e.status === 'draft' ? ' · Draft' : ''}</div>
+        </div>
+        <div className={'bigtotal ' + totalBand(total).cls}><div>{total == null ? '—' : total.toFixed(2)}<span>/10</span></div><Band b={totalBand(total)} /></div>
+      </div>
+      {editable ? (
+        <div className="inline">
+          <label>Store manager in charge<input value={e.manager_name || ''} onChange={(x) => setE({ ...e, manager_name: x.target.value })} onBlur={(x) => setHead({ manager_name: x.target.value || null })} /></label>
+          <label>Visit date<input type="date" value={e.eval_date} onChange={(x) => setHead({ eval_date: x.target.value })} /></label>
+        </div>
+      ) : <p><b>Store manager:</b> {e.manager_name || '—'}</p>}
+
+      <div className="aspects">
+        {scores.map((s) => {
+          const sb_ = scoreBand(s.score == null ? null : Number(s.score))
+          return (
+            <div key={s.aspect_name} className="aspect">
+              <div className="aspecthead">
+                <div><b>{s.aspect_name}</b> <span className="muted small">· {Number(s.weight)}%</span><div className="muted small">{s.description}</div></div>
+                <div className={'aspectscore ' + sb_.cls}>{s.score == null ? '—' : Number(s.score)}<Band b={sb_} /></div>
+              </div>
+              {editable ? <>
+                <div className="scorebtns" role="group" aria-label={'Score for ' + s.aspect_name}>
+                  {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
+                    <button key={n} className={'sb ' + (Number(s.score) === n && s.score != null ? 'on ' + scoreBand(n).cls : '')} aria-pressed={Number(s.score) === n && s.score != null}
+                      onClick={() => setScore(s, { score: n })}>{n}</button>))}
+                </div>
+                <textarea rows="2" placeholder="Comments / notes" value={s.comment || ''} onChange={(x) => setScores(scores.map((y) => (y.aspect_name === s.aspect_name ? { ...y, comment: x.target.value } : y)))}
+                  onBlur={(x) => setScore(s, { comment: x.target.value || null })} />
+              </> : <>
+                <div className="scorebar"><div className={sb_.cls} style={{ width: `${(Number(s.score || 0) / 10) * 100}%` }} /></div>
+                {s.comment && <p className="aspectnote">{s.comment}</p>}
+              </>}
+            </div>
+          )
+        })}
+      </div>
+
+      {editable ? <>
+        <label>Summary for the store (optional)<textarea rows="3" value={e.summary || ''} onChange={(x) => setE({ ...e, summary: x.target.value })} onBlur={(x) => setHead({ summary: x.target.value || null })} placeholder="Main wins and what to fix before the next visit" /></label>
+        <div className="submitbar">
+          <div><div className="big">{p.done}/{p.of} scored</div><div className="small muted">{saving}{p.done ? ` · so far ${p.total.toFixed(2)} of ${p.max.toFixed(1)} possible` : ''}</div></div>
+          <div className="actions"><button className="danger" onClick={del}>Delete draft</button><button className="primary" onClick={submit}><Icon name="check" /> Submit scorecard</button></div>
+        </div>
+      </> : <>
+        {e.summary && <div className="notice"><b>Summary:</b> {e.summary}</div>}
+        {e.status === 'submitted' && <div className="ackbox">
+          <h3>Store manager</h3>
+          {e.ack_at ? <p className="small"><Icon name="done" size={14} /> Read by {e.ack_by} on {fmtDate(e.ack_at)}</p> : <p className="small muted">Not marked as read yet.</p>}
+          {e.manager_comment && <p className="aspectnote">“{e.manager_comment}”</p>}
+          {myStore === e.store_code && !canScore && <>
+            <label>Your comment (optional)<textarea rows="2" value={ack} onChange={(x) => setAck(x.target.value)} placeholder="Anything you want management to know" /></label>
+            <div className="actions"><button className="primary" onClick={acknowledge}><Icon name="check" /> {e.ack_at ? 'Update comment' : 'Mark as read'}</button></div>
+          </>}
+        </div>}
+        <div className="actions noprint">
+          <button onClick={() => print()}><Icon name="printer" /> Print</button>
+          {isAdmin && e.status === 'submitted' && <button onClick={reopen}><Icon name="undo" /> Reopen</button>}
+          {isAdmin && <button className="danger" onClick={del}><Icon name="x" /> Delete</button>}
+        </div>
+      </>}
+    </section>
+  )
+}
+
+/* ── Trends ───────────────────────────────────────── */
+const PALETTE = ['#e03131', '#1971c2', '#2f9e44', '#f08c00', '#7048e8', '#0c8599', '#c2255c', '#5c940d', '#495057', '#d9480f']
+function Trends({ ref_, readAll, myStore }) {
+  const [rows, setRows] = useState(null)
+  const [scores, setScores] = useState([])
+  const [months, setMonths] = useState(12)
+  const [store, setStore] = useState(readAll ? 'all' : myStore)
+  const [err, setErr] = useState('')
+  useEffect(() => {
+    ;(async () => {
+      try {
+        const ev = check(await sb.from('evaluations').select('*').eq('status', 'submitted').order('eval_date'))
+        setRows(ev)
+        if (ev.length) setScores(check(await sb.from('evaluation_scores').select('evaluation_id, aspect_name, sort, score, weight').in('evaluation_id', ev.map((x) => x.id))))
+      } catch (e) { setErr(e.message) }
+    })()
+  }, [])
+  if (err) return <p className="error">{err}</p>
+  if (!rows) return <p className="muted">Loading…</p>
+  const since = months ? (() => { const d = new Date(); d.setMonth(d.getMonth() - months); return d.toLocaleDateString('en-CA') })() : '0000'
+  const ev = rows.filter((r) => r.eval_date >= since && (store === 'all' || r.store_code === store))
+  const stores = ref_.stores.filter((s) => ev.some((r) => r.store_code === s.code))
+  const name = (c) => ref_.stores.find((s) => s.code === c)?.name || c
+  const color = (c) => PALETTE[ref_.stores.findIndex((s) => s.code === c) % PALETTE.length]
+
+  // latest per store, with change vs the one before
+  const ranking = stores.map((s) => {
+    const list = rows.filter((r) => r.store_code === s.code)
+    const last = list[list.length - 1], prev = list[list.length - 2]
+    const inPeriod = ev.filter((r) => r.store_code === s.code)
+    return { s, last, prev, avg: inPeriod.reduce((t, r) => t + Number(r.total), 0) / inPeriod.length, n: inPeriod.length }
+  }).sort((a, b) => Number(b.last.total) - Number(a.last.total))
+
+  const aspects = [...new Map(scores.map((x) => [x.aspect_name, x.sort])).entries()].sort((a, b) => a[1] - b[1]).map((x) => x[0])
+  const avg = (code, asp) => {
+    const ids = new Set(ev.filter((r) => r.store_code === code).map((r) => r.id))
+    const xs = scores.filter((x) => ids.has(x.evaluation_id) && x.aspect_name === asp && x.score != null)
+    return xs.length ? xs.reduce((t, x) => t + Number(x.score), 0) / xs.length : null
+  }
+  const managers = [...new Set(ev.filter((r) => r.manager_name).map((r) => r.manager_name.trim()))].map((m) => {
+    const list = ev.filter((r) => (r.manager_name || '').trim() === m)
+    return { m, n: list.length, avg: list.reduce((t, r) => t + Number(r.total), 0) / list.length, last: list[list.length - 1], stores: [...new Set(list.map((r) => r.store_code))] }
+  }).sort((a, b) => b.avg - a.avg)
+
+  return (
+    <section className="analytics">
+      <h2>Trends</h2>
+      <div className="filters">
+        <label>Period<select value={months} onChange={(e) => setMonths(Number(e.target.value))}><option value={3}>Last 3 months</option><option value={6}>Last 6 months</option><option value={12}>Last 12 months</option><option value={0}>All time</option></select></label>
+        {readAll && <label>Store<select value={store} onChange={(e) => setStore(e.target.value)}><option value="all">All stores</option>{ref_.stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>}
+      </div>
+      {!ev.length ? <p className="muted">No submitted scorecards in this period yet.</p> : <>
+        <div className="kpis">
+          <div className="kpi"><div className="muted small">Scorecards</div><div className="kv">{ev.length}</div></div>
+          <div className="kpi"><div className="muted small">Average score</div><div className="kv">{(ev.reduce((t, r) => t + Number(r.total), 0) / ev.length).toFixed(2)}</div></div>
+          <div className="kpi"><div className="muted small">Stores at risk or critical (latest)</div><div className="kv">{ranking.filter((x) => Number(x.last.total) < 7.5).length}</div></div>
+        </div>
+        <div className="chartcard">
+          <h3>Total score over time</h3>
+          <Lines ev={ev} stores={stores} color={color} name={name} />
+        </div>
+        <div className="chartcard">
+          <h3>Latest score by store</h3>
+          <div className="scroll"><table className="grid">
+            <thead><tr><th className="left">Store</th><th>Latest</th><th>Rating</th><th>Change</th><th>Avg (period)</th><th>Visits</th><th className="left">Manager</th></tr></thead>
+            <tbody>{ranking.map(({ s, last, prev, avg: a, n }) => {
+              const d = prev ? Number(last.total) - Number(prev.total) : null
+              return <tr key={s.code}><td className="left"><i className="dot" style={{ background: color(s.code) }} /> {s.code} · {s.name}</td>
+                <td className="strong"><a href={'#eval/card/' + last.id}>{Number(last.total).toFixed(2)}</a></td><td><Band b={totalBand(Number(last.total))} /></td>
+                <td className={d == null ? 'muted' : d >= 0 ? 'up' : 'down'}>{d == null ? '—' : (d >= 0 ? '▲ ' : '▼ ') + Math.abs(d).toFixed(2)}</td>
+                <td>{a.toFixed(2)}</td><td>{n}</td><td className="left">{last.manager_name || '—'}</td></tr>
+            })}</tbody>
+          </table></div>
+        </div>
+        <div className="chartcard">
+          <h3>Average score by aspect</h3>
+          <p className="muted small">Lower scores show where each store needs the most work.</p>
+          <div className="scroll"><table className="grid heat">
+            <thead><tr><th className="left">Aspect</th>{stores.map((s) => <th key={s.code} title={s.name}>{s.code}</th>)}</tr></thead>
+            <tbody>{aspects.map((a) => <tr key={a}><td className="left">{a}</td>{stores.map((s) => { const v = avg(s.code, a); return <td key={s.code} className={'heatcell ' + scoreBand(v == null ? null : Math.round(v)).cls}>{v == null ? '' : v.toFixed(1)}</td> })}</tr>)}</tbody>
+          </table></div>
+        </div>
+        {managers.length > 0 && <div className="chartcard">
+          <h3>By manager</h3>
+          <div className="scroll"><table className="grid">
+            <thead><tr><th className="left">Manager</th><th>Visits</th><th>Average</th><th>Latest</th><th className="left">Store(s)</th></tr></thead>
+            <tbody>{managers.map((x) => <tr key={x.m}><td className="left">{x.m}</td><td>{x.n}</td><td className="strong">{x.avg.toFixed(2)}</td><td>{Number(x.last.total).toFixed(2)}</td><td className="left">{x.stores.join(', ')}</td></tr>)}</tbody>
+          </table></div>
+        </div>}
+      </>}
+    </section>
+  )
+}
+
+function Lines({ ev, stores, color, name }) {
+  const [tip, setTip] = useState(null)
+  const W = 900, H = 260, L = 34, R = 14, T = 12, B = 30
+  const t0 = new Date(ev[0].eval_date).getTime(), t1 = Math.max(t0 + 86400000 * 7, new Date(ev[ev.length - 1].eval_date).getTime())
+  const x = (d) => L + ((new Date(d).getTime() - t0) / (t1 - t0)) * (W - L - R)
+  const y = (v) => T + (1 - v / 10) * (H - T - B)
+  const ticks = []; { const d = new Date(t0); d.setDate(1); while (d.getTime() <= t1) { if (d.getTime() >= t0) ticks.push(new Date(d)); d.setMonth(d.getMonth() + 1) } }
+  return (
+    <div className="linechart">
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Total score over time by store">
+        {[0, 2, 4, 6, 7.5, 8, 10].map((v) => <g key={v}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} className={v === 7.5 || v === 6 ? 'gl ref' : 'gl'} /><text x={L - 6} y={y(v) + 4} textAnchor="end" className="ax">{v}</text></g>)}
+        {ticks.map((d) => <text key={+d} x={x(d)} y={H - 8} textAnchor="middle" className="ax">{d.toLocaleDateString('en-US', { month: 'short' })}</text>)}
+        {stores.map((s) => {
+          const pts = ev.filter((r) => r.store_code === s.code)
+          return <g key={s.code}>
+            <polyline fill="none" stroke={color(s.code)} strokeWidth="2.5" points={pts.map((r) => `${x(r.eval_date)},${y(Number(r.total))}`).join(' ')} />
+            {pts.map((r) => <circle key={r.id} cx={x(r.eval_date)} cy={y(Number(r.total))} r="5" fill={color(s.code)} stroke="#fff" strokeWidth="1.5"
+              onMouseMove={(e) => setTip({ x: e.clientX, y: e.clientY, text: `${s.code} · ${dmy(r.eval_date)}: ${Number(r.total).toFixed(2)}` })} onMouseLeave={() => setTip(null)}
+              onClick={() => { location.hash = '#eval/card/' + r.id }} style={{ cursor: 'pointer' }} />)}
+          </g>
+        })}
+      </svg>
+      <div className="legend">{stores.map((s) => <span key={s.code}><i style={{ background: color(s.code) }} />{s.code} · {name(s.code)}</span>)}</div>
+      <p className="muted small">Dashed lines: 6 (below is Critical) and 7.5 (below is At risk). Tap a dot to open that scorecard.</p>
+      {tip && <div className="tip" style={{ left: tip.x + 12, top: tip.y + 12 }}>{tip.text}</div>}
+    </div>
+  )
+}
+
+/* ── Settings (admin): aspects & weights, people & roles ───────── */
+function Settings({ me }) {
+  const [tab, setTab] = useState('aspects')
+  return (
+    <section>
+      <div className="row"><h2>Settings</h2>
+        <div className="seg">{[['aspects', 'Aspects & weights'], ['people', 'People & roles']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div></div>
+      {tab === 'aspects' ? <Aspects /> : <People me={me} />}
+    </section>
+  )
+}
+
+function Aspects() {
+  const [rows, setRows] = useState(null)
+  const [m, setM] = useState(null)
+  const load = async () => setRows(check(await sb.from('eval_aspects').select('*').order('sort')).map((r) => ({ ...r })))
+  useEffect(() => { load() }, [])
+  if (!rows) return <p className="muted">Loading…</p>
+  const active = rows.filter((r) => r.active && !r._del)
+  const sum = active.reduce((t, r) => t + Number(r.weight || 0), 0)
+  const set = (i, k, v) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)))
+  const move = (i, d) => { const j = i + d; if (j < 0 || j >= rows.length) return; const n = [...rows]; [n[i], n[j]] = [n[j], n[i]]; setRows(n) }
+  async function save() {
+    try {
+      if (Math.abs(sum - 100) > 0.001) throw new Error(`The weights of the active aspects must add up to 100% (now ${sum}%).`)
+      for (const r of rows.filter((r) => r._del && r.id)) check(await sb.from('eval_aspects').update({ active: false }).eq('id', r.id))
+      const keep = rows.filter((r) => !r._del).map((r, i) => ({ ...(r.id ? { id: r.id } : {}), name: r.name.trim(), description: r.description || null, weight: Number(r.weight || 0), sort: i + 1, active: r.active }))
+      if (keep.some((r) => !r.name)) throw new Error('Every aspect needs a name.')
+      const upd = keep.filter((r) => r.id), ins = keep.filter((r) => !r.id)
+      if (upd.length) check(await sb.from('eval_aspects').upsert(upd))
+      if (ins.length) check(await sb.from('eval_aspects').insert(ins))
+      setM({ ok: 'Saved. New scorecards use these aspects and weights; scorecards already started keep theirs.' }); load()
+    } catch (e) { setM({ err: e.message }) }
+  }
+  return (
+    <>
+      <p className="muted">Add, remove or reorder aspects, and change their names, descriptions and weights. Press Save when done. Changes apply to new scorecards only. Scorecards already started keep the weights they had, so the history stays comparable.</p>
+      <div className="aspectedit">
+        {rows.map((r, i) => r._del ? null : (
+          <div key={r.id || 'n' + i} className={'ingcard' + (r.active ? '' : ' muted')}>
+            <div className="inline">
+              <label style={{ flex: '2 1 200px' }}>Aspect<input value={r.name} onChange={(e) => set(i, 'name', e.target.value)} /></label>
+              <label>Weight %<input className="num sm" type="number" min="0" max="100" step="any" value={r.weight} onChange={(e) => set(i, 'weight', e.target.value)} /></label>
+              <label className="check"><input type="checkbox" checked={r.active} onChange={(e) => set(i, 'active', e.target.checked)} /> Active</label>
+              <span className="reorder">
+                <button className="small" onClick={() => move(i, -1)} aria-label={'Move ' + r.name + ' up'}>▲</button>
+                <button className="small" onClick={() => move(i, 1)} aria-label={'Move ' + r.name + ' down'}>▼</button>
+                <button className="small danger" onClick={() => { if (confirm(`Remove “${r.name || 'this aspect'}” from new scorecards? Past scorecards keep it.`)) set(i, '_del', true) }} aria-label={'Remove ' + r.name}><Icon name="x" size={16} /></button>
+              </span>
+            </div>
+            <label>What is being evaluated<input value={r.description || ''} onChange={(e) => set(i, 'description', e.target.value)} /></label>
+          </div>
+        ))}
+      </div>
+      <div className="submitbar">
+        <div><div className={'big ' + (Math.abs(sum - 100) > 0.001 ? 'down' : 'up')}>{sum}%</div><div className="small muted">must be 100%</div></div>
+        <div className="actions"><button onClick={() => setRows([...rows, { name: '', description: '', weight: 0, active: true }])}>+ Aspect</button><button className="primary" onClick={save}><Icon name="check" /> Save</button></div>
+      </div>
+      {m && <p className={m.err ? 'error' : 'ok'}>{m.err || m.ok}</p>}
+    </>
+  )
+}
+
+function People() {
+  const [users, setUsers] = useState(null)
+  const [roles, setRoles] = useState({})
+  const [access, setAccess] = useState(new Set())
+  const [err, setErr] = useState('')
+  const load = async () => {
+    try {
+      const [u, r, a] = await Promise.all([sb.from('app_users').select('*').order('name'), sb.from('eval_roles').select('*'), sb.from('user_modules').select('email').eq('module_key', 'evaluations')])
+      setUsers(check(u)); setRoles(Object.fromEntries(check(r).map((x) => [x.email, x.role]))); setAccess(new Set(check(a).map((x) => x.email)))
+    } catch (e) { setErr(e.message) }
+  }
+  useEffect(() => { load() }, [])
+  if (err) return <p className="error">{err}</p>
+  if (!users) return <p className="muted">Loading…</p>
+  async function setRole(email, role) {
+    try {
+      if (role) check(await sb.from('eval_roles').upsert({ email, role }))
+      else check(await sb.from('eval_roles').delete().eq('email', email))
+      load()
+    } catch (e) { alert(e.message) }
+  }
+  const list = users.filter((u) => access.has(u.email))
+  return (
+    <>
+      <p className="muted">Who sees this module is set on the desktop menu → Users &amp; Access. Here you choose what each person does inside it.</p>
+      <ul className="muted small">
+        <li><b>Evaluator</b>: starts and scores scorecards (general management on store visits).</li>
+        <li><b>Viewer</b>: sees every store's results, changes nothing (owners).</li>
+        <li><b>Admin</b>: everything, plus aspects, weights and roles. Portal admins are always Admin here.</li>
+        <li><b>Store results</b>: a store account with no role sees only its own store's submitted scorecards.</li>
+      </ul>
+      <div className="scroll"><table className="grid">
+        <thead><tr><th className="left">Person</th><th>Role in Evaluations</th></tr></thead>
+        <tbody>{list.map((u) => (
+          <tr key={u.email}><td className="left"><b>{u.name || u.email}</b><div className="muted small">{u.email}</div></td>
+            <td>{u.is_admin ? <span className="role">Admin (portal admin)</span> : (
+              <select value={roles[u.email] || ''} onChange={(e) => setRole(u.email, e.target.value)} aria-label={'Role for ' + (u.name || u.email)}>
+                <option value="">{u.store_code ? `Store results (${u.store_code})` : 'No role'}</option>
+                <option value="evaluator">Evaluator</option><option value="viewer">Viewer</option><option value="admin">Admin</option>
+              </select>)}</td></tr>))}
+        </tbody>
+      </table></div>
+    </>
+  )
+}

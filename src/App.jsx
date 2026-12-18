@@ -13,6 +13,7 @@ import Receipt from './pages/Receipt.jsx'
 import Deliveries from './pages/Deliveries.jsx'
 import Analytics from './pages/Analytics.jsx'
 import { Desktop, Menu, Access, loadWorkspace } from './Workspace.jsx'
+import Evaluations from './modules/Evaluations.jsx'
 
 function useHash() {
   const [hash, setHash] = useState(location.hash.slice(1) || '')
@@ -73,6 +74,7 @@ export default function App() {
   // workspace screens; any old Production link (#board, #order…) still opens Production & Logistics
   const canProd = ws.mine.includes('production')
   const view = page === 'workspace' && me.is_admin ? 'workspace'
+    : page === 'eval' && ws.mine.includes('evaluations') ? 'evaluations'
     : canProd && (page === 'prod' || tabs.some((t) => t[0] === page)) ? 'production' : 'home'
   const current = tabs.find((t) => t[0] === page) ? page : tabs[0]?.[0]
   const storeName = me.store_code ? ref.stores.find((s) => s.code === me.store_code)?.name : null
@@ -101,7 +103,7 @@ export default function App() {
           <a href="#home" className="brandlink" aria-label="Go to desktop"><img src="/logo.png" alt="BHC" /></a>
           <div>
             <div className="b1">BLAZIN' HOT CHICKEN</div>
-            <div className="b2">{view === 'production' ? 'Production & Logistics' : view === 'workspace' ? 'Workspace · Users & Access' : 'Workspace'}</div>
+            <div className="b2">{view === 'production' ? 'Production & Logistics' : view === 'evaluations' ? 'Evaluations' : view === 'workspace' ? 'Workspace · Users & Access' : 'Workspace'}</div>
           </div>
         </div>
         <div className="who">
@@ -113,6 +115,7 @@ export default function App() {
       <Menu open={menu} onClose={() => setMenu(false)} me={me} ws={ws} current={view === 'home' ? 'home' : view} onPassword={changePassword} />
       {view === 'home' && <main><Desktop me={me} ws={ws} /></main>}
       {view === 'workspace' && <main><Access ws={ws} reloadWs={reloadWs} /></main>}
+      {view === 'evaluations' && <Evaluations me={me} ref_={ref} route={hash.split('/').slice(1)} />}
       {view === 'production' && <>
         <nav className="tabs">
           <a href="#home" className="backdesk" aria-label="Back to desktop"><Icon name="grid" /> <span>Desktop</span></a>
