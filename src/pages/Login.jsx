@@ -36,8 +36,8 @@ export default function Login() {
     <div className="login">
       <form className="card" onSubmit={submit}>
         <img src="/logo.png" alt="BHC" className="logo" />
-        <h1>Production &amp; Logistics</h1>
-        <p className="muted">Spices &amp; Sauces ordering portal</p>
+        <h1>BHC Workspace</h1>
+        <p className="muted">Blazin' Hot Chicken team portal</p>
         <label>E-mail<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="username" /></label>
         <label>Password<input type="password" value={pw} onChange={(e) => setPw(e.target.value)} required autoComplete={mode === 'in' ? 'current-password' : 'new-password'} /></label>
         {mode === 'up' && <label>Repeat password<input type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} required autoComplete="new-password" /></label>}
@@ -46,7 +46,7 @@ export default function Login() {
         <button type="button" className="link" onClick={() => { setMode(mode === 'in' ? 'up' : 'in'); setMsg('') }}>
           {mode === 'in' ? 'First time here? Create your password' : 'I already have a password'}
         </button>
-        {mode === 'in' && <p className="muted small">Forgot your password? Ask Production &amp; Logistics management to reset it.</p>}
+        {mode === 'in' && <p className="muted small">Forgot your password? Ask your portal administrator to reset it.</p>}
       </form>
     </div>
   )

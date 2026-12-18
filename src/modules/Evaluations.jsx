@@ -28,7 +28,9 @@ export function lineScore(l) {
     if (l.actual == null || l.actual === '') return null
     return Math.max(0, Math.min(10, 10 - Math.max(0, Number(l.actual) - Number(l.target)) * pts))
   }
-  return Math.max(0, 10 - (l.deviations || []).length * pts)
+  const n = (l.deviations || []).length
+  if (!n && !l.checked) return null          // not reviewed yet
+  return Math.max(0, 10 - n * pts)
 }
 export function scoreBand(s) {
   if (s == null) return { label: '', cls: 'b-none' }
@@ -217,8 +219,8 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
     if (local) return
     setSaving('Saving…')
     try {
-      const { deviations, actual, period, comment } = next
-      check(await sb.from('evaluation_scores').update({ deviations, actual: num(actual), period: period || null, comment: comment || null, score: lineScore(next) })
+      const { deviations, actual, period, comment, checked } = next
+      check(await sb.from('evaluation_scores').update({ deviations, actual: num(actual), period: period || null, comment: comment || null, checked: !!checked, score: lineScore(next) })
         .eq('evaluation_id', id).eq('aspect_name', l.aspect_name))
       setSaving('Saved')
     } catch (x) { setSaving(''); ask.alert(x.message) }
@@ -228,7 +230,7 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
     try { check(await sb.from('evaluations').update(patch).eq('id', id)); setSaving('Saved') } catch (x) { setSaving(''); ask.alert(x.message) }
   }
   async function submit() {
-    if (p.done < p.of) return ask.alert('Type the actual % for: ' + scores.filter((x) => lineScore(x) == null).map((x) => x.aspect_name).join(', '))
+    if (p.done < p.of) return ask.alert('Still to review:\n' + scores.filter((x) => lineScore(x) == null).map((x) => '• ' + x.aspect_name + (x.kind === 'metric' ? ' (type the actual %)' : ' (add deviations or mark No deviations)')).join('\n'))
     if (scores.some((x) => (x.deviations || []).some((d) => !d.note?.trim()))) return ask.alert('Describe every deviation (or remove the empty ones) before submitting.')
     if (!await ask.confirm(`Submit this scorecard with a total of ${p.pct.toFixed(1)}%? After this the store can see it, and only an admin can reopen it.`)) return
     try { check(await sb.rpc('submit_evaluation', { p_id: id })); load() } catch (x) { ask.alert(x.message) }
@@ -268,9 +270,10 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
           const devs = l.deviations || []
           const pts = Number(l.pts_per_unit ?? 1)
           return (
-            <div key={l.aspect_name} className="aspect">
+            <div key={l.aspect_name} id={'asp-' + l.sort} className={'aspect' + (editable ? (sc == null ? ' todo' : devs.length ? ' hasdev' : ' done') : '')}>
               <div className="aspecthead">
-                <div><b>{l.aspect_name}</b> <span className="muted small">· weight {Number(l.weight)}%</span></div>
+                <div><b>{l.aspect_name}</b> <span className="muted small">· weight {Number(l.weight)}%</span>
+                  {editable && sc == null && <span className="todochip">To review</span>}</div>
                 <div className={'aspectscore ' + b.cls}><div>{sc == null ? '—' : +sc.toFixed(1)}<span className="small muted">/10</span></div><Band b={b} /></div>
               </div>
               {l.description && <p className="criteria">{l.description}</p>}
@@ -278,7 +281,7 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
                 <p className="small muted rule">Target {Number(l.target)}% · loses {pts} point{pts === 1 ? '' : 's'} per 1% over</p>
                 {editable ? (
                   <div className="inline">
-                    <label>Actual %<input className="num" type="number" inputMode="decimal" step="0.1" min="0" max="100" value={l.actual ?? ''}
+                    <label>Actual %<input className={'num' + (l.actual == null || l.actual === '' ? ' needs' : '')} type="number" inputMode="decimal" step="0.1" min="0" max="100" value={l.actual ?? ''}
                       onChange={(x) => saveLine(l, { actual: x.target.value }, true)} onBlur={(x) => saveLine(l, { actual: x.target.value })} /></label>
                     <label>P&amp;L month<input type="month" value={l.period || ''} onChange={(x) => saveLine(l, { period: x.target.value })} /></label>
                   </div>
@@ -286,16 +289,21 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
                   {l.actual != null && Number(l.actual) > Number(l.target) && <span className="down small"> · {(Number(l.actual) - Number(l.target)).toFixed(1)}% over</span>}</p>}
                 {l.actual != null && l.actual !== '' && Number(l.target) - Number(l.actual) > 3 && <p className="notice small">More than 3% under target: check portions.</p>}
               </> : <>
-                <p className="small muted rule">Starts at 10 · loses {pts} point{pts === 1 ? '' : 's'} per deviation found</p>
+                <p className="small muted rule">10 if reviewed with no deviations · loses {pts} point{pts === 1 ? '' : 's'} per deviation found</p>
                 {devs.length > 0 && <ol className="devs">{devs.map((d, i) => (
                   <li key={i}>{editable ? <span className="devrow">
                     <input value={d.note || ''} placeholder="What was found" autoFocus={!d.note}
                       onChange={(x) => saveLine(l, { deviations: devs.map((y, j) => (j === i ? { note: x.target.value } : y)) }, true)}
                       onBlur={() => saveLine(l, {})} />
-                    <button className="link small" aria-label="Remove deviation" onClick={() => saveLine(l, { deviations: devs.filter((_, j) => j !== i) })}><Icon name="x" size={16} /></button>
+                    <button className="link small" aria-label="Remove deviation" onClick={() => { const rest = devs.filter((_, j) => j !== i); saveLine(l, { deviations: rest, checked: rest.length > 0 }) }}><Icon name="x" size={16} /></button>
                   </span> : d.note}</li>))}</ol>}
                 {!editable && !devs.length && <p className="small ok"><Icon name="done" size={14} /> No deviations found</p>}
-                {editable && <div className="actions"><button className="small" onClick={() => saveLine(l, { deviations: [...devs, { note: '' }] }, true)}>+ Add deviation</button></div>}
+                {editable && <div className="actions devactions">
+                  {!devs.length && <button className={'small nodev' + (l.checked ? ' on' : '')} aria-pressed={!!l.checked} onClick={() => saveLine(l, { checked: !l.checked })}>
+                    <Icon name={l.checked ? 'done' : 'check'} size={15} /> {l.checked ? 'No deviations — reviewed' : 'No deviations'}</button>}
+                  <button className="small adddev" onClick={() => saveLine(l, { deviations: [...devs, { note: '' }], checked: true }, true)}>+ Add deviation</button>
+                  {!devs.length && !l.checked && <span className="small muted">Not reviewed yet</span>}
+                </div>}
               </>}
               {editable ? <textarea rows="2" placeholder="Comments (optional)" value={l.comment || ''} onChange={(x) => saveLine(l, { comment: x.target.value }, true)} onBlur={() => saveLine(l, {})} />
                 : l.comment && <p className="aspectnote">{l.comment}</p>}
@@ -307,8 +315,12 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
       {editable ? <>
         <label>Summary for the store (optional)<textarea rows="3" value={e.summary || ''} onChange={(x) => setE({ ...e, summary: x.target.value })} onBlur={(x) => setHead({ summary: x.target.value || null })} placeholder="Main wins and what to fix before the next visit" /></label>
         <div className="submitbar">
-          <div><div className="big">{p.done === p.of ? p.pct.toFixed(1) + '%' : `${p.done}/${p.of} ready`}</div><div className="small muted">{saving || 'Saved automatically as a draft'}{p.done < p.of ? ' · Food Cost / Labor % missing' : ''}</div></div>
-          <div className="actions"><button className="danger" onClick={del}>Delete</button><button onClick={saveDraft}>Save draft</button><button className="primary" onClick={submit}><Icon name="check" /> Submit</button></div>
+          <div><div className={'big ' + (p.done === p.of ? totalBand(p.pct).cls + ' bandtxt' : 'pendingtxt')}>{p.done === p.of ? p.pct.toFixed(1) + '%' : `${p.of - p.done} to review`}</div>
+            <div className="small muted">{p.done < p.of
+              ? <span className="missing">{scores.filter((x) => lineScore(x) == null).map((x) => <button key={x.aspect_name} className="link small" onClick={() => document.getElementById('asp-' + x.sort)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>{x.aspect_name}</button>)}</span>
+              : <span className="ok">Ready to submit</span>} · {saving || 'saved as a draft'}</div></div>
+          <div className="actions"><button className="link small dellink" onClick={del}>Delete</button><button onClick={saveDraft}>Save draft</button>
+            <button className={'primary' + (p.done < p.of ? ' notready' : '')} aria-disabled={p.done < p.of} onClick={submit}><Icon name="check" /> Submit</button></div>
         </div>
       </> : <>
         {e.summary && <div className="notice"><b>Summary:</b> {e.summary}</div>}
