@@ -26,7 +26,7 @@ export default function Stock({ ref_, ro }) {
     if (!confirm(`Save the count for ${entered.length} product(s)? The stock will be set to these numbers.`)) return
     try {
       check(await sb.rpc('save_westlake_count', { p_counts: entered.map((p) => ({ product_id: p.id, on_hand: Number(vals[p.id]) || 0 })) }))
-      setMsg({ ok: 'Count saved ✔ — stock adjusted.' }); load()
+      setMsg({ ok: 'Count saved — stock adjusted.' }); load()
     } catch (e) { setMsg({ err: e.message }) }
   }
   const pname = (id) => ref_.products.find((p) => p.id === id)?.name

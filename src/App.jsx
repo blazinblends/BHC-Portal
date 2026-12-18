@@ -1,3 +1,4 @@
+import Icon from './Icon.jsx'
 import React, { useEffect, useState, useCallback } from 'react'
 import { sb, loadRef } from './lib.js'
 import Login from './pages/Login.jsx'
@@ -82,7 +83,7 @@ export default function App() {
     const p2 = prompt('Type the new password again:')
     if (p2 !== p1) return alert('The passwords do not match.')
     const { error } = await sb.auth.updateUser({ password: p1 })
-    alert(error ? error.message : 'Password changed ✔')
+    alert(error ? error.message : 'Password changed.')
   }
   return (
     <div className="app">
@@ -95,7 +96,7 @@ export default function App() {
           </div>
         </div>
         <div className="who">
-          <div className="whoname">👤 {me.name || storeName || me.email}</div>
+          <div className="whoname"><Icon name="user" /> {me.name || storeName || me.email}</div>
           <div className="muted small">{me.email}</div>
           <div className="roles">{roles.map((r) => <span key={r} className="role">{r}</span>)}</div>
           <button className="link" onClick={changePassword}>Change password</button> · <button className="link" onClick={() => sb.auth.signOut()}>Sign out</button>
@@ -106,7 +107,7 @@ export default function App() {
           <a key={k} href={'#' + k} className={k === current ? 'on' : ''}>{label}</a>
         ))}
       </nav>
-      {ro && <div className="viewbar">👁 View only — you can see everything, but changes are made by Production &amp; Logistics management.</div>}
+      {ro && <div className="viewbar"><Icon name="eye" /> View only — you can see everything, but changes are made by Production &amp; Logistics management.</div>}
       <main>
         {current === 'deliveries' && <Deliveries {...props} />}
         {current === 'order' && <NewOrder {...props} />}

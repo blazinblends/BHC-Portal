@@ -1,3 +1,4 @@
+import Icon from '../Icon.jsx'
 import React, { useEffect, useState } from 'react'
 import { sb, check, fmt, fmtDate } from '../lib.js'
 
@@ -64,7 +65,7 @@ export default function ProductionList({ me, ro }) {
     <section>
       <div className="row">
         <h2>Production List</h2>
-        <button onClick={() => print()}>🖨 Print</button>
+        <button onClick={() => print()}><Icon name="printer" /> Print</button>
       </div>
       <p className="muted">Open orders = orders still <b>Submitted</b>. Produce = PAR − (on hand − open orders), rounded up to an even number of units. Production stock goes down automatically when an order is marked Prepared, and goes up when a product is marked Done below (it adds the approved number: the suggested one, unless the admin changed it). Only the admin can change a number or undo a Done; last manual count {counted ? fmt(counted) : '—'}.</p>
 
@@ -91,9 +92,9 @@ export default function ProductionList({ me, ro }) {
                 <td className="muted hide-sm">{r.produce - need || ''}</td>
                 <td className="noprint left">
                   {canMake && !batches.some((b) => b.product_id === r.product_id) && finalQty(r) > 0 &&
-                    <button className="small primary" onClick={() => addBatch(r)}>✔ Done</button>}
+                    <button className="small primary" onClick={() => addBatch(r)}><Icon name="check" /> Done</button>}
                   {batches.filter((b) => b.product_id === r.product_id).map((b) => (
-                    <span key={b.id} className="batch">✔ {b.qty} at {new Date(b.at).toLocaleTimeString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' })}
+                    <span key={b.id} className="batch"><Icon name="done" size={14} /> {b.qty} at {new Date(b.at).toLocaleTimeString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' })}
                       {me?.is_admin && !ro && <button className="link small" onClick={() => undoBatch(b)}> undo</button>}</span>))}
                 </td>
               </tr>
@@ -105,7 +106,7 @@ export default function ProductionList({ me, ro }) {
 
       {canMake && <div className="submitbar noprint">
         <div className="big">{rows.filter((r) => !batches.some((b) => b.product_id === r.product_id)).reduce((s, r) => s + finalQty(r), 0)} units to add</div>
-        <button className="primary" onClick={allDone}>✔ Mark list as produced</button>
+        <button className="primary" onClick={allDone}><Icon name="check" /> Mark list as produced</button>
       </div>}
 
       <h3>2 · Production stock vs PAR</h3>

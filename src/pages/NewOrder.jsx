@@ -29,7 +29,7 @@ export default function NewOrder({ me, ref_ }) {
     try {
       const lines = products.map((p) => ({ product_id: p.id, on_hand: Number(onHand[p.id]), qty: finalQty(p) }))
       const id = check(await sb.rpc('place_order', { p_store: me.store_code, p_placed_by: name.trim(), p_lines: lines }))
-      setMsg({ ok: `Order ${id} submitted ✔` })
+      setMsg({ ok: `Order ${id} submitted` })
       setOnHand({}); setQty({})
     } catch (e) { setMsg({ err: e.message }) } finally { setBusy(false) }
   }

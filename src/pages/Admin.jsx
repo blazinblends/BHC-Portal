@@ -1,3 +1,4 @@
+import Icon from '../Icon.jsx'
 import React, { useEffect, useState } from 'react'
 import { sb, check, fmt } from '../lib.js'
 
@@ -35,7 +36,7 @@ function Pars({ ref_, reloadRef }) {
     try {
       const rows = stores.flatMap((s) => products.map((p) => ({ store_code: s.code, product_id: p.id, par: Number(v[key(s.code, p.id)]) || 0 })))
       check(await sb.from('store_pars').upsert(rows))
-      await reloadRef(); setM({ ok: 'PARs saved ✔' })
+      await reloadRef(); setM({ ok: 'PARs saved' })
     } catch (e) { setM({ err: e.message }) }
   }
   return (
@@ -72,7 +73,7 @@ function Products({ ref_, reloadRef }) {
         if (r.id) check(await sb.from('products').update(row).eq('id', r.id))
         else check(await sb.from('products').insert(row))
       }
-      await reloadRef(); setM({ ok: 'Products saved ✔' })
+      await reloadRef(); setM({ ok: 'Products saved' })
     } catch (e) { setM({ err: e.message }) }
   }
   return (
@@ -109,7 +110,7 @@ function Stores({ ref_, reloadRef }) {
     try {
       const clean = rows.filter((r) => r.code.trim()).map((r) => ({ code: r.code.trim().toUpperCase(), name: r.name.trim(), active: r.active, sort: Number(r.sort) || 0 }))
       check(await sb.from('stores').upsert(clean))
-      await reloadRef(); setM({ ok: 'Stores saved ✔' })
+      await reloadRef(); setM({ ok: 'Stores saved' })
     } catch (e) { setM({ err: e.message }) }
   }
   return (
@@ -165,7 +166,7 @@ function Users({ ref_ }) {
         email: r.email.trim().toLowerCase(), name: r.name || null, store_code: r.store_code || null,
         is_production: !!r.is_production, is_admin: !!r.is_admin, is_viewer: !!r.is_viewer, is_driver: !!r.is_driver, active: !!r.active }))
       check(await sb.from('app_users').upsert(clean))
-      setM({ ok: 'Users saved ✔ — new people can now open the portal and choose "First time here? Create your password".' }); load()
+      setM({ ok: 'Users saved — new people can now open the portal and choose "First time here? Create your password".' }); load()
     } catch (e) { setM({ err: e.message }) }
   }
   return (
@@ -185,9 +186,9 @@ function Users({ ref_ }) {
               <td><input type="checkbox" checked={!!r.is_viewer} onChange={(e) => upd(i, 'is_viewer', e.target.checked)} /></td>
               <td><input type="checkbox" checked={!!r.active} onChange={(e) => upd(i, 'active', e.target.checked)} /></td>
               <td className="left small">{accts[r.email]
-                ? <span>✔ Created{accts[r.email].last_sign_in_at ? <span className="muted"><br />last in {fmt(accts[r.email].last_sign_in_at)}</span> : ''}</span>
+                ? <span><Icon name="done" size={14} /> Created{accts[r.email].last_sign_in_at ? <span className="muted"><br />last in {fmt(accts[r.email].last_sign_in_at)}</span> : ''}</span>
                 : <span className="muted">Not yet</span>}</td>
-              <td>{accts[r.email] && <button className="small" onClick={() => reset(r)}>🔑 Reset password</button>}</td>
+              <td>{accts[r.email] && <button className="small" onClick={() => reset(r)}><Icon name="key" /> Reset password</button>}</td>
             </tr>
           ))}
         </tbody>

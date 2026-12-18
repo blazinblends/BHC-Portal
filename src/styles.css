@@ -155,3 +155,8 @@ fieldset.ro input:disabled, fieldset.ro select:disabled, input:disabled { backgr
   .grid td .small { font-size: 11px; }
   .submitbar label { font-size: 12px; }
 }
+/* inline line icons */
+.icon { display: inline-block; vertical-align: -0.15em; flex: none; }
+button .icon, .btn .icon { margin-right: 2px; }
+.grid button, .btn { white-space: nowrap; }
+.batch .icon { vertical-align: -0.2em; }

@@ -1,3 +1,4 @@
+import Icon from '../Icon.jsx'
 import React, { useEffect, useState } from 'react'
 import { sb, check, loadOrders, OPEN } from '../lib.js'
 import OrderCard from './OrderCard.jsx'
@@ -48,12 +49,12 @@ export default function Board({ me, ref_, ro }) {
           {[['open', 'Open'], ['closed', 'Closed'], ['cancelled', 'Cancelled']].map(([k, l]) => (
             <button key={k} className={show === k ? 'on' : ''} onClick={() => setShow(k)}>{l}</button>
           ))}
-          <button onClick={load}>↻ Refresh</button>
+          <button onClick={load}><Icon name="refresh" /> Refresh</button>
         </div>
       </div>
       {err && <p className="error">{err}</p>}
       {show === 'open' && orders.some((o) => o.status === 'Delivered') && (
-        <p className="notice">🚚 {orders.filter((o) => o.status === 'Delivered').length} delivered order(s) waiting for the store to confirm:{' '}
+        <p className="notice"><Icon name="truck" /> {orders.filter((o) => o.status === 'Delivered').length} delivered order(s) waiting for the store to confirm:{' '}
           {[...new Set(orders.filter((o) => o.status === 'Delivered').map((o) => o.store_code))].join(', ')}</p>)}
       {!orders.length && <p className="muted">No orders here.</p>}
       {stores.map((s) => (
@@ -62,19 +63,19 @@ export default function Board({ me, ref_, ro }) {
           <div className="cards">
             {orders.filter((o) => o.store_code === s.code).map((o) => (
               <OrderCard key={o.id} o={o} ref_={ref_} showStore={false}>
-                {BACK[o.status] && can(BACK[o.status][1]) && <button onClick={() => setStatus(o, BACK[o.status][0])}>← {BACK[o.status][0]}</button>}
-                {NEXT[o.status] && can(NEXT[o.status][1]) && <button className="primary" onClick={() => setStatus(o, NEXT[o.status][0])}>Mark {NEXT[o.status][0]} →</button>}
+                {BACK[o.status] && can(BACK[o.status][1]) && <button onClick={() => setStatus(o, BACK[o.status][0])}><Icon name="left" /> {BACK[o.status][0]}</button>}
+                {NEXT[o.status] && can(NEXT[o.status][1]) && <button className="primary" onClick={() => setStatus(o, NEXT[o.status][0])}>Mark {NEXT[o.status][0]} <Icon name="right" /></button>}
                 {o.status === 'Shipped' && <span className="muted small">With the driver</span>}
                 {o.status === 'Delivered' && <span className="muted small">Waiting for the store to confirm</span>}
-                {['Shipped', 'Delivered', 'Received', 'Closed'].includes(o.status) && <a className="btn" href={'#receipt/' + encodeURIComponent(o.id)} target="_blank">🖨 Receipt</a>}
+                {['Shipped', 'Delivered', 'Received', 'Closed'].includes(o.status) && <a className="btn" href={'#receipt/' + encodeURIComponent(o.id)} target="_blank"><Icon name="printer" /> Receipt</a>}
                 {!ro && me.is_admin && ['Submitted', 'Prepared', 'Shipped', 'Delivered'].includes(o.status) && (
                   <>
                     <button onClick={() => { if (confirm(`Close ${o.id} now, without the store confirming it?`)) setStatus(o, 'Closed') }}>Close</button>
-                    {['Submitted', 'Prepared'].includes(o.status) && <button onClick={() => setEditing(o)}>✎ Edit</button>}
-                    {o.status !== 'Delivered' && <button className="danger" onClick={() => cancel(o)}>✖ Cancel</button>}
+                    {['Submitted', 'Prepared'].includes(o.status) && <button onClick={() => setEditing(o)}><Icon name="edit" /> Edit</button>}
+                    {o.status !== 'Delivered' && <button className="danger" onClick={() => cancel(o)}><Icon name="x" /> Cancel</button>}
                   </>
                 )}
-                {!ro && me.is_admin && o.status === 'Cancelled' && <button onClick={() => run('restore_order', { p_order: o.id })}>↩ Restore</button>}
+                {!ro && me.is_admin && o.status === 'Cancelled' && <button onClick={() => run('restore_order', { p_order: o.id })}><Icon name="undo" /> Restore</button>}
               </OrderCard>
             ))}
           </div>
@@ -107,7 +108,7 @@ function EditDialog({ o, ref_, onClose, onSaved }) {
           </tbody>
         </table></div>
         <label>Edit reason<input value={reason} onChange={(e) => setReason(e.target.value)} /></label>
-        <div className="actions"><button onClick={onClose}>Cancel</button><button className="primary" onClick={save}>Save ✔</button></div>
+        <div className="actions"><button onClick={onClose}>Cancel</button><button className="primary" onClick={save}><Icon name="check" /> Save</button></div>
       </div>
     </div>
   )
