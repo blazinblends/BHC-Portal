@@ -1,6 +1,6 @@
 import { ask } from '../dialog.jsx'
 // Evaluations module: store scorecards from general-management visits.
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import Icon from '../Icon.jsx'
 import { sb, check, fmtDate } from '../lib.js'
 import { SearchBox } from '../pages/IngredientCost.jsx'
@@ -251,7 +251,7 @@ function NewCard({ ref_ }) {
           {ref_.stores.filter((s) => s.active !== false).map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>
         {f.store && <>
           <PeriodPicker key={f.store + (hint ? 1 : 0)} from={f.from} to={f.to} onChange={(a, b) => setF({ ...f, from: a, to: b })} />
-          {f.from && f.to && <p className="small"><b>Evaluating:</b> {periodLabel(f.from, f.to)}</p>}
+          {f.from && f.to && !isFullMonth(f.from, f.to) && <p className="small"><b>Evaluating:</b> {periodLabel(f.from, f.to)}</p>}
           {hint?.note && <p className={'small ' + (hint.upToDate || hint.warn ? 'notice' : 'muted')}>{hint.note}</p>}
         </>}
         <label>Visit date<input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></label>
@@ -280,9 +280,30 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
     } catch (x) { setErr(x.message) }
   }
   useEffect(() => { load() }, [id])
+  // leaving an open draft: ask whether to keep it for later, delete it, or stay
+  const leaving = useRef(false), guard = useRef(false), removeRef = useRef(null)
+  useEffect(() => {
+    const onClick = async (ev) => {
+      const a = ev.target.closest?.('a[href^="#"]')
+      if (!a || !guard.current || leaving.current) return
+      const to = a.getAttribute('href')
+      if (to === location.hash || to === '#eval/card/' + id) return
+      ev.preventDefault()
+      const c = await ask.choose('Leave this scorecard?\nIt isn’t submitted yet. Your progress is saved, so you can finish it later from Scorecards → Open drafts.', [
+        { label: 'Save for later', value: 'save', cls: 'primary' },
+        { label: 'Delete draft', value: 'delete', cls: 'danger' },
+        { label: 'Stay here', value: null },
+      ])
+      if (c === 'save') saveDraft(to)
+      if (c === 'delete' && await ask.confirm('Delete this draft? This can’t be undone.')) removeRef.current?.(to)
+    }
+    document.addEventListener('click', onClick, true)
+    return () => document.removeEventListener('click', onClick, true)
+  }, [id])
   if (err) return <p className="error">{err}</p>
   if (!e) return <p className="muted">Loading…</p>
   const editable = e.status === 'draft' && (e.evaluator_email === me.email || isAdmin)
+  guard.current = editable
   const storeName = ref_.stores.find((s) => s.code === e.store_code)?.name || ''
   const p = partial(scores)
   const total = e.status === 'submitted' ? pctOf(e) : p.done === p.of ? p.pct : null
@@ -319,18 +340,23 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
     try { check(await sb.rpc('submit_evaluation', { p_id: id })); load() } catch (x) { ask.alert(x.message) }
   }
   // everything saves as you type; this makes sure the last field is stored, then goes back to the list
-  async function saveDraft() {
-    document.activeElement?.blur?.()
-    await new Promise((r) => setTimeout(r, 600))
-    sessionStorage.setItem('evalMsg', 'Draft saved. You can finish it later from Scorecards → Open drafts.')
-    location.hash = '#eval/list'
+  async function flush() { document.activeElement?.blur?.(); await new Promise((r) => setTimeout(r, 600)) }
+  async function saveDraft(to = '#eval/list') {
+    await flush(); leaving.current = true
+    try { sessionStorage.setItem('evalMsg', 'Draft saved. You can finish it later from Scorecards → Open drafts.') } catch {}
+    location.hash = to
   }
   async function reopen() { if (await ask.confirm('Reopen this scorecard? It goes back to draft and the store stops seeing it.')) { try { check(await sb.rpc('reopen_evaluation', { p_id: id })); load() } catch (x) { ask.alert(x.message) } } }
+  removeRef.current = async (to) => { try {
+    const { data: files } = await sb.storage.from(BUCKET).list(String(id), { limit: 1000 })
+    if (files?.length) await removePhotos(files.map((f) => id + '/' + f.name))
+    check(await sb.from('evaluations').delete().eq('id', id))
+    leaving.current = true; location.hash = to } catch (x) { ask.alert(x.message) } }
   async function del() { if (await ask.confirm('Delete this scorecard? This can’t be undone.')) { try {
     const { data: files } = await sb.storage.from(BUCKET).list(String(id), { limit: 1000 })
     if (files?.length) await removePhotos(files.map((f) => id + '/' + f.name))
     check(await sb.from('evaluations').delete().eq('id', id))
-    location.hash = '#eval/list' } catch (x) { ask.alert(x.message) } } }
+    leaving.current = true; location.hash = '#eval/list' } catch (x) { ask.alert(x.message) } } }
   async function acknowledge() { try { check(await sb.rpc('acknowledge_evaluation', { p_id: id, p_comment: ack })); load() } catch (x) { ask.alert(x.message) } }
 
   return (
@@ -351,9 +377,15 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
       ) : <p><b>Store manager:</b> {e.manager_name || '—'}</p>}
       {editable ? <>
         <PeriodPicker from={e.period_start} to={e.period_end} onChange={setPeriod} />
-        <p className="small"><b>Evaluating:</b> {periodLabel(e.period_start, e.period_end)}</p>
+        {!isFullMonth(e.period_start, e.period_end) && <p className="small"><b>Evaluating:</b> {periodLabel(e.period_start, e.period_end)}</p>}
       </> : <p><b>Period evaluated:</b> {periodLabel(e.period_start, e.period_end)}</p>}
 
+      {editable && <div className={'progress ' + (p.done === p.of ? 'complete' : '')}>
+        <div className="progtop"><b>{p.done} of {p.of} aspects reviewed</b>
+          <span className="small">{p.done === p.of ? <span className="ok">Ready to submit</span> : saving === 'Saving…' ? 'Saving…' : 'Draft · saved automatically'}</span></div>
+        <div className="progbar"><i style={{ width: (p.of ? (p.done / p.of) * 100 : 0) + '%' }} /></div>
+        {p.done < p.of && <div className="small missing"><span className="muted">To review:</span>{scores.filter((x) => lineScore(x) == null).map((x) => <button key={x.aspect_name} className="link small" onClick={() => document.getElementById('asp-' + x.sort)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>{x.aspect_name}</button>)}</div>}
+      </div>}
       <div className="aspects">
         {scores.map((l) => {
           const sc = e.status === 'submitted' && l.score != null ? Number(l.score) : lineScore(l)
@@ -376,7 +408,7 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
                       onChange={(x) => saveLine(l, { actual: x.target.value }, true)} onBlur={(x) => saveLine(l, { actual: x.target.value })} /></label>
                     <label>P&amp;L month<input type="month" value={l.period || ''} onChange={(x) => saveLine(l, { period: x.target.value })} /></label>
                   </div>
-                ) : <p className="metricline"><b>{l.actual != null ? Number(l.actual) + '%' : '—'}</b> vs target {Number(l.target)}%{l.period ? <span className="muted small"> · {l.period}</span> : null}
+                ) : <p className="metricline"><b>{l.actual != null ? Number(l.actual) + '%' : '—'}</b> vs target {Number(l.target)}%{l.period ? <span className="muted small"> · P&amp;L {D(l.period + '-01').toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}</span> : null}
                   {l.actual != null && Number(l.actual) > Number(l.target) && <span className="down small"> · {(Number(l.actual) - Number(l.target)).toFixed(1)}% over</span>}</p>}
                 {l.actual != null && l.actual !== '' && Number(l.target) - Number(l.actual) > 3 && <p className="notice small">More than 3% under target: check portions.</p>}
               </> : <>
@@ -409,13 +441,13 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
 
       {editable ? <>
         <label>Summary for the store (optional)<textarea rows="3" value={e.summary || ''} onChange={(x) => setE({ ...e, summary: x.target.value })} onBlur={(x) => setHead({ summary: x.target.value || null })} placeholder="Main wins and what to fix before the next visit" /></label>
-        <div className="submitbar">
-          <div><div className={'big ' + (p.done === p.of ? totalBand(p.pct).cls + ' bandtxt' : 'pendingtxt')}>{p.done === p.of ? p.pct.toFixed(1) + '%' : `${p.of - p.done} to review`}</div>
-            <div className="small muted">{p.done < p.of
-              ? <span className="missing">{scores.filter((x) => lineScore(x) == null).map((x) => <button key={x.aspect_name} className="link small" onClick={() => document.getElementById('asp-' + x.sort)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>{x.aspect_name}</button>)}</span>
-              : <span className="ok">Ready to submit</span>} · {saving || 'saved as a draft'}</div></div>
-          <div className="actions"><button className="link small dellink" onClick={del}>Delete</button><button onClick={saveDraft}>Save draft</button>
-            <button className={'primary' + (p.done < p.of ? ' notready' : '')} aria-disabled={p.done < p.of} onClick={submit}><Icon name="check" /> Submit</button></div>
+        <div className="cardfoot">
+          <div className="small muted">{saving === 'Saving…' ? 'Saving…' : 'Everything you type is saved automatically.'}</div>
+          <div className="actions">
+            <button className="link small dellink" onClick={del}>Delete</button>
+            <button onClick={saveDraft}><Icon name="done" size={16} /> Save for later</button>
+            <button className={'primary' + (p.done < p.of ? ' notready' : '')} aria-disabled={p.done < p.of} onClick={submit}><Icon name="check" /> Submit</button>
+          </div>
         </div>
       </> : <>
         {e.summary && <div className="notice"><b>Summary:</b> {e.summary}</div>}
