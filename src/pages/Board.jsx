@@ -98,14 +98,14 @@ function EditDialog({ o, ref_, onClose, onSaved }) {
     <div className="modal" onClick={onClose}>
       <div className="card" onClick={(e) => e.stopPropagation()}>
         <h3>Edit {o.id}</h3>
-        <table className="grid">
+        <div className="scroll"><table className="grid">
           <tbody>
             {ref_.products.filter((p) => p.active).map((p) => (
               <tr key={p.id}><td className="left">{p.name}</td>
                 <td><input className="num" type="number" min="0" value={vals[p.id]} onChange={(e) => setVals({ ...vals, [p.id]: e.target.value })} /></td></tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
         <label>Edit reason<input value={reason} onChange={(e) => setReason(e.target.value)} /></label>
         <div className="actions"><button onClick={onClose}>Cancel</button><button className="primary" onClick={save}>Save ✔</button></div>
       </div>

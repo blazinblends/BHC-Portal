@@ -127,3 +127,31 @@ fieldset.ro input:disabled, fieldset.ro select:disabled, input:disabled { backgr
 
 .addbatch { display: inline-flex; gap: 6px; align-items: center; margin-right: 8px; }
 .batch { display: inline-block; background: #dff3e4; border-radius: 99px; padding: 2px 9px; font-size: 12px; font-weight: 700; margin: 2px 4px 2px 0; }
+
+/* ── Phone & iPad layout ─────────────────────────────── */
+.scroll { max-width: 100%; -webkit-overflow-scrolling: touch; }
+.scroll > .grid { margin-top: 10px; }
+/* tabs always wrap, so no tab hides off-screen on an iPad */
+.tabs { flex-wrap: wrap; overflow-x: visible; }
+.chartgrid { grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); }
+@media (max-width: 760px) {
+  .grid th { padding: 7px 5px; font-size: 10.5px; letter-spacing: 0; }
+  .grid td { padding: 6px 5px; }
+  .grid td.produce { font-size: 18px; }
+  input.num, input.sm { width: 54px; padding: 7px 4px; }
+  .grid.orderform th:first-child { width: auto; }
+  .hide-sm { display: none; }
+  .submitbar { padding: 10px 12px; gap: 10px; align-items: center; }
+  .submitbar label { min-width: 150px; }
+  .submitbar .big { font-size: 20px; }
+  .hb { grid-template-columns: 110px 1fr 38px; }
+  .kpi .kv { font-size: 22px; }
+  .brand img { height: 40px; }
+  .top { padding: 8px 12px; }
+}
+/* text boxes inside tables keep a readable width (the table scrolls sideways instead) */
+.grid input:not([type=checkbox]):not([type=number]):not(.num), .grid select { min-width: 130px; }
+@media (max-width: 760px) {
+  .grid td .small { font-size: 11px; }
+  .submitbar label { font-size: 12px; }
+}

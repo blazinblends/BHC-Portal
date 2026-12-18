@@ -25,13 +25,13 @@ export default function Receipt({ id, ref_ }) {
       </div>
       <p><b>Order:</b> {o.id}<br /><b>Deliver to:</b> {o.store_code} · {store?.name}<br />
         <b>Placed:</b> {fmt(o.placed_at)} by {o.placed_by}<br /><b>Shipped:</b> {fmt(o.shipped_at)}</p>
-      <table className="grid">
+      <div className="scroll"><table className="grid">
         <thead><tr><th className="left">Product</th><th>Unit</th><th>Qty sent</th><th>Qty received ✓</th></tr></thead>
         <tbody>
           {lines.map((l) => <tr key={l.product_id}><td className="left">{p(l.product_id).name}</td><td>{p(l.product_id).unit}</td><td className="strong">{l.final_qty}</td><td></td></tr>)}
           <tr className="totals"><td className="left">TOTAL</td><td></td><td>{total(o)}</td><td></td></tr>
         </tbody>
-      </table>
+      </table></div>
       <div className="sigs">
         <div>Driver (name &amp; signature)</div>
         <div>Received by (name &amp; signature)</div>

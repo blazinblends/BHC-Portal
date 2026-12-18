@@ -35,7 +35,7 @@ export default function Stock({ ref_, ro }) {
       <h2>Production Stock</h2>
       <p className="muted">Finished backup stock at Westlake. It <b>goes down automatically</b> when an order is marked Prepared (and comes back if the order is moved back or cancelled), and <b>goes up automatically</b> when a finished batch is added in the Production List.
         {!ro && <> To correct it, count the shelf, type the real number under <b>Count</b> and save — only the products you type are changed.</>}</p>
-      <table className="grid">
+      <div className="scroll"><table className="grid">
         <thead><tr><th className="left">Product</th><th>PAR</th><th>On hand</th>{!ro && <><th>Count</th><th>Difference</th></>}<th className="left">Last manual count</th></tr></thead>
         <tbody>
           {products.map((p) => {
@@ -55,13 +55,13 @@ export default function Stock({ ref_, ro }) {
             )
           })}
         </tbody>
-      </table>
+      </table></div>
       {!ro && <div className="actions"><button className="primary" onClick={save}>Save count</button></div>}
       {msg?.ok && <p className="ok">{msg.ok}</p>}
       {msg?.err && <p className="error">{msg.err}</p>}
 
       <h3>Recent movements</h3>
-      <table className="grid">
+      <div className="scroll"><table className="grid">
         <thead><tr><th className="left">When</th><th className="left">Product</th><th>Change</th><th className="left">Reason</th><th className="left">Order</th></tr></thead>
         <tbody>
           {moves.map((m) => (
@@ -75,7 +75,7 @@ export default function Stock({ ref_, ro }) {
           ))}
           {!moves.length && <tr><td colSpan="5" className="muted">No movements yet.</td></tr>}
         </tbody>
-      </table>
+      </table></div>
     </section>
   )
 }

@@ -77,7 +77,7 @@ function Products({ ref_, reloadRef }) {
   }
   return (
     <>
-      <table className="grid">
+      <div className="scroll"><table className="grid">
         <thead><tr><th>#</th><th className="left">Product</th><th>Category</th><th>Unit</th><th>Production PAR</th><th>Active</th></tr></thead>
         <tbody>
           {rows.map((r, i) => (
@@ -91,7 +91,7 @@ function Products({ ref_, reloadRef }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
       <div className="actions">
         <button onClick={() => setRows([...rows, { name: '', unit: 'Bag', category: 'Seasoning', sort: rows.length + 1, active: true, westlake_par: 0 }])}>+ Add product</button>
         <button className="primary" onClick={save}>Save products</button>
@@ -114,7 +114,7 @@ function Stores({ ref_, reloadRef }) {
   }
   return (
     <>
-      <table className="grid">
+      <div className="scroll"><table className="grid">
         <thead><tr><th>#</th><th>Code</th><th className="left">Store name</th><th>Active</th></tr></thead>
         <tbody>
           {rows.map((r, i) => (
@@ -126,7 +126,7 @@ function Stores({ ref_, reloadRef }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
       <div className="actions">
         <button onClick={() => setRows([...rows, { code: '', name: '', active: true, sort: rows.length + 1, _new: true }])}>+ Add store</button>
         <button className="primary" onClick={save}>Save stores</button>
@@ -170,7 +170,7 @@ function Users({ ref_ }) {
   }
   return (
     <>
-      <table className="grid">
+      <div className="scroll"><table className="grid">
         <thead><tr><th className="left">E-mail</th><th className="left">Name</th><th>Store</th><th>Chief of Production</th><th>Driver</th><th>Admin</th><th>View only</th><th>Active</th><th className="left">Account</th><th></th></tr></thead>
         <tbody>
           {rows.map((r, i) => (
@@ -191,7 +191,7 @@ function Users({ ref_ }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
       <div className="actions">
         <button onClick={() => setRows([...rows, { email: '', name: '', store_code: '', is_production: false, is_admin: false, is_viewer: false, is_driver: false, active: true }])}>+ Add user</button>
         <button className="primary" onClick={save}>Save users</button>

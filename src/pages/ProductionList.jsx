@@ -71,15 +71,15 @@ export default function ProductionList({ me, ro }) {
       <div className="row">
         <h3>1 · What to produce</h3>
       </div>
-      <table className="grid">
-        <thead><tr><th className="left">Product</th><th>Open orders</th><th>Suggested</th><th>PRODUCE<br /><span className="small muted">(approved)</span></th><th>Extra (even batch)</th><th className="noprint">{canMake ? 'Done → adds to stock' : 'Produced today'}</th></tr></thead>
+      <div className="scroll"><table className="grid">
+        <thead><tr><th className="left">Product</th><th className="hide-sm">Open orders</th><th>Suggested</th><th>PRODUCE<br /><span className="small muted">(approved)</span></th><th className="hide-sm">Extra (even batch)</th><th className="noprint">{canMake ? 'Done → adds to stock' : 'Produced today'}</th></tr></thead>
         <tbody>
           {rows.map((r) => {
             const need = Math.max(0, r.par - r.left_after_orders)
             return (
               <tr key={r.product_id}>
                 <td className="left strong">{r.name} <span className="muted small">({r.unit.toLowerCase()}s)</span></td>
-                <td>{r.open_orders}</td>
+                <td className="hide-sm">{r.open_orders}</td>
                 <td className="muted">{r.produce || '–'}</td>
                 <td className="produce">
                   {isAdmin && ready
@@ -88,7 +88,7 @@ export default function ProductionList({ me, ro }) {
                     : (finalQty(r) || '–')}
                   {plan[r.product_id] !== undefined && <div className="small muted">changed by admin</div>}
                 </td>
-                <td className="muted">{r.produce - need || ''}</td>
+                <td className="muted hide-sm">{r.produce - need || ''}</td>
                 <td className="noprint left">
                   {canMake && !batches.some((b) => b.product_id === r.product_id) && finalQty(r) > 0 &&
                     <button className="small primary" onClick={() => addBatch(r)}>✔ Done</button>}
@@ -99,9 +99,9 @@ export default function ProductionList({ me, ro }) {
               </tr>
             )
           })}
-          <tr className="totals"><td className="left">TOTAL</td><td>{sum('open_orders')}</td><td>{sum('produce')}</td><td className="produce">{rows.reduce((s, r) => s + finalQty(r), 0)}</td><td></td><td className="noprint"></td></tr>
+          <tr className="totals"><td className="left">TOTAL</td><td className="hide-sm">{sum('open_orders')}</td><td>{sum('produce')}</td><td className="produce">{rows.reduce((s, r) => s + finalQty(r), 0)}</td><td className="hide-sm"></td><td className="noprint"></td></tr>
         </tbody>
-      </table>
+      </table></div>
 
       {canMake && <div className="submitbar noprint">
         <div className="big">{rows.filter((r) => !batches.some((b) => b.product_id === r.product_id)).reduce((s, r) => s + finalQty(r), 0)} units to add</div>
@@ -109,7 +109,7 @@ export default function ProductionList({ me, ro }) {
       </div>}
 
       <h3>2 · Production stock vs PAR</h3>
-      <table className="grid">
+      <div className="scroll"><table className="grid">
         <thead><tr><th className="left">Product</th><th>PAR</th><th>On hand</th><th>Open orders</th><th>Left after orders</th><th>Produce</th><th>After production</th><th className="left">Status now</th></tr></thead>
         <tbody>
           {rows.map((r) => (
@@ -123,7 +123,7 @@ export default function ProductionList({ me, ro }) {
           ))}
           <tr className="totals"><td className="left">TOTAL</td><td>{sum('par')}</td><td>{sum('on_hand')}</td><td>{sum('open_orders')}</td><td>{sum('left_after_orders')}</td><td>{rows.reduce((s, r) => s + finalQty(r), 0)}</td><td>{sum('left_after_orders') + rows.reduce((s, r) => s + finalQty(r), 0)}</td><td></td></tr>
         </tbody>
-      </table>
+      </table></div>
       <p className="muted small">Printed {fmtDate(new Date())}</p>
     </section>
   )
