@@ -1,11 +1,13 @@
 import Icon from '../Icon.jsx'
 import React, { useEffect, useState } from 'react'
-import { sb, check, loadOrders } from '../lib.js'
+import { sb, check, loadOrders, orderMatches } from '../lib.js'
+import { SearchBox } from './IngredientCost.jsx'
 import OrderCard from './OrderCard.jsx'
 
 export default function MyOrders({ me, ref_ }) {
   const [orders, setOrders] = useState(null)
   const [showOld, setShowOld] = useState(false)
+  const [q, setQ] = useState('')
   const [err, setErr] = useState('')
 
   const load = async () => {
@@ -21,15 +23,16 @@ export default function MyOrders({ me, ref_ }) {
   }
 
   if (!orders) return <p className="muted">Loading…</p>
-  const list = orders.filter((o) => showOld || !['Closed', 'Cancelled'].includes(o.status))
+  const list = orders.filter((o) => (q || showOld || !['Closed', 'Cancelled'].includes(o.status)) && orderMatches(o, q, ref_))
   return (
     <section>
       <div className="row">
         <h2>My Orders</h2>
         <label className="check"><input type="checkbox" checked={showOld} onChange={(e) => setShowOld(e.target.checked)} /> Show closed &amp; cancelled</label>
       </div>
+      <div className="row listtools"><SearchBox value={q} onChange={setQ} placeholder="Search my orders: number, item, date…" /></div>
       {err && <p className="error">{err}</p>}
-      {!list.length && <p className="muted">No open orders.</p>}
+      {!list.length && <p className="muted">{q ? 'No order matches your search.' : 'No open orders.'}</p>}
       <div className="cards">
         {list.map((o) => (
           <OrderCard key={o.id} o={o} ref_={ref_} showStore={false}>

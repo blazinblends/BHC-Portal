@@ -37,3 +37,13 @@ export async function loadOrders({ store, statuses } = {}) {
 }
 
 export const total = (o) => (o.order_lines || []).reduce((s, l) => s + (l.final_qty || 0), 0)
+
+// text search over an order: id, store, who placed it, status, notes, items ordered
+const fold = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+export function orderMatches(o, q, ref_) {
+  if (!q) return true
+  const store = ref_.stores.find((s) => s.code === o.store_code)
+  const items = (o.order_lines || []).filter((l) => l.final_qty).map((l) => ref_.products.find((p) => p.id === l.product_id)?.name)
+  const hay = fold([o.id, o.store_code, store?.name, o.placed_by, o.status, o.notes, o.received_by, o.cancel_reason, new Date(o.placed_at).toLocaleDateString('en-US'), ...items].join(' '))
+  return fold(q).split(/\s+/).filter(Boolean).every((w) => hay.includes(w))
+}

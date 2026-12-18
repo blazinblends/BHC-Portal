@@ -1,6 +1,7 @@
 import Icon from '../Icon.jsx'
 import React, { useEffect, useState } from 'react'
-import { sb, check, loadOrders, OPEN } from '../lib.js'
+import { sb, check, loadOrders, OPEN, orderMatches } from '../lib.js'
+import { SearchBox } from './IngredientCost.jsx'
 import OrderCard from './OrderCard.jsx'
 
 // who can do what is enforced in the database; the buttons just mirror it
@@ -9,14 +10,15 @@ const BACK = { Prepared: ['Submitted', 'prod'], Shipped: ['Prepared', 'prod'], D
 
 export default function Board({ me, ref_, ro }) {
   const [orders, setOrders] = useState(null)
-  const [show, setShow] = useState('open') // open | closed | cancelled
+  const [show, setShow] = useState('open') // open | closed | cancelled | all
+  const [q, setQ] = useState('')
   const [editing, setEditing] = useState(null)
   const [err, setErr] = useState('')
 
   const load = async () => {
     try {
-      const st = show === 'open' ? OPEN : show === 'closed' ? ['Closed'] : ['Cancelled']
-      const list = await loadOrders({ statuses: st })
+      const st = show === 'open' ? OPEN : show === 'closed' ? ['Closed'] : show === 'all' ? null : ['Cancelled']
+      const list = await loadOrders(st ? { statuses: st } : {})
       setOrders(show === 'open' ? list : list.reverse())
     } catch (e) { setErr(e.message) }
   }
@@ -40,28 +42,33 @@ export default function Board({ me, ref_, ro }) {
   }
 
   if (!orders) return <p className="muted">Loading…</p>
-  const stores = ref_.stores.filter((s) => orders.some((o) => o.store_code === s.code))
+  const shown = orders.filter((o) => orderMatches(o, q, ref_))
+  const stores = ref_.stores.filter((s) => shown.some((o) => o.store_code === s.code))
   return (
     <section>
       <div className="row">
         <h2>Order Board</h2>
         <div className="seg">
-          {[['open', 'Open'], ['closed', 'Closed'], ['cancelled', 'Cancelled']].map(([k, l]) => (
+          {[['open', 'Open'], ['closed', 'Closed'], ['cancelled', 'Cancelled'], ['all', 'All']].map(([k, l]) => (
             <button key={k} className={show === k ? 'on' : ''} onClick={() => setShow(k)}>{l}</button>
           ))}
           <button onClick={load}><Icon name="refresh" /> Refresh</button>
         </div>
       </div>
+      <div className="row listtools">
+        <SearchBox value={q} onChange={setQ} placeholder="Search orders: number, store, item, name…" />
+        {q && <span className="muted small">{shown.length} of {orders.length} {show === 'all' ? '' : show + ' '}orders{show !== 'all' && <> · <button className="link small" onClick={() => setShow('all')}>search all orders</button></>}</span>}
+      </div>
       {err && <p className="error">{err}</p>}
       {show === 'open' && orders.some((o) => o.status === 'Delivered') && (
         <p className="notice"><Icon name="truck" /> {orders.filter((o) => o.status === 'Delivered').length} delivered order(s) waiting for the store to confirm:{' '}
           {[...new Set(orders.filter((o) => o.status === 'Delivered').map((o) => o.store_code))].join(', ')}</p>)}
-      {!orders.length && <p className="muted">No orders here.</p>}
+      {!shown.length && <p className="muted">{q ? 'No order matches your search.' : 'No orders here.'}</p>}
       {stores.map((s) => (
         <div key={s.code} className="storegroup">
           <h3>{s.code} · {s.name}</h3>
           <div className="cards">
-            {orders.filter((o) => o.store_code === s.code).map((o) => (
+            {shown.filter((o) => o.store_code === s.code).map((o) => (
               <OrderCard key={o.id} o={o} ref_={ref_} showStore={false}>
                 {BACK[o.status] && can(BACK[o.status][1]) && <button onClick={() => setStatus(o, BACK[o.status][0])}><Icon name="left" /> {BACK[o.status][0]}</button>}
                 {NEXT[o.status] && can(NEXT[o.status][1]) && <button className="primary" onClick={() => setStatus(o, NEXT[o.status][0])}>Mark {NEXT[o.status][0]} <Icon name="right" /></button>}

@@ -29,6 +29,7 @@ export default function Analytics({ ref_ }) {
   const [err, setErr] = useState('')
   const [tip, setTip] = useState(null)
   const [costs, setCosts] = useState(null)      // null = loading / not allowed
+  const [metrics, setMetrics] = useState({ units: true, cost: false })
   const [batches, setBatches] = useState([])
   useEffect(() => { loadCosts().then((d) => setCosts(d.ings.length ? d : false)).catch(() => setCosts(false)) }, [])
 
@@ -96,9 +97,17 @@ export default function Analytics({ ref_ }) {
       if (group === 'month') t.setMonth(t.getMonth() + 1); else t.setDate(t.getDate() + 7)
     }
   }
-  const byPeriod = periods.map((k) => ({ k, v: sum(lines.filter((l) => keyOf(l.at) === k)) }))
-  const byStore = ref_.stores.map((s) => ({ k: s.code, label: `${s.code} · ${s.name}`, v: sum(lines.filter((l) => l.store === s.code)) })).filter((x) => x.v > 0).sort((a, b) => b.v - a.v)
-  const byProduct = ref_.products.map((p) => ({ k: p.id, label: p.name, cat: p.category, unit: p.unit, v: sum(lines.filter((l) => l.p.id === p.id)) })).filter((x) => x.v > 0).sort((a, b) => b.v - a.v)
+  const per = costs ? Object.fromEntries(ref_.products.map((p) => [p.id, costs.costOf(p.id).perUnit])) : {}
+  const costSum = (arr) => arr.reduce((s, x) => s + x.qty * (per[x.p.id] || 0), 0)
+  const showUnits = metrics.units || !costs, showCost = !!costs && metrics.cost
+  const byPeriod = periods.map((k) => { const ls = lines.filter((l) => keyOf(l.at) === k); return { k, v: sum(ls), c: costSum(ls) } })
+  const byStore = ref_.stores.map((s) => { const ls = lines.filter((l) => l.store === s.code); return { k: s.code, label: `${s.code} · ${s.name}`, v: sum(ls), c: costSum(ls) } })
+    .filter((x) => x.v > 0).sort((a, b) => (showUnits ? b.v - a.v : b.c - a.c))
+  const byProduct = ref_.products.map((p) => { const ls = lines.filter((l) => l.p.id === p.id); return { k: p.id, label: p.name, cat: p.category, unit: p.unit, v: sum(ls), c: costSum(ls), noCost: per[p.id] == null } })
+    .filter((x) => x.v > 0).sort((a, b) => (showUnits ? b.v - a.v : b.c - a.c))
+  const COST = '#1f1f1f'
+  const M = [showUnits && { get: (x) => x.v, fmt: (v) => v, unit: 'units' }, showCost && { get: (x) => x.c, fmt: (v) => money(v, 0), unit: 'cost', color: COST }].filter(Boolean)
+  const tipFor = (x, unitWord) => [showUnits && `${x.v} ${unitWord}`, showCost && (x.noCost ? 'no cost yet' : money(x.c))].filter(Boolean).join(' · ')
   const storesShown = ref_.stores.filter((s) => lines.some((l) => l.store === s.code))
   const prodsShown = ref_.products.filter((p) => lines.some((l) => l.p.id === p.id))
   const cell = (s, p) => sum(lines.filter((l) => l.store === s && l.p.id === p))
@@ -130,6 +139,13 @@ export default function Analytics({ ref_ }) {
         <label>Group by<select value={group} onChange={(e) => setGroup(e.target.value)}><option value="week">Week</option><option value="month">Month</option></select></label>
       </div>
       <p className="muted small">Quantities ordered (final quantities after any admin edits). Cancelled orders are excluded.</p>
+      {costs && <div className="metricbar" role="group" aria-label="Values to show">
+        <span className="muted small">Show:</span>
+        {[['units', 'Units ordered'], ['cost', 'Ingredient cost']].map(([k, l]) => (
+          <button key={k} className={'chip' + (metrics[k] ? ' on' : '')} aria-pressed={!!metrics[k]}
+            onClick={() => setMetrics((m) => { const n = { ...m, [k]: !m[k] }; return n.units || n.cost ? n : m })}>
+            {metrics[k] && <Icon name="check" size={14} />} {l}</button>))}
+      </div>}
 
       {!rows ? <p className="muted">Loading…</p> : <>
         <div className="kpis">
@@ -137,21 +153,27 @@ export default function Analytics({ ref_ }) {
             <div key={k} className="kpi"><div className="muted small">{k}</div><div className="kv">{v}</div></div>))}
         </div>
 
-        <div className="chartcard">
+        {showUnits && <div className="chartcard">
           <h3>Units ordered per {group}</h3>
           <Columns data={byPeriod.map((x) => ({ ...x, label: fmtKey(x.k, group) }))} color={BAR} onTip={setTip}
             tipText={(x) => `${group === 'week' ? 'Week of ' : ''}${fmtKey(x.k, group)}: ${x.v} units`} />
-        </div>
+        </div>}
+        {showCost && <div className="chartcard">
+          <h3>Ingredient cost per {group}</h3>
+          <Columns data={byPeriod.map((x) => ({ ...x, v: x.c, label: fmtKey(x.k, group) }))} color={COST} onTip={setTip} fmt={(v) => money(v, 0)}
+            tipText={(x) => `${group === 'week' ? 'Week of ' : ''}${fmtKey(x.k, group)}: ${money(x.v)}`} />
+        </div>}
 
         <div className="chartgrid">
           <div className="chartcard">
-            <h3>Units by store</h3>
-            <HBars data={byStore} color={() => BAR} onTip={setTip} tipText={(x) => `${x.label}: ${x.v} units`} />
+            <h3>{[showUnits && 'Units', showCost && 'Ingredient cost'].filter(Boolean).join(' & ')} by store</h3>
+            {M.length > 1 && <div className="legend"><span><i style={{ background: BAR }} />Units</span><span><i style={{ background: COST }} />Ingredient cost</span></div>}
+            <HBars data={byStore} metrics={M.map((m) => ({ ...m, color: m.color || BAR }))} onTip={setTip} tipText={(x) => `${x.label}: ${tipFor(x, 'units')}`} />
           </div>
           <div className="chartcard">
-            <h3>Units by item</h3>
-            <div className="legend"><span><i style={{ background: CAT.Seasoning }} />Seasonings (bags)</span><span><i style={{ background: CAT.Sauce }} />Sauces (buckets)</span></div>
-            <HBars data={byProduct} color={(x) => CAT[x.cat]} onTip={setTip} tipText={(x) => `${x.label}: ${x.v} ${x.unit.toLowerCase()}s`} />
+            <h3>{[showUnits && 'Units', showCost && 'Ingredient cost'].filter(Boolean).join(' & ')} by item</h3>
+            <div className="legend">{showUnits && <><span><i style={{ background: CAT.Seasoning }} />Seasonings (bags)</span><span><i style={{ background: CAT.Sauce }} />Sauces (buckets)</span></>}{showCost && <span><i style={{ background: COST }} />Ingredient cost</span>}</div>
+            <HBars data={byProduct} metrics={M.map((m) => ({ ...m, color: m.color || ((x) => CAT[x.cat]) }))} onTip={setTip} tipText={(x) => `${x.label}: ${tipFor(x, x.unit.toLowerCase() + 's')}`} />
           </div>
         </div>
 
@@ -180,8 +202,9 @@ export default function Analytics({ ref_ }) {
 
 function niceMax(v) { if (v <= 0) return 4; const p = 10 ** Math.floor(Math.log10(v)); for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p; return v }
 
-function Columns({ data, color, onTip, tipText }) {
-  const W = 900, H = 240, L = 40, B = 34, T = 10
+function Columns({ data, color, onTip, tipText, fmt = (v) => v }) {
+  const W = 900, H = 240, B = 34, T = 10
+  const L = Math.max(40, 12 + 8 * String(fmt(niceMax(Math.max(0, ...data.map((d) => d.v))))).length)
   const max = niceMax(Math.max(0, ...data.map((d) => d.v)))
   const n = Math.max(1, data.length), slot = (W - L - 10) / n, bw = Math.max(4, Math.min(42, slot - 6))
   const y = (v) => T + (H - T - B) * (1 - v / max)
@@ -189,13 +212,13 @@ function Columns({ data, color, onTip, tipText }) {
   const every = Math.ceil(n / 12)
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="chart" role="img" aria-label="Units per period">
-      {ticks.map((t) => <g key={t}><line x1={L} x2={W - 10} y1={y(t)} y2={y(t)} stroke="#e6e2da" /><text x={L - 6} y={y(t) + 4} textAnchor="end" className="ax">{t}</text></g>)}
+      {ticks.map((t) => <g key={t}><line x1={L} x2={W - 10} y1={y(t)} y2={y(t)} stroke="#e6e2da" /><text x={L - 6} y={y(t) + 4} textAnchor="end" className="ax">{fmt(t)}</text></g>)}
       {data.map((d, i) => {
         const x = L + i * slot + (slot - bw) / 2, h = y(0) - y(d.v)
         return <g key={d.k} onMouseMove={(e) => onTip({ x: e.clientX, y: e.clientY, text: tipText(d) })} onMouseLeave={() => onTip(null)}>
           <rect x={L + i * slot} y={T} width={slot} height={H - T - B} fill="transparent" />
           {d.v > 0 && <path d={`M${x},${y(0)} V${y(d.v) + 4} q0,-4 4,-4 h${bw - 8} q4,0 4,4 V${y(0)} Z`} fill={color} />}
-          {d.v > 0 && n <= 16 && <text x={x + bw / 2} y={y(d.v) - 5} textAnchor="middle" className="vl">{d.v}</text>}
+          {d.v > 0 && n <= 16 && <text x={x + bw / 2} y={y(d.v) - 5} textAnchor="middle" className="vl">{fmt(d.v)}</text>}
           {i % every === 0 && <text x={x + bw / 2} y={H - 12} textAnchor="middle" className="ax">{d.label}</text>}
         </g>
       })}
@@ -203,16 +226,17 @@ function Columns({ data, color, onTip, tipText }) {
   )
 }
 
-function HBars({ data, color, onTip, tipText, fmt = (v) => v }) {
+function HBars({ data, color, onTip, tipText, fmt = (v) => v, metrics }) {
   if (!data.length) return <p className="muted small">No data.</p>
-  const max = Math.max(...data.map((d) => d.v))
+  const ms = metrics || [{ get: (x) => x.v, fmt, color }]
+  const maxes = ms.map((m) => Math.max(0, ...data.map(m.get)) || 1)
   return (
-    <div className="hbars">
+    <div className={'hbars' + (ms.length > 1 ? ' multi' : '')}>
       {data.map((d) => (
         <div key={d.k} className="hb" onMouseMove={(e) => onTip({ x: e.clientX, y: e.clientY, text: tipText(d) })} onMouseLeave={() => onTip(null)}>
           <div className="hl">{d.label}</div>
-          <div className="ht"><div className="hf" style={{ width: `${(d.v / max) * 100}%`, background: color(d) }} /></div>
-          <div className="hv">{fmt(d.v)}</div>
+          <div className="hts">{ms.map((m, i) => <div key={i} className="ht"><div className="hf" style={{ width: `${(m.get(d) / maxes[i]) * 100}%`, background: typeof m.color === 'function' ? m.color(d) : m.color }} /></div>)}</div>
+          <div className="hvs">{ms.map((m, i) => <div key={i} className="hv">{d.noCost && m.unit === 'cost' ? '—' : m.fmt(m.get(d))}</div>)}</div>
         </div>
       ))}
     </div>

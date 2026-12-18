@@ -194,3 +194,16 @@ button .icon, .btn .icon { margin-right: 2px; }
 .scaler button.on { background: var(--yellow); }
 .scaler label { display: flex; align-items: center; gap: 6px; margin: 0; }
 .scaler label input { margin: 0; }
+/* search boxes */
+.listtools { align-items: center; margin: 10px 0; }
+.searchbox { display: flex; align-items: center; gap: 8px; flex: 1 1 260px; max-width: 460px; margin: 0; background: #fff; border: 2px solid var(--ink); border-radius: 10px; padding: 0 10px; font-weight: 500; }
+.searchbox input { border: 0; outline: 0; margin: 0; padding: 10px 0; flex: 1; min-width: 0; background: transparent; font-size: 15px; }
+.searchbox:focus-within { box-shadow: 0 0 0 3px var(--yellow); }
+.searchbox .icon { color: var(--muted); }
+/* analytics metric toggle */
+.metricbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0 4px; }
+.chip { border-radius: 999px; padding: 6px 14px; display: inline-flex; align-items: center; gap: 6px; }
+.chip.on { background: var(--yellow); }
+.hts, .hvs { display: flex; flex-direction: column; gap: 3px; }
+.hbars.multi .ht { height: 12px; }
+.hbars.multi .hv { font-size: 12.5px; line-height: 12px; }

@@ -9,6 +9,11 @@ const UnitSelect = ({ value, onChange }) => (
     {UNIT_GROUPS.map(([g, us]) => <optgroup key={g} label={g}>{us.map((u) => <option key={u} value={u}>{unitLabel(u)}</option>)}</optgroup>)}
   </select>
 )
+export const SearchBox = ({ value, onChange, placeholder }) => (
+  <label className="searchbox"><Icon name="search" size={18} /><input type="text" enterKeyHint="search" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={placeholder} />
+    {value && <button className="link small" onClick={() => onChange('')} aria-label="Clear search"><Icon name="x" size={14} /></button>}</label>
+)
+const norm = (t) => (t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
 const Msg = ({ m }) => (m ? <p className={m.err ? 'error' : 'ok'}>{m.err || m.ok}</p> : null)
 
 export default function IngredientCost({ ref_, ro, reloadRef }) {
@@ -35,13 +40,19 @@ export default function IngredientCost({ ref_, ro, reloadRef }) {
 /* ── Ingredients: one card each ─────────────────────────────── */
 function Ingredients({ d, reload, ro }) {
   const [adding, setAdding] = useState(false)
+  const [q, setQ] = useState('')
+  const shown = d.ings.filter((i) => !q || norm([i.name, i.supplier, i.pack_desc].join(' ')).includes(norm(q)))
   const usedAs = (id) => new Set(d.lines.filter((l) => l.ingredient_id === id).map((l) => UNITS[l.unit][0]))
   return (
     <>
-      {!ro && <div className="actions">{adding ? null : <button className="primary" onClick={() => setAdding(true)}>+ Add ingredient</button>}</div>}
+      <div className="row listtools">
+        <SearchBox value={q} onChange={setQ} placeholder="Search ingredients or suppliers" />
+        {!ro && !adding && <button className="primary" onClick={() => setAdding(true)}>+ Add ingredient</button>}
+      </div>
       <div className="cards ingcards">
         {adding && <IngredientCard ing={{ name: '', supplier: '', pack_desc: '', pack_qty: '', pack_unit: 'lb' }} prices={[]} editing onDone={() => { setAdding(false); reload() }} ro={ro} usedKinds={new Set()} />}
-        {d.ings.map((i) => <IngredientCard key={i.id} ing={i} prices={d.prices.filter((p) => p.ingredient_id === i.id)} latest={d.priceById[i.id]} onDone={reload} ro={ro} usedKinds={usedAs(i.id)} />)}
+        {q && !shown.length && <p className="muted">No ingredient matches “{q}”.</p>}
+        {shown.map((i) => <IngredientCard key={i.id} ing={i} prices={d.prices.filter((p) => p.ingredient_id === i.id)} latest={d.priceById[i.id]} onDone={reload} ro={ro} usedKinds={usedAs(i.id)} />)}
       </div>
     </>
   )
@@ -142,6 +153,9 @@ function IngredientCard({ ing, prices, latest, editing: startEditing, onDone, ro
 /* ── Recipes: batch cost per product ───────────────────────── */
 function Recipes({ d, ref_, reload, reloadRef, ro }) {
   const [adding, setAdding] = useState(null)
+  const [q, setQ] = useState('')
+  const matches = (p) => !q || norm(p.name).includes(norm(q)) || d.lines.some((l) => l.product_id === p.id && norm(d.ingById[l.ingredient_id]?.name).includes(norm(q)))
+  const shown = ref_.products.filter((p) => p.active && matches(p))
   const [m, setM] = useState(null)
   async function addItem() {
     try {
@@ -167,10 +181,15 @@ function Recipes({ d, ref_, reload, reloadRef, ro }) {
           <p className="muted small">This adds the item everywhere in the portal (orders, Production List, stock) with PAR 0, and creates its empty recipe.</p>
           <div className="actions"><button onClick={() => setAdding(null)}>Cancel</button><button className="primary" onClick={addItem}><Icon name="check" /> Add item</button></div>
         </div>
-      ) : <div className="actions"><button className="primary" onClick={() => setAdding({ name: '', unit: 'Bag', category: 'Seasoning' })}>+ New item with recipe</button></div>)}
+      ) : null)}
+      <div className="row listtools">
+        <SearchBox value={q} onChange={setQ} placeholder="Search items or ingredients" />
+        {!ro && !adding && <button className="primary" onClick={() => setAdding({ name: '', unit: 'Bag', category: 'Seasoning' })}>+ New item with recipe</button>}
+      </div>
       <Msg m={m} />
       <div className="cards reccards">
-        {ref_.products.filter((p) => p.active).map((p) => <RecipeCard key={p.id} p={p} d={d} reload={reload} ro={ro} />)}
+        {q && !shown.length && <p className="muted">No recipe matches “{q}”.</p>}
+        {shown.map((p) => <RecipeCard key={p.id} p={p} d={d} reload={reload} ro={ro} />)}
       </div>
     </>
   )
