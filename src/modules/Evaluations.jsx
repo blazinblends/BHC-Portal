@@ -86,28 +86,43 @@ export default function Evaluations({ me, ref_, route }) {
 }
 
 /* ── List ─────────────────────────────────────────── */
-function List({ ref_, readAll, canScore, me }) {
+function List({ ref_, readAll, canScore, me, isAdmin }) {
   const [rows, setRows] = useState(null)
   const [store, setStore] = useState('all')
   const [status, setStatus] = useState('submitted')
   const [q, setQ] = useState('')
   const [err, setErr] = useState('')
-  useEffect(() => {
-    ;(async () => {
-      try { setRows(check(await sb.from('evaluations').select('*').order('eval_date', { ascending: false }).order('id', { ascending: false }))) }
-      catch (e) { setErr(e.message) }
-    })()
-  }, [])
+  const [msg, setMsg] = useState(() => { try { const m = sessionStorage.getItem('evalMsg'); sessionStorage.removeItem('evalMsg'); return m } catch { return null } })
+  const load = async () => {
+    try { setRows(check(await sb.from('evaluations').select('*').order('eval_date', { ascending: false }).order('id', { ascending: false }))) }
+    catch (e) { setErr(e.message) }
+  }
+  async function delDraft(r) {
+    if (!confirm(`Delete the draft for ${r.store_code} from ${dmy(r.eval_date)}? This can’t be undone.`)) return
+    try { check(await sb.from('evaluations').delete().eq('id', r.id)); setMsg('Draft deleted.'); load() } catch (e) { alert(e.message) }
+  }
+  useEffect(() => { load() }, [])
   if (err) return <p className="error">{err}</p>
   if (!rows) return <p className="muted">Loading…</p>
   const storeName = (c) => ref_.stores.find((s) => s.code === c)?.name || c
   const shown = rows.filter((r) => (store === 'all' || r.store_code === store) && (status === 'all' || r.status === status)
     && (!q || `${r.store_code} ${storeName(r.store_code)} ${r.manager_name} ${r.evaluator_name} ${r.evaluator_email} ${dmy(r.eval_date)}`.toLowerCase().includes(q.toLowerCase())))
-  const drafts = rows.filter((r) => r.status === 'draft').length
+  const draftList = rows.filter((r) => r.status === 'draft' && (isAdmin || r.evaluator_email === me.email))
+  const drafts = draftList.length
   return (
     <section>
       <div className="row"><h2>{readAll ? 'Scorecards' : 'My scorecards'}</h2>
         {canScore && <a className="btn primary" href="#eval/new">+ New scorecard</a>}</div>
+      {msg && <p className="ok">{msg}</p>}
+      {canScore && draftList.length > 0 && <div className="draftbox">
+        <h3>Open drafts ({draftList.length})</h3>
+        {draftList.map((r) => (
+          <div key={r.id} className="draftrow">
+            <div><b>{r.store_code} · {storeName(r.store_code)}</b><div className="muted small">{dmy(r.eval_date)} · Manager: {r.manager_name || '—'}{r.evaluator_email !== me.email ? ' · By ' + (r.evaluator_name || r.evaluator_email) : ''}</div></div>
+            <div className="actions"><button className="small danger" onClick={() => delDraft(r)} aria-label={'Delete draft for ' + r.store_code}><Icon name="x" size={14} /> Delete</button>
+              <a className="btn small primary" href={'#eval/card/' + r.id}>Continue <Icon name="right" size={14} /></a></div>
+          </div>))}
+      </div>}
       {(readAll || canScore) && <div className="filters">
         {readAll && <label>Store<select value={store} onChange={(e) => setStore(e.target.value)}><option value="all">All stores</option>
           {ref_.stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>}
@@ -217,6 +232,13 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
     if (!confirm(`Submit this scorecard with a total of ${p.pct.toFixed(1)}%? After this the store can see it, and only an admin can reopen it.`)) return
     try { check(await sb.rpc('submit_evaluation', { p_id: id })); load() } catch (x) { alert(x.message) }
   }
+  // everything saves as you type; this makes sure the last field is stored, then goes back to the list
+  async function saveDraft() {
+    document.activeElement?.blur?.()
+    await new Promise((r) => setTimeout(r, 600))
+    sessionStorage.setItem('evalMsg', 'Draft saved. You can finish it later from Scorecards → Open drafts.')
+    location.hash = '#eval/list'
+  }
   async function reopen() { if (confirm('Reopen this scorecard? It goes back to draft and the store stops seeing it.')) { try { check(await sb.rpc('reopen_evaluation', { p_id: id })); load() } catch (x) { alert(x.message) } } }
   async function del() { if (confirm('Delete this scorecard? This can’t be undone.')) { try { check(await sb.from('evaluations').delete().eq('id', id)); location.hash = '#eval/list' } catch (x) { alert(x.message) } } }
   async function acknowledge() { try { check(await sb.rpc('acknowledge_evaluation', { p_id: id, p_comment: ack })); load() } catch (x) { alert(x.message) } }
@@ -284,8 +306,8 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
       {editable ? <>
         <label>Summary for the store (optional)<textarea rows="3" value={e.summary || ''} onChange={(x) => setE({ ...e, summary: x.target.value })} onBlur={(x) => setHead({ summary: x.target.value || null })} placeholder="Main wins and what to fix before the next visit" /></label>
         <div className="submitbar">
-          <div><div className="big">{p.done === p.of ? p.pct.toFixed(1) + '%' : `${p.done}/${p.of} ready`}</div><div className="small muted">{saving}{p.done < p.of ? ' · type the actual % for Food Cost and Labor' : ''}</div></div>
-          <div className="actions"><button className="danger" onClick={del}>Delete draft</button><button className="primary" onClick={submit}><Icon name="check" /> Submit scorecard</button></div>
+          <div><div className="big">{p.done === p.of ? p.pct.toFixed(1) + '%' : `${p.done}/${p.of} ready`}</div><div className="small muted">{saving || 'Saved automatically as a draft'}{p.done < p.of ? ' · Food Cost / Labor % missing' : ''}</div></div>
+          <div className="actions"><button className="danger" onClick={del}>Delete</button><button onClick={saveDraft}>Save draft</button><button className="primary" onClick={submit}><Icon name="check" /> Submit</button></div>
         </div>
       </> : <>
         {e.summary && <div className="notice"><b>Summary:</b> {e.summary}</div>}

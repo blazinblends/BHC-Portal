@@ -289,3 +289,9 @@ button .icon, .btn .icon { margin-right: 2px; }
 .lockedname { flex: 2 1 200px; display: flex; align-items: center; gap: 8px; min-height: 44px; }
 .aspectscore .small { font-size: 12px; font-weight: 600; }
 .ingcard textarea { width: 100%; box-sizing: border-box; font: inherit; }
+.draftbox { background: var(--yellow-l); border: 2px solid var(--ink); border-radius: 14px; padding: 10px 14px; margin: 10px 0 14px; max-width: 860px; }
+.draftbox h3 { margin: 0 0 6px; color: var(--ink); }
+.draftrow { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 0; border-top: 1px dashed var(--line); }
+.draftrow:first-of-type { border-top: 0; }
+.draftrow .actions { margin: 0; }
+a.btn.primary { background: var(--red); border-color: var(--red); color: #fff; } a.btn.primary:hover { background: var(--red-d); }
