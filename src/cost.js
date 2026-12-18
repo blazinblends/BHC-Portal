@@ -1,0 +1,71 @@
+// Ingredient Cost math: units, cost per unit, recipe (batch) cost.
+import { sb, check } from './lib.js'
+
+// kind: w = weight (base oz), v = volume (base fl oz), e = count
+export const UNITS = {
+  lb: ['w', 16, 'lb'], oz: ['w', 1, 'oz'], kg: ['w', 35.274, 'kg'], g: ['w', 0.035274, 'g'],
+  gal: ['v', 128, 'gal'], qt: ['v', 32, 'qt'], cup: ['v', 8, 'cup'], fl_oz: ['v', 1, 'fl oz'], l: ['v', 33.814, 'L'], ml: ['v', 0.033814, 'mL'],
+  each: ['e', 1, 'each'],
+}
+export const UNIT_GROUPS = [['Weight', ['lb', 'oz', 'kg', 'g']], ['Volume', ['gal', 'qt', 'cup', 'fl_oz', 'l', 'ml']], ['Count', ['each']]]
+export const unitLabel = (u) => UNITS[u]?.[2] || u
+export const money = (n, d = 2) => (n == null || !isFinite(n) ? '—' : '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }))
+
+// newest price per ingredient: bought_on desc (blank last), then entered desc
+export function latestPrices(prices) {
+  const by = {}
+  for (const p of prices) {
+    const cur = by[p.ingredient_id]
+    const key = (x) => [x.bought_on || '0000-00-00', x.created_at]
+    if (!cur || key(p) > key(cur)) by[p.ingredient_id] = p
+  }
+  return by
+}
+
+// cost of 1 pack with tax
+export const packCost = (price) => (price ? Number(price.price) * (1 + Number(price.tax_pct || 0) / 100) : null)
+
+// cost of `qty unit` of an ingredient → { cost } or { missing: reason }
+export function amountCost(ing, price, qty, unit) {
+  if (!price) return { missing: 'no price' }
+  const [pk, pf] = UNITS[ing.pack_unit], [uk, uf] = UNITS[unit]
+  const packBase = Number(ing.pack_qty) * pf          // pack size in its base (oz / fl oz / each)
+  let base = Number(qty) * uf                         // amount in its own base
+  if (uk !== pk) {                                    // volume ↔ weight through the weight of 1 cup
+    if (!ing.cup_weight_oz || uk === 'e' || pk === 'e') return { missing: 'needs weight of 1 cup' }
+    base = uk === 'v' ? (base / 8) * Number(ing.cup_weight_oz) : (base / Number(ing.cup_weight_oz)) * 8
+  }
+  return { cost: (packCost(price) / packBase) * base }
+}
+
+// cost per 1 of the ingredient's own unit (e.g. per lb)
+export const unitCost = (ing, price) => (price ? packCost(price) / Number(ing.pack_qty) : null)
+
+// batch cost of a product's recipe
+export function recipeCost(recipe, lines, ingById, priceById) {
+  const out = { lines: [], batch: 0, missing: [], perUnit: null, weightLb: 0 }
+  for (const l of lines) {
+    const ing = ingById[l.ingredient_id]
+    const r = ing ? amountCost(ing, priceById[l.ingredient_id], l.qty, l.unit) : { missing: 'unknown ingredient' }
+    if (r.missing) out.missing.push(`${ing?.name || '?'}: ${r.missing}`); else out.batch += r.cost
+    if (UNITS[l.unit][0] === 'w') out.weightLb += (Number(l.qty) * UNITS[l.unit][1]) / 16
+    out.lines.push({ ...l, ing, ...r })
+  }
+  if (recipe?.batch_yield && !out.missing.length) out.perUnit = out.batch / Number(recipe.batch_yield)
+  return out
+}
+
+// load everything (empty arrays when the user can't see costs)
+export async function loadCosts() {
+  const [ings, prices, recipes, lines] = await Promise.all([
+    sb.from('ingredients').select('*').order('sort').order('name'),
+    sb.from('ingredient_prices').select('*').order('bought_on', { ascending: false, nullsFirst: false }).order('created_at', { ascending: false }),
+    sb.from('recipes').select('*'),
+    sb.from('recipe_lines').select('*').order('sort'),
+  ])
+  const d = { ings: check(ings), prices: check(prices), recipes: check(recipes), lines: check(lines) }
+  d.ingById = Object.fromEntries(d.ings.map((i) => [i.id, i]))
+  d.priceById = latestPrices(d.prices)
+  d.costOf = (productId) => recipeCost(d.recipes.find((r) => r.product_id === productId), d.lines.filter((l) => l.product_id === productId), d.ingById, d.priceById)
+  return d
+}

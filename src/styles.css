@@ -160,3 +160,30 @@ fieldset.ro input:disabled, fieldset.ro select:disabled, input:disabled { backgr
 button .icon, .btn .icon { margin-right: 2px; }
 .grid button, .btn { white-space: nowrap; }
 .batch .icon { vertical-align: -0.2em; }
+
+/* ── Ingredient Cost cards ───────────────────────────── */
+.ingcards, .reccards { grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); margin-top: 12px; }
+.ingcard { background: #fff; border: 2px solid var(--ink); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ingcard.editing { box-shadow: 4px 4px 0 var(--yellow); }
+.ingcard label { margin: 4px 0; }
+.ingcard input:not([type=checkbox]):not(.num), .ingcard select { width: 100%; }
+.ingtop { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.ingname { font-weight: 800; font-size: 17px; }
+.ingcost { font-size: 26px; font-weight: 900; color: var(--red); }
+.ingcost .muted { font-size: 15px; font-weight: 600; }
+.ingcard .actions { margin: 4px 0 0; }
+.inline { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+.inline label { margin: 4px 0; }
+.inline select { width: auto; }
+.buyform { border-top: 1px dashed var(--line); padding-top: 6px; }
+.hist { list-style: none; margin: 4px 0 0; padding: 0; font-size: 13px; }
+.hist li { display: grid; grid-template-columns: 86px 1fr auto 24px; gap: 8px; padding: 4px 0; border-bottom: 1px dashed var(--line); align-items: center; }
+.ingcard .lines td.num { text-align: right; white-space: nowrap; padding-left: 8px; }
+.ingcard .lines select { min-width: 0; width: 100%; }
+.costsum { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.costsum > div { flex: 1 1 80px; background: #f7f4ee; border-radius: 10px; padding: 6px 10px; display: flex; flex-direction: column; }
+.costsum b { font-size: 18px; }
+.hb { grid-template-columns: 230px 1fr minmax(44px, auto); } .hv { white-space: nowrap; }
+@media (max-width: 760px) { .hb { grid-template-columns: 110px 1fr minmax(38px, auto); } }
+.costblock { margin-top: 26px; border-top: 3px solid var(--ink); padding-top: 6px; }
+.sectiontitle { font-size: 20px; text-transform: uppercase; font-weight: 900; }

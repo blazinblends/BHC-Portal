@@ -1,6 +1,7 @@
 import Icon from '../Icon.jsx'
 import React, { useEffect, useMemo, useState } from 'react'
 import { sb, check, TZ } from '../lib.js'
+import { loadCosts, money } from '../cost.js'
 
 const CAT = { Seasoning: '#257de0', Sauce: '#f47230' } // validated categorical slots 1–2
 const BAR = '#e30b0b'                                   // single-series bars: brand red
@@ -27,6 +28,9 @@ export default function Analytics({ ref_ }) {
   const [rows, setRows] = useState(null)
   const [err, setErr] = useState('')
   const [tip, setTip] = useState(null)
+  const [costs, setCosts] = useState(null)      // null = loading / not allowed
+  const [batches, setBatches] = useState([])
+  useEffect(() => { loadCosts().then((d) => setCosts(d.ings.length ? d : false)).catch(() => setCosts(false)) }, [])
 
   useEffect(() => {
     const today = isoDay(new Date())
@@ -47,6 +51,8 @@ export default function Analytics({ ref_ }) {
           .neq('status', 'Cancelled').gte('placed_at', from + 'T00:00:00-06:00').lte('placed_at', to + 'T23:59:59-06:00')
           .order('placed_at').limit(5000))
         setRows(data)
+        const b = await sb.from('production_batches').select('product_id, qty, at').gte('at', from + 'T00:00:00-06:00').lte('at', to + 'T23:59:59-06:00')
+        setBatches(b.error ? [] : b.data)
       } catch (e) { setErr(e.message) }
     })()
   }, [from, to])
@@ -165,6 +171,7 @@ export default function Analytics({ ref_ }) {
           </div>
           {!lines.length && <p className="muted">No orders match these filters.</p>}
         </div>
+        {costs && <CostSection costs={costs} lines={lines} batches={batches} ref_={ref_} storeName={storeName} onTip={setTip} />}
       </>}
       {tip && <div className="tip" style={{ left: tip.x + 14, top: tip.y + 14 }}>{tip.text}</div>}
     </section>
@@ -196,7 +203,7 @@ function Columns({ data, color, onTip, tipText }) {
   )
 }
 
-function HBars({ data, color, onTip, tipText }) {
+function HBars({ data, color, onTip, tipText, fmt = (v) => v }) {
   if (!data.length) return <p className="muted small">No data.</p>
   const max = Math.max(...data.map((d) => d.v))
   return (
@@ -205,9 +212,54 @@ function HBars({ data, color, onTip, tipText }) {
         <div key={d.k} className="hb" onMouseMove={(e) => onTip({ x: e.clientX, y: e.clientY, text: tipText(d) })} onMouseLeave={() => onTip(null)}>
           <div className="hl">{d.label}</div>
           <div className="ht"><div className="hf" style={{ width: `${(d.v / max) * 100}%`, background: color(d) }} /></div>
-          <div className="hv">{d.v}</div>
+          <div className="hv">{fmt(d.v)}</div>
         </div>
       ))}
+    </div>
+  )
+}
+
+function CostSection({ costs, lines, batches, ref_, storeName, onTip }) {
+  const per = Object.fromEntries(ref_.products.map((p) => [p.id, costs.costOf(p.id).perUnit]))
+  const priced = lines.filter((l) => per[l.p.id] != null)
+  const unpricedUnits = lines.filter((l) => per[l.p.id] == null).reduce((s, l) => s + l.qty, 0)
+  const shipped = priced.reduce((s, l) => s + l.qty * per[l.p.id], 0)
+  const made = batches.filter((b) => per[b.product_id] != null).reduce((s, b) => s + b.qty * per[b.product_id], 0)
+  const madeUnits = batches.reduce((s, b) => s + b.qty, 0)
+  const byStore = ref_.stores.map((s) => ({ k: s.code, label: `${s.code} · ${s.name}`, v: priced.filter((l) => l.store === s.code).reduce((t, l) => t + l.qty * per[l.p.id], 0) }))
+    .filter((x) => x.v > 0).sort((a, b) => b.v - a.v)
+  const prods = ref_.products.filter((p) => p.active).map((p) => {
+    const q = lines.filter((l) => l.p.id === p.id).reduce((s, l) => s + l.qty, 0)
+    return { p, per: per[p.id], q, total: per[p.id] != null ? q * per[p.id] : null }
+  })
+  const missing = ref_.products.filter((p) => p.active && per[p.id] == null)
+  return (
+    <div className="costblock">
+      <h3 className="sectiontitle">Ingredient cost</h3>
+      <p className="muted small">Ingredients only, at today's prices (newest purchase of each ingredient). Set prices and recipes in Admin → Ingredient Cost.</p>
+      <div className="kpis">
+        <div className="kpi"><div className="muted small">Ingredient cost of orders</div><div className="kv">{money(shipped, 0)}</div></div>
+        <div className="kpi"><div className="muted small">Avg cost / order</div><div className="kv">{money(new Set(priced.map((l) => l.order)).size ? shipped / new Set(priced.map((l) => l.order)).size : null, 0)}</div></div>
+        <div className="kpi"><div className="muted small">Produced ({madeUnits} units)</div><div className="kv">{money(made, 0)}</div></div>
+      </div>
+      {missing.length > 0 && <p className="notice small">No cost per unit yet for: {missing.map((p) => p.name).join(', ')}{unpricedUnits ? ` (${unpricedUnits} units in this period are left out of the totals)` : ''}. Set how many {missing.some((p) => p.unit === 'Bag') ? 'bags' : 'units'} one batch gives in Admin → Ingredient Cost → Recipes.</p>}
+      <div className="chartgrid">
+        <div className="chartcard">
+          <h3>Ingredient cost by store</h3>
+          <HBars data={byStore} color={() => BAR} onTip={onTip} tipText={(x) => `${x.label}: ${money(x.v)}`} fmt={(v) => money(v, 0)} />
+        </div>
+        <div className="chartcard">
+          <h3>Cost per unit</h3>
+          <div className="scroll"><table className="grid">
+            <thead><tr><th className="left">Item</th><th>Cost / unit</th><th>Units</th><th>Total</th></tr></thead>
+            <tbody>
+              {prods.map((x) => <tr key={x.p.id}><td className="left">{x.p.name} <span className="muted small">({x.p.unit.toLowerCase()})</span></td>
+                <td>{x.per != null ? money(x.per) : <span className="muted">—</span>}</td><td>{x.q || ''}</td><td className="strong">{x.total != null && x.q ? money(x.total, 0) : ''}</td></tr>)}
+              <tr className="totals"><td className="left">TOTAL</td><td></td><td>{lines.reduce((s, l) => s + l.qty, 0)}</td><td>{money(shipped, 0)}</td></tr>
+            </tbody>
+          </table></div>
+        </div>
+      </div>
     </div>
   )
 }

@@ -1,6 +1,7 @@
 import Icon from '../Icon.jsx'
 import React, { useEffect, useState } from 'react'
 import { sb, check, fmt } from '../lib.js'
+import IngredientCost from './IngredientCost.jsx'
 
 export default function Admin({ ref_, reloadRef, ro }) {
   const [tab, setTab] = useState('pars')
@@ -9,7 +10,7 @@ export default function Admin({ ref_, reloadRef, ro }) {
       <div className="row">
         <h2>Admin</h2>
         <div className="seg">
-          {[['pars', 'Store PARs'], ['products', 'Products'], ['stores', 'Stores'], ...(ro ? [] : [['users', 'Users']])].map(([k, l]) => (
+          {[['pars', 'Store PARs'], ['products', 'Products'], ['stores', 'Stores'], ['cost', 'Ingredient Cost'], ...(ro ? [] : [['users', 'Users']])].map(([k, l]) => (
             <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>
           ))}
         </div>
@@ -20,6 +21,7 @@ export default function Admin({ ref_, reloadRef, ro }) {
       {tab === 'stores' && <Stores ref_={ref_} reloadRef={reloadRef} />}
       {tab === 'users' && !ro && <Users ref_={ref_} />}
       </fieldset>
+      {tab === 'cost' && <IngredientCost ref_={ref_} ro={ro} />}
     </section>
   )
 }
