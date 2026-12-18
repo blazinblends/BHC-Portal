@@ -1,3 +1,4 @@
+import { ask } from '../dialog.jsx'
 // Evaluations module: store scorecards from general-management visits.
 import React, { useEffect, useMemo, useState } from 'react'
 import Icon from '../Icon.jsx'
@@ -98,8 +99,8 @@ function List({ ref_, readAll, canScore, me, isAdmin }) {
     catch (e) { setErr(e.message) }
   }
   async function delDraft(r) {
-    if (!confirm(`Delete the draft for ${r.store_code} from ${dmy(r.eval_date)}? This can’t be undone.`)) return
-    try { check(await sb.from('evaluations').delete().eq('id', r.id)); setMsg('Draft deleted.'); load() } catch (e) { alert(e.message) }
+    if (!await ask.confirm(`Delete the draft for ${r.store_code} from ${dmy(r.eval_date)}? This can’t be undone.`)) return
+    try { check(await sb.from('evaluations').delete().eq('id', r.id)); setMsg('Draft deleted.'); load() } catch (e) { ask.alert(e.message) }
   }
   useEffect(() => { load() }, [])
   if (err) return <p className="error">{err}</p>
@@ -220,17 +221,17 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
       check(await sb.from('evaluation_scores').update({ deviations, actual: num(actual), period: period || null, comment: comment || null, score: lineScore(next) })
         .eq('evaluation_id', id).eq('aspect_name', l.aspect_name))
       setSaving('Saved')
-    } catch (x) { setSaving(''); alert(x.message) }
+    } catch (x) { setSaving(''); ask.alert(x.message) }
   }
   async function setHead(patch) {
     setE({ ...e, ...patch }); setSaving('Saving…')
-    try { check(await sb.from('evaluations').update(patch).eq('id', id)); setSaving('Saved') } catch (x) { setSaving(''); alert(x.message) }
+    try { check(await sb.from('evaluations').update(patch).eq('id', id)); setSaving('Saved') } catch (x) { setSaving(''); ask.alert(x.message) }
   }
   async function submit() {
-    if (p.done < p.of) return alert('Type the actual % for: ' + scores.filter((x) => lineScore(x) == null).map((x) => x.aspect_name).join(', '))
-    if (scores.some((x) => (x.deviations || []).some((d) => !d.note?.trim()))) return alert('Describe every deviation (or remove the empty ones) before submitting.')
-    if (!confirm(`Submit this scorecard with a total of ${p.pct.toFixed(1)}%? After this the store can see it, and only an admin can reopen it.`)) return
-    try { check(await sb.rpc('submit_evaluation', { p_id: id })); load() } catch (x) { alert(x.message) }
+    if (p.done < p.of) return ask.alert('Type the actual % for: ' + scores.filter((x) => lineScore(x) == null).map((x) => x.aspect_name).join(', '))
+    if (scores.some((x) => (x.deviations || []).some((d) => !d.note?.trim()))) return ask.alert('Describe every deviation (or remove the empty ones) before submitting.')
+    if (!await ask.confirm(`Submit this scorecard with a total of ${p.pct.toFixed(1)}%? After this the store can see it, and only an admin can reopen it.`)) return
+    try { check(await sb.rpc('submit_evaluation', { p_id: id })); load() } catch (x) { ask.alert(x.message) }
   }
   // everything saves as you type; this makes sure the last field is stored, then goes back to the list
   async function saveDraft() {
@@ -239,9 +240,9 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
     sessionStorage.setItem('evalMsg', 'Draft saved. You can finish it later from Scorecards → Open drafts.')
     location.hash = '#eval/list'
   }
-  async function reopen() { if (confirm('Reopen this scorecard? It goes back to draft and the store stops seeing it.')) { try { check(await sb.rpc('reopen_evaluation', { p_id: id })); load() } catch (x) { alert(x.message) } } }
-  async function del() { if (confirm('Delete this scorecard? This can’t be undone.')) { try { check(await sb.from('evaluations').delete().eq('id', id)); location.hash = '#eval/list' } catch (x) { alert(x.message) } } }
-  async function acknowledge() { try { check(await sb.rpc('acknowledge_evaluation', { p_id: id, p_comment: ack })); load() } catch (x) { alert(x.message) } }
+  async function reopen() { if (await ask.confirm('Reopen this scorecard? It goes back to draft and the store stops seeing it.')) { try { check(await sb.rpc('reopen_evaluation', { p_id: id })); load() } catch (x) { ask.alert(x.message) } } }
+  async function del() { if (await ask.confirm('Delete this scorecard? This can’t be undone.')) { try { check(await sb.from('evaluations').delete().eq('id', id)); location.hash = '#eval/list' } catch (x) { ask.alert(x.message) } } }
+  async function acknowledge() { try { check(await sb.rpc('acknowledge_evaluation', { p_id: id, p_comment: ack })); load() } catch (x) { ask.alert(x.message) } }
 
   return (
     <section className="narrow">
@@ -508,7 +509,7 @@ function Aspects() {
               <span className="reorder">
                 <button className="small" onClick={() => move(i, -1)} aria-label={'Move ' + r.name + ' up'}>▲</button>
                 <button className="small" onClick={() => move(i, 1)} aria-label={'Move ' + r.name + ' down'}>▼</button>
-                {!r.locked && <button className="small danger" onClick={() => { if (confirm(`Remove “${r.name || 'this aspect'}” from new scorecards? Past scorecards keep it.`)) set(i, '_del', true) }} aria-label={'Remove ' + r.name}><Icon name="x" size={16} /></button>}
+                {!r.locked && <button className="small danger" onClick={async () => { if (await ask.confirm(`Remove “${r.name || 'this aspect'}” from new scorecards? Past scorecards keep it.`)) set(i, '_del', true) }} aria-label={'Remove ' + r.name}><Icon name="x" size={16} /></button>}
               </span>
             </div>
             {r.kind === 'metric' ? (
@@ -555,7 +556,7 @@ function People() {
       if (role) check(await sb.from('eval_roles').upsert({ email, role }))
       else check(await sb.from('eval_roles').delete().eq('email', email))
       load()
-    } catch (e) { alert(e.message) }
+    } catch (e) { ask.alert(e.message) }
   }
   const list = users.filter((u) => access.has(u.email))
   return (

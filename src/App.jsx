@@ -1,3 +1,4 @@
+import { ask } from './dialog.jsx'
 import Icon from './Icon.jsx'
 import React, { useEffect, useState, useCallback } from 'react'
 import { sb, loadRef } from './lib.js'
@@ -87,13 +88,13 @@ export default function App() {
   if (me.is_driver && !me.is_admin) roles.push('Driver')
   if (me.store_code) roles.push(`Store manager · ${me.store_code} ${storeName || ''}`.trim())
   async function changePassword() {
-    const p1 = prompt('New password (at least 8 characters):')
+    const p1 = await ask.prompt('Change password\nNew password (at least 8 characters):', '', { password: true, okText: 'Next' })
     if (p1 === null) return
-    if (p1.length < 8) return alert('Use at least 8 characters.')
-    const p2 = prompt('Type the new password again:')
-    if (p2 !== p1) return alert('The passwords do not match.')
+    if (p1.length < 8) return ask.alert('Use at least 8 characters.')
+    const p2 = await ask.prompt('Change password\nType the new password again:', '', { password: true, okText: 'Save password' })
+    if (p2 !== p1) return ask.alert('The passwords do not match.')
     const { error } = await sb.auth.updateUser({ password: p1 })
-    alert(error ? error.message : 'Password changed.')
+    ask.alert(error ? error.message : 'Password changed.')
   }
   return (
     <div className="app">

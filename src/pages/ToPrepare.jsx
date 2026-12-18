@@ -1,3 +1,4 @@
+import { ask } from '../dialog.jsx'
 import Icon from '../Icon.jsx'
 import React, { useEffect, useState } from 'react'
 import { sb, check, loadOrders, fmt, total } from '../lib.js'
@@ -14,7 +15,7 @@ export default function ToPrepare({ ref_, ro }) {
   const grand = orders.reduce((s, o) => s + total(o), 0)
 
   async function prepared(o) {
-    try { check(await sb.rpc('set_order_status', { p_order: o.id, p_status: 'Prepared' })); load() } catch (e) { alert(e.message) }
+    try { check(await sb.rpc('set_order_status', { p_order: o.id, p_status: 'Prepared' })); load() } catch (e) { ask.alert(e.message) }
   }
   return (
     <section>

@@ -1,3 +1,4 @@
+import { ask } from './dialog.jsx'
 // BHC Workspace: the desktop of modules, the side menu, and who sees which module.
 import React, { useEffect, useState } from 'react'
 import Icon from './Icon.jsx'
@@ -93,8 +94,8 @@ export function Access({ ws, reloadWs, ref_ }) {
   async function toggle(u, key) {
     const on = !has(u.email, key)
     const mod = ws.modules.find((x) => x.key === key)
-    if (!on && !confirm(`Remove ${u.name || u.email} from ${mod.name}? Their role inside that module is cleared too.`)) return
-    try { check(await sb.rpc('set_module_access', { p_email: u.email, p_module: key, p_on: on })); await load(); reloadWs() } catch (e) { alert(e.message) }
+    if (!on && !await ask.confirm(`Remove ${u.name || u.email} from ${mod.name}? Their role inside that module is cleared too.`)) return
+    try { check(await sb.rpc('set_module_access', { p_email: u.email, p_module: key, p_on: on })); await load(); reloadWs() } catch (e) { ask.alert(e.message) }
   }
   async function addPerson() {
     try {
@@ -112,15 +113,15 @@ export function Access({ ws, reloadWs, ref_ }) {
       const e = edit[u.email]
       check(await sb.from('app_users').update({ name: e.name.trim() || null, store_code: e.store || null }).eq('email', u.email))
       setEdit({ ...edit, [u.email]: undefined }); load()
-    } catch (x) { alert(x.message) }
+    } catch (x) { ask.alert(x.message) }
   }
   async function setActive(u, active) {
-    if (!active && !confirm(`Deactivate ${u.name || u.email}? They won’t be able to sign in to any module.`)) return
-    try { check(await sb.from('app_users').update({ active }).eq('email', u.email)); load() } catch (x) { alert(x.message) }
+    if (!active && !await ask.confirm(`Deactivate ${u.name || u.email}? They won’t be able to sign in to any module.`)) return
+    try { check(await sb.from('app_users').update({ active }).eq('email', u.email)); load() } catch (x) { ask.alert(x.message) }
   }
   async function reset(u) {
     const temp = 'Bhc-' + Math.floor(1000 + Math.random() * 9000) + '-' + Math.random().toString(36).slice(2, 6)
-    const pw = prompt(`New temporary password for ${u.email}:\n(at least 8 characters — give it to the person; they can change it from the menu)`, temp)
+    const pw = await ask.prompt(`New temporary password for ${u.email}:\n(at least 8 characters — give it to the person; they can change it from the menu)`, temp)
     if (pw === null) return
     try { check(await sb.rpc('admin_set_password', { p_email: u.email, p_password: pw })); setM({ ok: `Password for ${u.email} is now:  ${pw}` }) } catch (x) { setM({ err: x.message }) }
   }

@@ -1,3 +1,4 @@
+import { ask } from '../dialog.jsx'
 import React, { useMemo, useState } from 'react'
 import { sb, check } from '../lib.js'
 
@@ -24,7 +25,7 @@ export default function NewOrder({ me, ref_ }) {
     if (missing) return setMsg({ err: `Count every product first (${missing} missing).` })
     if (!name.trim()) return setMsg({ err: 'Type your name.' })
     if (!totalUnits) return setMsg({ err: 'Nothing to order.' })
-    if (!confirm(`Submit order for ${totalUnits} units?`)) return
+    if (!await ask.confirm(`Submit order for ${totalUnits} units?`)) return
     setBusy(true)
     try {
       const lines = products.map((p) => ({ product_id: p.id, on_hand: Number(onHand[p.id]), qty: finalQty(p) }))

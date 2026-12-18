@@ -1,3 +1,4 @@
+import { ask } from '../dialog.jsx'
 import Icon from '../Icon.jsx'
 import React, { useEffect, useState } from 'react'
 import { sb, check, loadOrders, orderMatches } from '../lib.js'
@@ -16,10 +17,10 @@ export default function MyOrders({ me, ref_ }) {
   useEffect(() => { load() }, [])
 
   async function receive(o) {
-    const who = prompt('Received by (your name):', me.name || '')
+    const who = await ask.prompt('Received by (your name):', me.name || '')
     if (who === null) return
     try { check(await sb.rpc('set_order_status', { p_order: o.id, p_status: 'Received', p_received_by: who })); load() }
-    catch (e) { alert(e.message) }
+    catch (e) { ask.alert(e.message) }
   }
 
   if (!orders) return <p className="muted">Loading…</p>

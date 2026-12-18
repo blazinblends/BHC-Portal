@@ -1,3 +1,4 @@
+import { ask } from '../dialog.jsx'
 import Icon from '../Icon.jsx'
 import React, { useEffect, useState } from 'react'
 import { sb, check, fmt, fmtDate } from '../lib.js'
@@ -27,28 +28,28 @@ export default function ProductionList({ me, ro }) {
     const v = edit[r.product_id]
     if (v === undefined) return
     const q = v === '' ? null : Number(v)
-    if (q !== null && (!Number.isFinite(q) || q < 0)) return alert('Type 0 or more.')
+    if (q !== null && (!Number.isFinite(q) || q < 0)) return ask.alert('Type 0 or more.')
     try { check(await sb.rpc('set_production_plan', { p_product: r.product_id, p_qty: q })); setEdit({ ...edit, [r.product_id]: undefined }); load() }
-    catch (e) { alert(e.message) }
+    catch (e) { ask.alert(e.message) }
   }
   async function addBatch(r) {
     const q = finalQty(r)
-    if (!q || q <= 0) return alert('Nothing to produce for ' + r.name + '.')
-    if (!confirm(`Done: add ${q} ${r.unit.toLowerCase()}${q === 1 ? '' : 's'} of ${r.name} to Production Stock?`)) return
+    if (!q || q <= 0) return ask.alert('Nothing to produce for ' + r.name + '.')
+    if (!await ask.confirm(`Done: add ${q} ${r.unit.toLowerCase()}${q === 1 ? '' : 's'} of ${r.name} to Production Stock?`)) return
     try { check(await sb.rpc('record_production', { p_product: r.product_id, p_qty: isAdmin ? q : null })); load() }
-    catch (e) { alert(e.message) }
+    catch (e) { ask.alert(e.message) }
   }
   async function allDone() {
     const todo = rows.filter((r) => finalQty(r) > 0 && !batches.some((b) => b.product_id === r.product_id))
-    if (!todo.length) return alert('Nothing left to mark: every product is already done today or has 0 to produce.')
+    if (!todo.length) return ask.alert('Nothing left to mark: every product is already done today or has 0 to produce.')
     const units = todo.reduce((s, r) => s + finalQty(r), 0)
-    if (!confirm(`Mark the list as produced? This adds ${units} units (${todo.length} product(s)) to Production Stock. Each product uses its approved number.`)) return
+    if (!await ask.confirm(`Mark the list as produced? This adds ${units} units (${todo.length} product(s)) to Production Stock. Each product uses its approved number.`)) return
     try { for (const r of todo) check(await sb.rpc('record_production', { p_product: r.product_id, p_qty: isAdmin ? finalQty(r) : null })); load() }
-    catch (e) { alert(e.message); load() }
+    catch (e) { ask.alert(e.message); load() }
   }
   async function undoBatch(b) {
-    if (!confirm('Remove this batch and take it back out of stock?')) return
-    try { check(await sb.rpc('delete_production', { p_batch: b.id })); load() } catch (e) { alert(e.message) }
+    if (!await ask.confirm('Remove this batch and take it back out of stock?')) return
+    try { check(await sb.rpc('delete_production', { p_batch: b.id })); load() } catch (e) { ask.alert(e.message) }
   }
   if (err) return <p className="error">{err}</p>
   if (!rows) return <p className="muted">Loading…</p>

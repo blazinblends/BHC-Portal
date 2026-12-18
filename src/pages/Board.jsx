@@ -1,3 +1,4 @@
+import { ask } from '../dialog.jsx'
 import Icon from '../Icon.jsx'
 import React, { useEffect, useState } from 'react'
 import { sb, check, loadOrders, OPEN, orderMatches } from '../lib.js'
@@ -25,19 +26,19 @@ export default function Board({ me, ref_, ro }) {
   useEffect(() => { load() }, [show])
 
   const run = async (fn, args) => {
-    try { check(await sb.rpc(fn, args)); await load() } catch (e) { alert(e.message) }
+    try { check(await sb.rpc(fn, args)); await load() } catch (e) { ask.alert(e.message) }
   }
-  const setStatus = (o, s) => {
+  const setStatus = async (o, s) => {
     if (s === 'Delivered') {
-      const who = prompt(`Mark ${o.id} as Delivered.\nName of the person who received it at the store:`)
+      const who = await ask.prompt(`Mark ${o.id} as Delivered.\nName of the person who received it at the store:`)
       if (!who) return
       return run('set_order_status', { p_order: o.id, p_status: s, p_received_by: who })
     }
     run('set_order_status', { p_order: o.id, p_status: s })
   }
   const can = (lvl) => !ro && (lvl === 'admin' ? me.is_admin : (me.is_admin || me.is_production))
-  const cancel = (o) => {
-    const r = prompt(`Cancel ${o.id}?\nCancel reason:`)
+  const cancel = async (o) => {
+    const r = await ask.prompt(`Cancel ${o.id}?\nCancel reason:`)
     if (r) run('cancel_order', { p_order: o.id, p_reason: r })
   }
 
@@ -77,7 +78,7 @@ export default function Board({ me, ref_, ro }) {
                 {['Shipped', 'Delivered', 'Received', 'Closed'].includes(o.status) && <a className="btn" href={'#receipt/' + encodeURIComponent(o.id)} target="_blank"><Icon name="printer" /> Receipt</a>}
                 {!ro && me.is_admin && ['Submitted', 'Prepared', 'Shipped', 'Delivered'].includes(o.status) && (
                   <>
-                    <button onClick={() => { if (confirm(`Close ${o.id} now, without the store confirming it?`)) setStatus(o, 'Closed') }}>Close</button>
+                    <button onClick={async () => { if (await ask.confirm(`Close ${o.id} now, without the store confirming it?`)) setStatus(o, 'Closed') }}>Close</button>
                     {['Submitted', 'Prepared'].includes(o.status) && <button onClick={() => setEditing(o)}><Icon name="edit" /> Edit</button>}
                     {o.status !== 'Delivered' && <button className="danger" onClick={() => cancel(o)}><Icon name="x" /> Cancel</button>}
                   </>
@@ -100,7 +101,7 @@ function EditDialog({ o, ref_, onClose, onSaved }) {
     try {
       check(await sb.rpc('edit_order', { p_order: o.id, p_reason: reason, p_lines: Object.entries(vals).map(([k, v]) => ({ product_id: Number(k), qty: Number(v) || 0 })) }))
       onSaved()
-    } catch (e) { alert(e.message) }
+    } catch (e) { ask.alert(e.message) }
   }
   return (
     <div className="modal" onClick={onClose}>

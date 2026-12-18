@@ -1,3 +1,4 @@
+import { ask } from '../dialog.jsx'
 import Icon from '../Icon.jsx'
 import React, { useEffect, useState } from 'react'
 import { sb, check, loadOrders, fmt } from '../lib.js'
@@ -19,10 +20,10 @@ export default function Deliveries({ ref_ }) {
 
   async function deliver(o) {
     const store = ref_.stores.find((s) => s.code === o.store_code)?.name
-    const who = prompt(`Delivered to ${o.store_code} · ${store}\n\nName of the person who received it:`)
+    const who = await ask.prompt(`Delivered to ${o.store_code} · ${store}\n\nName of the person who received it:`)
     if (!who || !who.trim()) return
     try { check(await sb.rpc('set_order_status', { p_order: o.id, p_status: 'Delivered', p_received_by: who.trim() })); load() }
-    catch (e) { alert(e.message) }
+    catch (e) { ask.alert(e.message) }
   }
 
   return (

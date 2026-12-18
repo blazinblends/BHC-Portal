@@ -1,3 +1,4 @@
+import { ask } from '../dialog.jsx'
 import Icon from '../Icon.jsx'
 import React, { useEffect, useState } from 'react'
 import { sb, check, fmt } from '../lib.js'
@@ -86,7 +87,7 @@ function IngredientCard({ ing, prices, latest, editing: startEditing, onDone, ro
     } catch (e) { setM({ err: e.message }) }
   }
   async function delPrice(p) {
-    if (!confirm(`Delete the price ${money(p.price)} from ${p.bought_on || 'no date'}?`)) return
+    if (!await ask.confirm(`Delete the price ${money(p.price)} from ${p.bought_on || 'no date'}?`)) return
     try { check(await sb.from('ingredient_prices').delete().eq('id', p.id)); onDone() } catch (e) { setM({ err: e.message }) }
   }
 
