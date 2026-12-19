@@ -223,6 +223,11 @@ export function Access({ ws, reloadWs, ref_ }) {
                     </span>))
                   : <span className="muted small nomods">No modules yet</span>}
               </span>
+              <span className="pacct">{accts[u.email]
+                ? <><span className="acctok"><Icon name="done" size={15} /> Password created</span>
+                    <span className="pemail">{accts[u.email].last_sign_in_at ? 'Last sign-in ' + new Date(accts[u.email].last_sign_in_at).toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', year: 'numeric' }) : 'Never signed in'}</span>
+                    {!u.is_ws_admin && <button className="link small" onClick={() => reset(u)}><Icon name="key" size={13} /> Reset password</button>}</>
+                : <><span className="acctno"><Icon name="lock" size={14} /> No password yet</span><span className="pemail">Hasn’t created an account</span></>}</span>
               <span className="pedit">{!u.is_ws_admin && <button className="small editbtn" onClick={() => openEdit(u)} aria-label={'Edit ' + (u.name || u.email)}><Icon name="edit" size={15} /> Edit</button>}</span>
             </article>)
         })}

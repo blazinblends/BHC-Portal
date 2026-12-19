@@ -615,3 +615,12 @@ label { min-width: 0; }
 .tabs a.tabgear:hover svg { transform: rotate(30deg); } .tabs a.tabgear svg { transition: transform .2s; }
 .tabs a.tabgear.on { color: var(--red); border-bottom-color: var(--yellow); }
 @media (max-width: 600px) { .tabs a.tabgear span { display: none; } .tabs a.tabgear { padding-left: 12px; } }
+/* account column in the people list */
+.prow { grid-template-columns: 44px minmax(180px, 1.1fr) minmax(240px, 1.8fr) minmax(150px, .8fr) auto; }
+.pacct { display: flex; flex-direction: column; gap: 2px; border-left: 1px solid var(--line); padding-left: 16px; min-width: 0; }
+.acctok { display: inline-flex; align-items: center; gap: 5px; color: var(--green); font-weight: 700; font-size: 13px; }
+.acctno { display: inline-flex; align-items: center; gap: 5px; color: #868e96; font-weight: 700; font-size: 13px; }
+.pacct .link { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
+.storerow { grid-template-columns: 44px minmax(220px, 1.3fr) minmax(220px, 1.6fr) auto; }
+@media (max-width: 760px) { .prow { grid-template-columns: 44px 1fr; } .pacct { grid-column: 1 / -1; border-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: 8px; } }
+.prow .pedit { min-width: 76px; display: flex; justify-content: flex-end; } .pacct .link { padding-left: 0; margin-left: 0; }
