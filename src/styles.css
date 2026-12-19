@@ -624,3 +624,13 @@ label { min-width: 0; }
 .storerow { grid-template-columns: 44px minmax(220px, 1.3fr) minmax(220px, 1.6fr) auto; }
 @media (max-width: 760px) { .prow { grid-template-columns: 44px 1fr; } .pacct { grid-column: 1 / -1; border-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: 8px; } }
 .prow .pedit { min-width: 76px; display: flex; justify-content: flex-end; } .pacct .link { padding-left: 0; margin-left: 0; }
+/* workspace settings: menu stays open on the left */
+.withside { display: flex; align-items: stretch; min-height: calc(100vh - 76px); }
+.sidecol { flex: none; width: 270px; position: sticky; top: 0; align-self: flex-start; height: calc(100vh - 76px); }
+.sidecol .drawer.sidenav { position: static; width: 100%; height: 100%; border-right: 1.5px solid var(--line); box-sizing: border-box; }
+.withside > main { flex: 1; min-width: 0; }
+@media (max-width: 900px) { .sidecol { display: none; } }
+.withside .pmodname { width: 165px; }
+.pacct .pemail { white-space: normal; overflow: visible; }
+.withside .prow { grid-template-columns: 44px minmax(170px, 1fr) minmax(250px, 1.7fr) minmax(140px, .8fr) auto; gap: 14px; padding: 12px 14px; }
+@media (min-width: 901px) { .withside ~ * , .app:has(.withside) .menubtn { } }

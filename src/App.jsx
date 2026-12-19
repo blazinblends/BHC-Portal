@@ -12,7 +12,7 @@ import Admin from './pages/Admin.jsx'
 import Receipt from './pages/Receipt.jsx'
 import Deliveries from './pages/Deliveries.jsx'
 import Analytics from './pages/Analytics.jsx'
-import { Desktop, Menu, Access, Greeting, Stores, loadWorkspace } from './Workspace.jsx'
+import { Desktop, Menu, Access, Greeting, Stores, SideLayout, loadWorkspace } from './Workspace.jsx'
 import Evaluations from './modules/Evaluations.jsx'
 
 function useHash() {
@@ -119,8 +119,8 @@ export default function App() {
       </header>
       <Menu open={menu} onClose={() => setMenu(false)} me={me} ws={ws} current={view === 'home' ? 'home' : view} onPassword={changePassword} />
       {view === 'home' && <main><Desktop me={me} ws={ws} /></main>}
-      {view === 'workspace' && <main><Access ws={ws} reloadWs={reloadWs} ref_={ref} /></main>}
-      {view === 'stores' && <main><Stores ref_={ref} reloadRef={reloadRef} /></main>}
+      {view === 'workspace' && <SideLayout me={me} ws={ws} current="workspace" onPassword={changePassword}><Access ws={ws} reloadWs={reloadWs} ref_={ref} /></SideLayout>}
+      {view === 'stores' && <SideLayout me={me} ws={ws} current="stores" onPassword={changePassword}><Stores ref_={ref} reloadRef={reloadRef} /></SideLayout>}
       {view === 'evaluations' && <Evaluations me={me} ref_={ref} route={hash.split('/').slice(1)} />}
       {view === 'production' && <>
         <nav className="tabs">

@@ -59,6 +59,30 @@ export function Desktop({ me, ws }) {
   )
 }
 
+// the workspace menu: a drawer from the ☰ button, or a fixed side column on the workspace settings pages
+function MenuBody({ me, ws, current, onPassword, onClose, side }) {
+  const mods = ws.modules.filter((m) => ws.mine.includes(m.key))
+  const go = () => onClose && onClose()
+  return (
+    <nav className={'drawer' + (side ? ' sidenav' : '')} aria-label="Workspace menu" onClick={(e) => e.stopPropagation()}>
+      <div className="drawertop">
+        <span className="avatar">{initialsOf(me.name || me.email)}</span>
+        <span className="pwho"><b>{me.name || me.email}</b><span className="pemail">{me.email}</span></span>
+        {!side && <button className="iconbtn" onClick={onClose} aria-label="Close menu"><Icon name="x" size={20} /></button>}
+      </div>
+      <a href="#home" onClick={go} className={current === 'home' ? 'on' : ''}><Icon name="grid" size={18} /> Desktop</a>
+      <div className="drawerlabel">MODULES</div>
+      {mods.map((m) => <a key={m.key} href={MODULE_HOME[m.key] || '#home'} onClick={go} className={current === m.key ? 'on' : ''}><Icon name={MENU_ICON[m.key] || m.icon || 'grid'} size={18} /> {m.name}</a>)}
+      <div className="drawerlabel">SETTINGS</div>
+      {me.is_ws_admin && <a href="#workspace" onClick={go} className={current === 'workspace' ? 'on' : ''}><Icon name="users" size={18} /> Users &amp; Permissions</a>}
+      {me.is_ws_admin && <a href="#stores" onClick={go} className={current === 'stores' ? 'on' : ''}><Icon name="bag" size={18} /> Stores</a>}
+      <button className="drawerbtn" onClick={() => { go(); onPassword() }}><Icon name="lock" size={18} /> Change password</button>
+      <div className="drawerfill" />
+      <button className="drawerbtn" onClick={() => { location.hash = '#home'; sb.auth.signOut() }}><Icon name="logout" size={18} /> Sign out</button>
+    </nav>
+  )
+}
+
 export function Menu({ open, onClose, me, ws, current, onPassword }) {
   useEffect(() => {
     if (!open) return
@@ -66,26 +90,15 @@ export function Menu({ open, onClose, me, ws, current, onPassword }) {
     addEventListener('keydown', f); return () => removeEventListener('keydown', f)
   }, [open])
   if (!open) return null
-  const mods = ws.modules.filter((m) => ws.mine.includes(m.key))
-  const go = () => onClose()
+  return <div className="menuwrap" onClick={onClose}><MenuBody {...{ me, ws, current, onPassword, onClose }} /></div>
+}
+
+// workspace settings pages keep the menu open on the left (big screens); phones use the ☰ drawer
+export function SideLayout({ me, ws, current, onPassword, children }) {
   return (
-    <div className="menuwrap" onClick={onClose}>
-      <nav className="drawer" aria-label="Workspace menu" onClick={(e) => e.stopPropagation()}>
-        <div className="drawertop">
-          <span className="avatar">{initialsOf(me.name || me.email)}</span>
-          <span className="pwho"><b>{me.name || me.email}</b><span className="pemail">{me.email}</span></span>
-          <button className="iconbtn" onClick={onClose} aria-label="Close menu"><Icon name="x" size={20} /></button>
-        </div>
-        <a href="#home" onClick={go} className={current === 'home' ? 'on' : ''}><Icon name="grid" size={18} /> Desktop</a>
-        <div className="drawerlabel">MODULES</div>
-        {mods.map((m) => <a key={m.key} href={MODULE_HOME[m.key] || '#home'} onClick={go} className={current === m.key ? 'on' : ''}><Icon name={MENU_ICON[m.key] || m.icon || 'grid'} size={18} /> {m.name}</a>)}
-        <div className="drawerlabel">SETTINGS</div>
-        {me.is_ws_admin && <a href="#workspace" onClick={go} className={current === 'workspace' ? 'on' : ''}><Icon name="users" size={18} /> Users &amp; Permissions</a>}
-        {me.is_ws_admin && <a href="#stores" onClick={go} className={current === 'stores' ? 'on' : ''}><Icon name="bag" size={18} /> Stores</a>}
-        <button className="drawerbtn" onClick={() => { onClose(); onPassword() }}><Icon name="lock" size={18} /> Change password</button>
-        <div className="drawerfill" />
-        <button className="drawerbtn" onClick={() => { location.hash = '#home'; sb.auth.signOut() }}><Icon name="logout" size={18} /> Sign out</button>
-      </nav>
+    <div className="withside">
+      <aside className="sidecol"><MenuBody {...{ me, ws, current, onPassword }} side /></aside>
+      <main>{children}</main>
     </div>
   )
 }
