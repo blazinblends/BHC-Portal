@@ -216,32 +216,50 @@ export function Access({ ws, reloadWs, ref_ }) {
       {card && (
         <div className="menuwrap cardwrap" onClick={() => setCard(null)}>
           <div className="permcard" role="dialog" aria-label={card.isNew ? 'New person' : 'Edit person'} onClick={(e) => e.stopPropagation()}>
-            <div className="row"><h3>{card.isNew ? 'New person' : card.name || card.email}</h3>
-              <button className="iconbtn" onClick={() => setCard(null)} aria-label="Close"><Icon name="x" size={20} /></button></div>
+            <div className="permhead">
+              <span className="avatar">{card.isNew ? <Icon name="user" size={20} /> : (card.name || card.email).split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase()}</span>
+              <span className="pwho"><b>{card.isNew ? 'New person' : card.name || card.email}</b>
+                <span className="pemail">{card.isNew ? 'Add their details, modules and roles' : card.email}</span></span>
+              <button className="iconbtn" onClick={() => setCard(null)} aria-label="Close"><Icon name="x" size={20} /></button>
+            </div>
+            <div className="permsec">Details</div>
             <div className="inline">
               <label style={{ flex: '1 1 200px' }}>Name<input value={card.name} onChange={(e) => setCard({ ...card, name: e.target.value })} placeholder="e.g. Maria Lopez" autoFocus={card.isNew} /></label>
               <label style={{ flex: '1 1 240px' }}>E-mail<input type="email" value={card.email} disabled={!card.isNew} onChange={(e) => setCard({ ...card, email: e.target.value })} placeholder="name@blazinhotchicken.com" /></label>
             </div>
-            <div className="drawerlabel" style={{ padding: '10px 0 0' }}>MODULES &amp; ROLES</div>
+            <div className="permsec">Modules &amp; roles <span>Tick a module to give access, then pick one role</span></div>
             {mods.map((mo) => {
               const on = card.roles[mo.key] != null
+              const cur = card.roles[mo.key]
               return (
                 <div key={mo.key} className={'modperm' + (on ? ' on' : '')}>
-                  <label className="check modcheck"><input type="checkbox" checked={on} onChange={(e) => setRole(mo.key, e.target.checked ? '' : null)} /> <b>{mo.name}</b></label>
+                  <label className="modcheck">
+                    <input type="checkbox" checked={on} onChange={(e) => setRole(mo.key, e.target.checked ? '' : null)} />
+                    <Icon name={MENU_ICON[mo.key] || mo.icon || 'grid'} size={18} />
+                    <b>{mo.name}</b>
+                    {on ? (cur ? <span className={'rolepill r-' + cur}>{roleName(mo.key, cur)}</span> : <span className="rolepill r-pick">Choose a role</span>)
+                      : <span className="noaccess">No access</span>}
+                  </label>
                   {on && <div className="roleopts">{MODULE_ROLES[mo.key].map(([k, l, d]) => (
-                    <label key={k} className={'roleopt' + (card.roles[mo.key] === k ? ' on' : '')}>
-                      <input type="radio" name={'role-' + mo.key} checked={card.roles[mo.key] === k} onChange={() => setRole(mo.key, k)} />
-                      <span><b>{l}</b><span className="muted small">{d}</span></span>
+                    <label key={k} className={'roleopt ro-' + k + (cur === k ? ' on' : '')}>
+                      <input type="radio" name={'role-' + mo.key} checked={cur === k} onChange={() => setRole(mo.key, k)} />
+                      <span><span className={'rolepill r-' + k}>{l}</span><span className="roledesc">{d}</span></span>
                     </label>))}</div>}
                 </div>)
             })}
-            {needsStore && <label>Store they manage<select value={card.store} onChange={(e) => setCard({ ...card, store: e.target.value })}><option value="">Choose a store</option>
+            {needsStore && <label className="storepick"><span><Icon name="bag" size={16} /> Store they manage</span><select value={card.store} onChange={(e) => setCard({ ...card, store: e.target.value })}><option value="">Choose a store</option>
               {ref_.stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>}
-            {!card.isNew && <label className="check"><input type="checkbox" checked={card.active} onChange={(e) => setCard({ ...card, active: e.target.checked })} /> Active (can sign in)</label>}
-            {!card.isNew && <p className="small">{accts[card.email]
-              ? <><Icon name="done" size={14} /> Password created · <button className="link small" onClick={() => reset(users.find((u) => u.email === card.email))}><Icon name="key" size={14} /> Reset password</button></>
-              : <span className="muted">No password yet</span>}</p>}
-            <div className="actions"><button onClick={() => setCard(null)}>Cancel</button><button className="primary" onClick={save}><Icon name="check" /> {card.isNew ? 'Add person' : 'Save'}</button></div>
+            {!card.isNew && <>
+              <div className="permsec">Account</div>
+              <div className="acctrow">
+                <label className={'activetoggle' + (card.active ? ' on' : '')}><input type="checkbox" checked={card.active} onChange={(e) => setCard({ ...card, active: e.target.checked })} />
+                  <span className="status"><i />{card.active ? 'Active — can sign in' : 'Inactive — can’t sign in'}</span></label>
+                {accts[card.email]
+                  ? <span className="pwok"><Icon name="done" size={15} /> Password created · <button className="link small" onClick={() => reset(users.find((u) => u.email === card.email))}><Icon name="key" size={14} /> Reset</button></span>
+                  : <span className="muted small">No password yet</span>}
+              </div>
+            </>}
+            <div className="actions permfoot"><button onClick={() => setCard(null)}>Cancel</button><button className="primary" onClick={save}><Icon name="check" /> {card.isNew ? 'Add person' : 'Save changes'}</button></div>
           </div>
         </div>
       )}

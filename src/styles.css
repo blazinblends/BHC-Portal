@@ -388,15 +388,7 @@ button.addphoto { border-style: dashed; color: var(--ink); background: #fff; }
 .role.master { background: var(--ink); color: #fff; border-color: var(--ink); }
 .cardwrap { display: flex; align-items: flex-start; justify-content: center; padding: 24px 16px; overflow-y: auto; }
 .permcard { background: #fff; border: 3px solid var(--ink); border-radius: 16px; padding: 16px 18px; width: min(620px, 100%); display: flex; flex-direction: column; gap: 8px; box-shadow: 6px 6px 0 var(--yellow); }
-.permcard h3 { margin: 0; }
 .permcard input:not([type=checkbox]):not([type=radio]), .permcard select { width: 100%; box-sizing: border-box; }
-.modperm { border: 2px solid #e6ddd0; border-radius: 12px; padding: 8px 12px; }
-.modperm.on { border-color: var(--ink); }
-.roleopts { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 2px 4px; }
-.roleopt { display: flex; gap: 10px; align-items: flex-start; padding: 6px 8px; border-radius: 8px; cursor: pointer; margin: 0; }
-.roleopt.on { background: var(--yellow-l); }
-.roleopt > span { display: flex; flex-direction: column; }
-.roleopt input { margin-top: 3px; }
 @media (max-width: 600px) { .personrow { flex-wrap: wrap; } .personroles { justify-content: flex-start; } }
 
 /* scorecard history */
@@ -442,3 +434,44 @@ button.addphoto { border-style: dashed; color: var(--ink); background: #fff; }
   .pedit { grid-column: 1 / -1; justify-self: end; }
 }
 .filters { align-items: center; } .filters > .muted { align-self: flex-end; padding-bottom: 8px; }
+
+/* edit card */
+.permcard { gap: 6px; padding: 0 0 16px; overflow: hidden; }
+.permcard > *:not(.permhead) { margin-left: 18px; margin-right: 18px; }
+.permhead { display: flex; align-items: center; gap: 12px; padding: 14px 18px; background: var(--ink); color: #fff; }
+.permhead .avatar { background: var(--yellow); border-color: var(--yellow); color: var(--ink); }
+.permhead .pwho { flex: 1; } .permhead .pemail { color: #bbb; }
+.permhead .iconbtn { color: #fff; background: transparent; border-color: #555; }
+.permsec { margin-top: 12px; font-size: 12px; font-weight: 900; letter-spacing: .6px; text-transform: uppercase; color: var(--red); border-bottom: 2px solid var(--yellow-l); padding-bottom: 4px; }
+.permsec span { text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--muted); margin-left: 6px; }
+.permcard label { margin: 6px 0; }
+.modperm { border: 1.5px solid var(--line); border-radius: 12px; overflow: hidden; background: #fcfcfc; }
+.modperm.on { border-color: var(--ink); background: #fff; }
+.modcheck { display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin: 0 !important; cursor: pointer; font-size: 15px; }
+.modcheck b { flex: 1; }
+.modcheck svg { color: var(--muted); }
+.modperm.on .modcheck { background: var(--yellow-l); border-bottom: 1.5px solid var(--yellow); }
+.modperm.on .modcheck svg { color: var(--ink); }
+.noaccess { font-size: 12px; color: #868e96; font-weight: 600; }
+.r-pick { background: #fff; color: var(--red); border: 1.5px dashed var(--red); }
+.roleopts { display: flex; flex-direction: column; gap: 4px; padding: 8px; }
+.roleopt { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border-radius: 10px; cursor: pointer; margin: 0 !important; border: 1.5px solid transparent; font-weight: 500; }
+.roleopt:hover { background: #f8f9fa; }
+.roleopt > span { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.roleopt input { margin-top: 4px; accent-color: var(--ink); width: 16px; height: 16px; flex: none; }
+.roledesc { font-size: 12.5px; color: var(--muted); font-weight: 500; }
+.roleopt.on .roledesc { color: var(--ink); }
+.roleopt.on.ro-admin { background: #fdecec; border-color: #f5b5b5; } .roleopt.on.ro-admin input { accent-color: var(--red); }
+.roleopt.on.ro-chief, .roleopt.on.ro-evaluator { background: var(--green-l); border-color: #a9dbb5; } .roleopt.on.ro-chief input, .roleopt.on.ro-evaluator input { accent-color: var(--green); }
+.roleopt.on.ro-store { background: var(--yellow-l); border-color: var(--yellow); } .roleopt.on.ro-store input { accent-color: #c88700; }
+.roleopt.on.ro-driver { background: #e7f1fb; border-color: #a5d0f5; } .roleopt.on.ro-driver input { accent-color: #1864ab; }
+.roleopt.on.ro-viewer { background: #f1f3f5; border-color: #ced4da; }
+.storepick { background: var(--yellow-l); border: 1.5px solid var(--yellow); border-radius: 12px; padding: 10px 12px; }
+.storepick > span { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.acctrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.activetoggle { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.activetoggle input { accent-color: var(--green); }
+.activetoggle .status { margin: 0; color: #868e96; } .activetoggle .status i { background: #adb5bd; }
+.activetoggle.on .status { color: var(--green); } .activetoggle.on .status i { background: var(--green); }
+.pwok { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--green); }
+.permfoot { justify-content: flex-end; border-top: 1px solid var(--line); padding-top: 12px; }
