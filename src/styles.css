@@ -531,3 +531,45 @@ button.addphoto { border-style: dashed; color: var(--ink); background: #fff; }
 input[type=date], input[type=month] { -webkit-appearance: none; appearance: none; min-width: 0; max-width: 100%; width: 100%; box-sizing: border-box; min-height: 44px; background: #fff; }
 input[type=date]::-webkit-date-and-time-value, input[type=month]::-webkit-date-and-time-value { text-align: left; margin: 0; }
 label { min-width: 0; }
+
+/* Orders & Summary Board filters */
+.ofilters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; background: #fff; border: 1.5px solid var(--line); border-radius: 14px; padding: 10px 14px; margin: 6px 0 10px; }
+.ofilters label { margin: 0; flex: 0 1 170px; }
+.ofilters .seg { margin-right: 4px; }
+.ofilterbtns { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+/* Orders list: one long card per order */
+.olist { display: flex; flex-direction: column; gap: 10px; }
+.orow { display: grid; grid-template-columns: minmax(220px, 1.2fr) minmax(200px, 2fr) 70px; gap: 6px 16px; align-items: center; background: #fff; border: 1.5px solid var(--line); border-left: 5px solid #adb5bd; border-radius: 14px; padding: 12px 16px; }
+.orow:hover { border-color: var(--ink); }
+.orow.st-submitted { border-left-color: var(--red); } .orow.st-prepared { border-left-color: var(--yellow); }
+.orow.st-shipped, .orow.st-delivered { border-left-color: #4dabf7; } .orow.st-received, .orow.st-closed { border-left-color: var(--green); }
+.orow.st-cancelled { opacity: .7; }
+.orowwho .pill { margin-left: 6px; vertical-align: middle; }
+.orowitems { display: flex; flex-wrap: wrap; gap: 6px; border-left: 1px solid var(--line); padding-left: 16px; }
+.orowitems .item { background: #f8f9fa; border-radius: 99px; padding: 3px 10px; font-size: 13px; display: inline-flex; gap: 6px; }
+.orownote { width: 100%; white-space: pre-wrap; }
+.orowtotal { text-align: right; } .orowtotal b { display: block; font-size: 24px; font-weight: 900; color: var(--red); line-height: 1; } .orowtotal span { font-size: 11px; color: var(--muted); }
+.orowact { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; border-top: 1px dashed var(--line); padding-top: 8px; margin-top: 2px; }
+@media (max-width: 760px) { .orow { grid-template-columns: 1fr auto; } .orowitems { grid-column: 1 / -1; grid-row: 2; border-left: 0; padding-left: 0; } .ofilterbtns { margin-left: 0; } }
+/* Summary Board card */
+.sumcard { background: #fff; border: 1.5px solid var(--ink); border-radius: 16px; overflow: hidden; box-shadow: 0 6px 18px rgba(0,0,0,.06); }
+.sumhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--red); color: #fff; padding: 14px 18px; }
+.sumtitle { font-weight: 900; font-size: 18px; text-transform: uppercase; letter-spacing: .5px; }
+.sumsub { color: #ffd6d6; font-size: 13px; }
+.sumgrand { text-align: right; } .sumgrand b { display: block; font-size: 32px; font-weight: 900; line-height: 1; } .sumgrand span { font-size: 12px; color: #ffd6d6; }
+.sumprods { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 18px; background: var(--yellow-l); border-bottom: 1.5px solid var(--yellow); }
+.sumprod { background: #fff; border: 1.5px solid var(--yellow); border-radius: 12px; padding: 6px 12px; display: flex; flex-direction: column; min-width: 90px; }
+.sumprod span { font-size: 11px; font-weight: 800; text-transform: uppercase; color: #8a5a00; letter-spacing: .3px; } .sumprod b { font-size: 20px; font-weight: 900; }
+.sumcard .scroll { padding: 6px 10px 12px; }
+.sumgrid { width: 100%; border-collapse: collapse; font-size: 14px; }
+.sumgrid th { font-size: 11px; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); font-weight: 800; padding: 10px 8px; border-bottom: 2px solid var(--ink); text-align: center; }
+.sumgrid td { padding: 10px 8px; text-align: center; border-bottom: 1px solid var(--line); }
+.sumgrid .left { text-align: left; }
+.sumgrid tbody tr:nth-child(even) { background: #fcfcfc; } .sumgrid tbody tr:hover { background: var(--yellow-l); }
+.sumgrid td.has { font-weight: 800; } .sumgrid td.zero { color: #ced4da; }
+.sumgrid .tot { font-weight: 900; color: var(--red); background: #fff5f5; }
+.scode { display: inline-block; background: var(--ink); color: #fff; font-weight: 800; font-size: 12px; border-radius: 6px; padding: 1px 7px; margin-right: 4px; }
+.sumgrid tfoot td { font-weight: 900; border-top: 2px solid var(--ink); border-bottom: 0; background: var(--yellow-l); }
+.sumgrid tfoot .tot { background: var(--red); color: #fff; }
+.ofilters select { min-height: 44px; }
+@media (max-width: 760px) { .ofilters label { flex: 1 1 140px; } .ofilters .seg { width: 100%; } }

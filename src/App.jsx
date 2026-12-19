@@ -5,7 +5,7 @@ import { sb, loadRef } from './lib.js'
 import Login from './pages/Login.jsx'
 import NewOrder from './pages/NewOrder.jsx'
 import MyOrders from './pages/MyOrders.jsx'
-import Board from './pages/Board.jsx'
+import Orders, { SummaryBoard } from './pages/Board.jsx'
 import ProductionList from './pages/ProductionList.jsx'
 import Stock from './pages/Stock.jsx'
 import Admin from './pages/Admin.jsx'
@@ -67,7 +67,7 @@ export default function App() {
   const tabs = []
   if (me.store_code) tabs.push(['order', 'New Order'], ['mine', 'My Orders'])
   if (me.is_driver && !me.is_admin) tabs.push(['deliveries', 'My Deliveries'])
-  if (prod || ro) tabs.push(['board', 'Order Board'], ['production', 'Production List'], ['stock', 'Production Stock'])
+  if (prod || ro) tabs.push(['orders', 'Orders'], ['board', 'Summary Board'], ['production', 'Production List'], ['stock', 'Production Stock'])
   if (me.is_admin || ro) tabs.push(['analytics', 'Analytics'])
   // module settings open from the gear in the top bar (module admins only)
   if (me.is_admin) tabs.push(['admin', 'Settings', true])
@@ -131,7 +131,8 @@ export default function App() {
           {current === 'deliveries' && <Deliveries {...props} />}
           {current === 'order' && <NewOrder {...props} />}
           {current === 'mine' && <MyOrders {...props} />}
-          {current === 'board' && <Board {...props} />}
+          {current === 'orders' && <Orders {...props} />}
+          {current === 'board' && <SummaryBoard {...props} />}
           {current === 'production' && <ProductionList {...props} />}
           {current === 'stock' && <Stock {...props} />}
           {current === 'analytics' && <Analytics {...props} />}

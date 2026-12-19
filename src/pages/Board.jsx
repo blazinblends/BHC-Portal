@@ -1,21 +1,23 @@
 import { ask } from '../dialog.jsx'
 import Icon from '../Icon.jsx'
 import React, { useEffect, useState } from 'react'
-import { sb, check, loadOrders, OPEN, orderMatches, total } from '../lib.js'
+import { sb, check, loadOrders, OPEN, orderMatches, total, fmt } from '../lib.js'
 import { SearchBox } from './IngredientCost.jsx'
-import OrderCard from './OrderCard.jsx'
+import { StatusPill } from './OrderCard.jsx'
 
 // who can do what is enforced in the database; the buttons just mirror it
 const NEXT = { Submitted: ['Prepared', 'prod'], Prepared: ['Shipped', 'prod'], Shipped: ['Delivered', 'admin'], Received: ['Closed', 'admin'] }
 const BACK = { Prepared: ['Submitted', 'prod'], Shipped: ['Prepared', 'prod'], Delivered: ['Shipped', 'admin'], Closed: ['Received', 'admin'] }
 
-export default function Board({ me, ref_, ro }) {
-  const [orders, setOrders] = useState(null)
-  const [show, setShow] = useState('open') // open | closed | cancelled | all
-  const [q, setQ] = useState('')
-  const [editing, setEditing] = useState(null)
-  const [err, setErr] = useState('')
+const TZ = 'America/Chicago'
+const dayOf = (d) => new Date(d).toLocaleDateString('en-CA', { timeZone: TZ })   // 'YYYY-MM-DD' in Chicago
+const STATUS_SETS = [['open', 'Open'], ['closed', 'Closed'], ['cancelled', 'Cancelled'], ['all', 'All']]
+const short = (n) => n.replace(' Concentrate', '').replace(' Seasoning', '')
 
+// orders for a status set, shared by Orders and Summary Board
+function useOrders(show) {
+  const [orders, setOrders] = useState(null)
+  const [err, setErr] = useState('')
   const load = async () => {
     try {
       const st = show === 'open' ? OPEN : show === 'closed' ? ['Closed'] : show === 'all' ? null : ['Cancelled']
@@ -23,7 +25,36 @@ export default function Board({ me, ref_, ro }) {
       setOrders(show === 'open' ? list : list.reverse())
     } catch (e) { setErr(e.message) }
   }
-  useEffect(() => { load() }, [show])
+  useEffect(() => { setOrders(null); load() }, [show])
+  return [orders, load, err]
+}
+
+function Filters({ show, setShow, from, setFrom, to, setTo, onRefresh, children }) {
+  return (
+    <div className="ofilters">
+      <div className="seg">{STATUS_SETS.map(([k, l]) => <button key={k} className={show === k ? 'on' : ''} onClick={() => setShow(k)}>{l}</button>)}</div>
+      <label>From<input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} /></label>
+      <label>To<input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></label>
+      {children}
+      <div className="ofilterbtns">
+        {(from || to) && <button className="link small" onClick={() => { setFrom(''); setTo('') }}>Clear dates</button>}
+        <button onClick={onRefresh}><Icon name="refresh" /> Refresh</button>
+      </div>
+    </div>
+  )
+}
+const inDates = (o, from, to) => { const d = dayOf(o.placed_at); return (!from || d >= from) && (!to || d <= to) }
+
+/* ── Orders: every order, stacked, with its actions ── */
+export default function Orders({ me, ref_, ro }) {
+  const [show, setShow] = useState('open')
+  const [orders, load, err] = useOrders(show)
+  const [q, setQ] = useState('')
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const [store, setStore] = useState('')
+  const [prod, setProd] = useState('')
+  const [editing, setEditing] = useState(null)
 
   const run = async (fn, args) => {
     try { check(await sb.rpc(fn, args)); await load() } catch (e) { ask.alert(e.message) }
@@ -41,57 +72,114 @@ export default function Board({ me, ref_, ro }) {
     const r = await ask.prompt(`Cancel ${o.id}?\nCancel reason:`)
     if (r) run('cancel_order', { p_order: o.id, p_reason: r })
   }
-
-  if (!orders) return <p className="muted">Loading…</p>
-  const shown = orders.filter((o) => orderMatches(o, q, ref_))
-  const stores = ref_.stores.filter((s) => shown.some((o) => o.store_code === s.code))
+  const products = ref_.products.filter((p) => p.active)
+  const shown = (orders || []).filter((o) => orderMatches(o, q, ref_) && inDates(o, from, to) && (!store || o.store_code === store)
+    && (!prod || o.order_lines.some((l) => String(l.product_id) === prod && l.final_qty > 0)))
+  const delivered = (orders || []).filter((o) => o.status === 'Delivered')
   return (
     <section>
-      <div className="row">
-        <h2>Order Board</h2>
-        <div className="seg">
-          {[['open', 'Open'], ['closed', 'Closed'], ['cancelled', 'Cancelled'], ['all', 'All']].map(([k, l]) => (
-            <button key={k} className={show === k ? 'on' : ''} onClick={() => setShow(k)}>{l}</button>
-          ))}
-          <button onClick={load}><Icon name="refresh" /> Refresh</button>
-        </div>
-      </div>
-      <div className="row listtools">
-        <SearchBox value={q} onChange={setQ} placeholder="Search orders: number, store, item, name…" />
-        {q && <span className="muted small">{shown.length} of {orders.length} {show === 'all' ? '' : show + ' '}orders{show !== 'all' && <> · <button className="link small" onClick={() => setShow('all')}>search all orders</button></>}</span>}
-      </div>
+      <div className="row"><h2>Orders</h2><span className="muted small">{orders ? `${shown.length} ${shown.length === 1 ? 'order' : 'orders'} · ${shown.reduce((s, o) => s + total(o), 0)} units` : ''}</span></div>
+      <Filters {...{ show, setShow, from, setFrom, to, setTo }} onRefresh={load}>
+        <label>Store<select value={store} onChange={(e) => setStore(e.target.value)}><option value="">All stores</option>
+          {ref_.stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>
+        <label>Product<select value={prod} onChange={(e) => setProd(e.target.value)}><option value="">All products</option>
+          {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+      </Filters>
+      <div className="row listtools"><SearchBox value={q} onChange={setQ} placeholder="Search orders: number, store, item, name…" /></div>
       {err && <p className="error">{err}</p>}
-      {show === 'open' && orders.some((o) => o.status === 'Delivered') && (
-        <p className="notice"><Icon name="truck" /> {orders.filter((o) => o.status === 'Delivered').length} delivered order(s) waiting for the store to confirm:{' '}
-          {[...new Set(orders.filter((o) => o.status === 'Delivered').map((o) => o.store_code))].join(', ')}</p>)}
-      {shown.length > 0 && <Summary orders={shown} ref_={ref_} label={{ open: 'open', closed: 'closed', cancelled: 'cancelled', all: '' }[show]} />}
-      {!shown.length && <p className="muted">{q ? 'No order matches your search.' : 'No orders here.'}</p>}
-      {stores.map((s) => (
-        <div key={s.code} className="storegroup">
-          <h3>{s.code} · {s.name}</h3>
-          <div className="cards">
-            {shown.filter((o) => o.store_code === s.code).map((o) => (
-              <OrderCard key={o.id} o={o} ref_={ref_} showStore={false}>
-                {BACK[o.status] && can(BACK[o.status][1]) && <button onClick={() => setStatus(o, BACK[o.status][0])}><Icon name="left" /> {BACK[o.status][0]}</button>}
-                {NEXT[o.status] && can(NEXT[o.status][1]) && <button className="primary" onClick={() => setStatus(o, NEXT[o.status][0])}>Mark {NEXT[o.status][0]} <Icon name="right" /></button>}
-                {o.status === 'Shipped' && <span className="muted small">With the driver</span>}
-                {o.status === 'Delivered' && <span className="muted small">Waiting for the store to confirm</span>}
-                {['Shipped', 'Delivered', 'Received', 'Closed'].includes(o.status) && <a className="btn" href={'#receipt/' + encodeURIComponent(o.id)} target="_blank"><Icon name="printer" /> Receipt</a>}
-                {!ro && me.is_admin && ['Submitted', 'Prepared', 'Shipped', 'Delivered'].includes(o.status) && (
-                  <>
-                    <button onClick={async () => { if (await ask.confirm(`Close ${o.id} now, without the store confirming it?`)) setStatus(o, 'Closed') }}>Close</button>
-                    {['Submitted', 'Prepared'].includes(o.status) && <button onClick={() => setEditing(o)}><Icon name="edit" /> Edit</button>}
-                    {o.status !== 'Delivered' && <button className="danger" onClick={() => cancel(o)}><Icon name="x" /> Cancel</button>}
-                  </>
-                )}
-                {!ro && me.is_admin && o.status === 'Cancelled' && <button onClick={() => run('restore_order', { p_order: o.id })}><Icon name="undo" /> Restore</button>}
-              </OrderCard>
-            ))}
-          </div>
+      {show === 'open' && delivered.length > 0 && (
+        <p className="notice"><Icon name="truck" /> {delivered.length} delivered order(s) waiting for the store to confirm: {[...new Set(delivered.map((o) => o.store_code))].join(', ')}</p>)}
+      {!orders ? <p className="muted">Loading…</p> : !shown.length ? <p className="muted">No orders match these filters.</p> : (
+        <div className="olist">
+          {shown.map((o) => (
+            <OrderRow key={o.id} o={o} ref_={ref_}>
+              {BACK[o.status] && can(BACK[o.status][1]) && <button className="small" onClick={() => setStatus(o, BACK[o.status][0])}><Icon name="left" /> {BACK[o.status][0]}</button>}
+              {NEXT[o.status] && can(NEXT[o.status][1]) && <button className="small primary" onClick={() => setStatus(o, NEXT[o.status][0])}>Mark {NEXT[o.status][0]} <Icon name="right" /></button>}
+              {['Shipped', 'Delivered', 'Received', 'Closed'].includes(o.status) && <a className="btn small" href={'#receipt/' + encodeURIComponent(o.id)} target="_blank"><Icon name="printer" /> Receipt</a>}
+              {!ro && me.is_admin && ['Submitted', 'Prepared', 'Shipped', 'Delivered'].includes(o.status) && <>
+                <button className="small" onClick={async () => { if (await ask.confirm(`Close ${o.id} now, without the store confirming it?`)) setStatus(o, 'Closed') }}>Close</button>
+                {['Submitted', 'Prepared'].includes(o.status) && <button className="small" onClick={() => setEditing(o)}><Icon name="edit" /> Edit</button>}
+                {o.status !== 'Delivered' && <button className="small danger" onClick={() => cancel(o)}><Icon name="x" /> Cancel</button>}
+              </>}
+              {!ro && me.is_admin && o.status === 'Cancelled' && <button className="small" onClick={() => run('restore_order', { p_order: o.id })}><Icon name="undo" /> Restore</button>}
+            </OrderRow>
+          ))}
         </div>
-      ))}
+      )}
       {editing && <EditDialog o={editing} ref_={ref_} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load() }} />}
     </section>
+  )
+}
+
+// one order as a long card: who/when · items · total · actions
+function OrderRow({ o, ref_, children }) {
+  const pr = (id) => ref_.products.find((p) => p.id === id)
+  const store = ref_.stores.find((s) => s.code === o.store_code)
+  const lines = o.order_lines.filter((l) => l.final_qty > 0 || l.admin_edit_was).sort((a, b) => (pr(a.product_id)?.sort ?? 0) - (pr(b.product_id)?.sort ?? 0))
+  const last = o.cancelled_at ? `Cancelled ${fmt(o.cancelled_at)} — ${o.cancel_reason || ''}` : o.closed_at ? `Closed ${fmt(o.closed_at)}`
+    : o.received_at ? `Confirmed by store ${fmt(o.received_at)}` : o.delivered_at ? `Delivered ${fmt(o.delivered_at)}${o.delivered_to ? ' · received by ' + o.delivered_to : ''}`
+    : o.shipped_at ? `Shipped ${fmt(o.shipped_at)}` : o.prepared_at ? `Prepared ${fmt(o.prepared_at)}` : ''
+  return (
+    <article className={'orow st-' + o.status.toLowerCase()}>
+      <div className="orowwho">
+        <div><b>{o.store_code}</b> · {store?.name} <StatusPill s={o.status} /></div>
+        <div className="muted small">{o.id} · placed {fmt(o.placed_at)} by {o.placed_by}</div>
+        {last && <div className={'small ' + (o.cancelled_at ? 'error' : 'muted')}>{last}</div>}
+      </div>
+      <div className="orowitems">
+        {lines.map((l) => <span key={l.product_id} className="item">{short(pr(l.product_id)?.name || '')}
+          <b>{l.admin_edit_was != null && l.admin_edit_was !== l.final_qty && <s className="muted">{l.admin_edit_was}</s>} {l.final_qty}</b></span>)}
+        {o.notes && <div className="small muted orownote">{o.notes}</div>}
+      </div>
+      <div className="orowtotal"><b>{total(o)}</b><span>units</span></div>
+      {children && <div className="orowact">{children}</div>}
+    </article>
+  )
+}
+
+/* ── Summary Board: stores × products for the orders in the filters ── */
+export function SummaryBoard({ ref_ }) {
+  const [show, setShow] = useState('open')
+  const [orders, load, err] = useOrders(show)
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const shown = (orders || []).filter((o) => inDates(o, from, to))
+  return (
+    <section>
+      <div className="row"><h2>Summary Board</h2></div>
+      <Filters {...{ show, setShow, from, setFrom, to, setTo }} onRefresh={load} />
+      {err && <p className="error">{err}</p>}
+      {!orders ? <p className="muted">Loading…</p> : !shown.length ? <p className="muted">No orders match these filters.</p>
+        : <Summary orders={shown} ref_={ref_} label={{ open: 'open', closed: 'closed', cancelled: 'cancelled', all: '' }[show]} range={from || to ? `${from || '…'} → ${to || '…'}` : ''} />}
+    </section>
+  )
+}
+
+function Summary({ orders, ref_, label, range }) {
+  const products = ref_.products.filter((p) => p.active)
+  const q = (o, p) => o.order_lines.find((l) => l.product_id === p.id)?.final_qty || 0
+  const stores = ref_.stores.map((st) => ({ st, list: orders.filter((o) => o.store_code === st.code) })).filter((x) => x.list.length)
+  const sum = (list, p) => list.reduce((s, o) => s + q(o, p), 0)
+  const grand = orders.reduce((s, o) => s + total(o), 0)
+  const used = products.filter((p) => sum(orders, p) > 0)
+  return (
+    <div className="sumcard">
+      <div className="sumhead">
+        <div><div className="sumtitle">Orders summary</div><div className="sumsub">{orders.length} {label} {orders.length === 1 ? 'order' : 'orders'} · {stores.length} {stores.length === 1 ? 'store' : 'stores'}{range ? ' · ' + range : ''}</div></div>
+        <div className="sumgrand"><b>{grand}</b><span>units</span></div>
+      </div>
+      <div className="sumprods">{used.map((p) => <div key={p.id} className="sumprod"><span>{short(p.name)}</span><b>{sum(orders, p)}</b></div>)}</div>
+      <div className="scroll"><table className="sumgrid">
+        <thead><tr><th className="left">Store</th>{products.map((p) => <th key={p.id}>{short(p.name)}</th>)}<th className="tot">Total</th></tr></thead>
+        <tbody>{stores.map(({ st, list }) => (
+          <tr key={st.code}>
+            <td className="left"><span className="scode">{st.code}</span> {st.name}<span className="muted small"> · {list.length} {list.length === 1 ? 'order' : 'orders'}</span></td>
+            {products.map((p) => { const v = sum(list, p); return <td key={p.id} className={v ? 'has' : 'zero'}>{v || '·'}</td> })}
+            <td className="tot">{list.reduce((s, o) => s + total(o), 0)}</td>
+          </tr>))}</tbody>
+        <tfoot><tr><td className="left">All stores</td>{products.map((p) => <td key={p.id}>{sum(orders, p) || '·'}</td>)}<td className="tot">{grand}</td></tr></tfoot>
+      </table></div>
+    </div>
   )
 }
 
@@ -119,38 +207,6 @@ function EditDialog({ o, ref_, onClose, onSaved }) {
         <label>Edit reason<input value={reason} onChange={(e) => setReason(e.target.value)} /></label>
         <div className="actions"><button onClick={onClose}>Cancel</button><button className="primary" onClick={save}><Icon name="check" /> Save</button></div>
       </div>
-    </div>
-  )
-}
-
-// orders summary: the orders on screen (follows the Open / Closed / Cancelled / All filter and the search), per store
-function Summary({ orders, ref_, label }) {
-  const products = ref_.products.filter((p) => p.active)
-  const q = (o, p) => o.order_lines.find((l) => l.product_id === p.id)?.final_qty || 0
-  const stores = ref_.stores.map((st) => ({ st, list: orders.filter((o) => o.store_code === st.code) })).filter((x) => x.list.length)
-  const sum = (list, p) => list.reduce((s, o) => s + q(o, p), 0)
-  const grand = orders.reduce((s, o) => s + total(o), 0)
-  const short = (n) => n.replace(' Concentrate', '').replace(' Seasoning', '')
-  return (
-    <div className="boardsum">
-      <div className="boardsumhead">
-        <Icon name="clipboard" size={18} />
-        <span className="strong">Orders summary</span>
-        <span className="muted small">{orders.length} {label} {orders.length === 1 ? 'order' : 'orders'} · {stores.length} {stores.length === 1 ? 'store' : 'stores'}</span>
-        <span className="sumunits">{grand} units</span>
-      </div>
-      <div className="scroll"><table className="grid matrix sumtable">
-        <thead>
-          <tr><th className="left">Store</th>{products.map((p) => <th key={p.id} className="rot">{short(p.name)}</th>)}<th>Total</th></tr>
-          <tr className="totals"><td className="left strong">ALL STORES</td>{products.map((p) => <td key={p.id} className="strong">{sum(orders, p) || ''}</td>)}<td className="strong">{grand}</td></tr>
-        </thead>
-        <tbody>{stores.map(({ st, list }) => (
-          <tr key={st.code}>
-            <td className="left"><span className="strong">{st.code}</span> · {st.name}{list.length > 1 && <span className="muted small"> · {list.length} orders</span>}</td>
-            {products.map((p) => <td key={p.id}>{sum(list, p) || ''}</td>)}
-            <td className="strong">{list.reduce((s, o) => s + total(o), 0)}</td>
-          </tr>))}</tbody>
-      </table></div>
     </div>
   )
 }
