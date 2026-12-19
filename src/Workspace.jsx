@@ -12,12 +12,15 @@ export const MODULE_HOME = { production: '#prod', evaluations: '#eval' }
 export const FALLBACK_MODULES = [{ key: 'production', name: 'Production & Logistics', description: 'Spice & sauce orders, production list, stock and ingredient cost', icon: 'box', sort: 1, active: true }]
 
 export async function loadWorkspace(email) {
-  const [m, um] = await Promise.all([
+  const [m, um, me] = await Promise.all([
     sb.from('modules').select('*').eq('active', true).order('sort'),
     sb.from('user_modules').select('module_key').eq('email', email),
+    sb.from('app_users').select('is_ws_admin').eq('email', email).maybeSingle(),
   ])
   if (m.error || um.error) return { modules: FALLBACK_MODULES, mine: ['production'], ready: false }
-  return { modules: m.data, mine: um.data.map((x) => x.module_key), ready: true }
+  // the master account opens every module
+  const mine = me.data?.is_ws_admin ? m.data.map((x) => x.key) : um.data.map((x) => x.module_key)
+  return { modules: m.data, mine, ready: true }
 }
 
 export function Desktop({ me, ws }) {
@@ -61,7 +64,7 @@ export function Menu({ open, onClose, me, ws, current, onPassword }) {
         <div className="drawerlabel">MODULES</div>
         {mods.map((m) => <a key={m.key} href={MODULE_HOME[m.key] || '#home'} onClick={go} className={current === m.key ? 'on' : ''}><Icon name={MENU_ICON[m.key] || m.icon || 'grid'} size={18} /> {m.name}</a>)}
         <div className="drawerlabel">SETTINGS</div>
-        {me.is_ws_admin && <a href="#workspace" onClick={go} className={current === 'workspace' ? 'on' : ''}><Icon name="users" size={18} /> Users &amp; Access</a>}
+        {me.is_ws_admin && <a href="#workspace" onClick={go} className={current === 'workspace' ? 'on' : ''}><Icon name="users" size={18} /> Users &amp; Permissions</a>}
         <button className="drawerbtn" onClick={() => { onClose(); onPassword() }}><Icon name="lock" size={18} /> Change password</button>
         <div className="drawerfill" />
         <div className="drawerwho"><b>{me.name || me.email}</b><span className="muted small">{me.email}</span></div>
@@ -71,53 +74,72 @@ export function Menu({ open, onClose, me, ws, current, onPassword }) {
   )
 }
 
-// workspace admin: add people, choose their modules, activate/deactivate, reset passwords
+// roles inside each module (one per person per module)
+export const MODULE_ROLES = {
+  production: [
+    ['admin', 'Admin', 'Everything in the module: cancel, edit and close orders, PARs, products, stores, ingredient cost'],
+    ['chief', 'Chief of Production', 'Order Board, To Prepare, Production List and Stock; marks orders Prepared and Shipped'],
+    ['store', 'Store Manager', 'Orders for their store and confirms what they received'],
+    ['driver', 'Driver', 'Only My Deliveries; marks orders Delivered'],
+    ['viewer', 'Viewer', 'Sees everything, changes nothing'],
+  ],
+  evaluations: [
+    ['admin', 'Admin', 'Everything, plus reopen and delete scorecards, aspects and weights'],
+    ['evaluator', 'Evaluator', 'Starts and scores scorecards; sees every store'],
+    ['store', 'Store Manager', 'Sees their own store’s scorecards and comments on them'],
+    ['viewer', 'Viewer', 'Sees every store’s results, changes nothing'],
+  ],
+}
+const roleName = (mod, r) => MODULE_ROLES[mod]?.find((x) => x[0] === r)?.[1] || r
+// the role a person has today in each module (null = no access)
+function rolesOf(u, grants, evalRoles) {
+  const has = (k) => grants.some((g) => g.email === u.email && g.module_key === k)
+  const prod = !has('production') ? null : u.is_admin ? 'admin' : u.is_production ? 'chief' : u.is_driver ? 'driver' : u.is_viewer ? 'viewer' : u.store_code ? 'store' : ''
+  const ev = !has('evaluations') ? null : evalRoles[u.email] || (u.store_code ? 'store' : '')
+  return { production: prod, evaluations: ev }
+}
+
+// master account: add people and set, in one card, their modules and their role in each
 export function Access({ ws, reloadWs, ref_ }) {
   const [users, setUsers] = useState(null)
   const [grants, setGrants] = useState([])
+  const [evalRoles, setEvalRoles] = useState({})
   const [accts, setAccts] = useState({})
   const [q, setQ] = useState('')
-  const [adding, setAdding] = useState(null)
-  const [edit, setEdit] = useState({})
+  const [card, setCard] = useState(null)   // { isNew, email, name, store, active, roles: { production, evaluations } }
   const [m, setM] = useState(null)
   const load = async () => {
     try {
-      const [u, g, a] = await Promise.all([sb.from('app_users').select('*').order('name'), sb.from('user_modules').select('*'), sb.rpc('admin_accounts')])
-      setUsers(check(u)); setGrants(check(g)); if (!a.error) setAccts(Object.fromEntries(a.data.map((x) => [x.email, x])))
+      const [u, g, r, a] = await Promise.all([sb.from('app_users').select('*').order('name'), sb.from('user_modules').select('*'), sb.from('eval_roles').select('*'), sb.rpc('admin_accounts')])
+      setUsers(check(u)); setGrants(check(g)); setEvalRoles(r.error ? {} : Object.fromEntries(r.data.map((x) => [x.email, x.role])))
+      if (!a.error) setAccts(Object.fromEntries(a.data.map((x) => [x.email, x])))
     } catch (e) { setM({ err: e.message }) }
   }
   useEffect(() => { load() }, [])
-  if (!ws.ready) return <section><h2>Users &amp; Access</h2><p className="notice">The workspace tables are not set up yet.</p></section>
+  if (!ws.ready) return <section><h2>Users &amp; Permissions</h2><p className="notice">The workspace tables are not set up yet.</p></section>
   if (!users) return <p className="muted">Loading…</p>
-  const has = (email, key) => grants.some((g) => g.email === email && g.module_key === key)
   const storeName = (c) => ref_.stores.find((s) => s.code === c)?.name || c
-  async function toggle(u, key) {
-    const on = !has(u.email, key)
-    const mod = ws.modules.find((x) => x.key === key)
-    if (!on && !await ask.confirm(`Remove ${u.name || u.email} from ${mod.name}? Their role inside that module is cleared too.`)) return
-    try { check(await sb.rpc('set_module_access', { p_email: u.email, p_module: key, p_on: on })); await load(); reloadWs() } catch (e) { ask.alert(e.message) }
-  }
-  async function addPerson() {
+  const mods = ws.modules.filter((mo) => MODULE_ROLES[mo.key])
+
+  const openNew = () => { setM(null); setCard({ isNew: true, email: '', name: '', store: '', active: true, roles: {} }) }
+  const openEdit = (u) => { setM(null); setCard({ isNew: false, email: u.email, name: u.name || '', store: u.store_code || '', active: !!u.active, roles: rolesOf(u, grants, evalRoles) }) }
+  async function save() {
     try {
-      const email = adding.email.trim().toLowerCase()
+      const c = card
+      const email = c.email.trim().toLowerCase()
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error('Type a valid e-mail.')
-      if (users.some((u) => u.email === email)) throw new Error('This e-mail is already in the workspace.')
-      check(await sb.from('app_users').insert({ email, name: adding.name.trim() || null, store_code: adding.store || null, active: true }))
-      for (const k of adding.mods) check(await sb.rpc('set_module_access', { p_email: email, p_module: k, p_on: true }))
-      setAdding(null); setM({ ok: `${adding.name || email} added. Next: set their role inside each module. They create their own password with "First time here? Create your password".` })
+      if (c.isNew && users.some((u) => u.email === email)) throw new Error('This e-mail is already in the workspace.')
+      const missing = mods.filter((mo) => c.roles[mo.key] === '')
+      if (missing.length) throw new Error('Choose a role in: ' + missing.map((mo) => mo.name).join(', '))
+      const isStore = Object.values(c.roles).includes('store')
+      if (isStore && !c.store) throw new Error('Choose the store this manager runs.')
+      if (!c.active && !c.isNew && !await ask.confirm(`Deactivate ${c.name || email}? They won’t be able to sign in to any module.`)) return
+      check(await sb.rpc('save_person', { p_email: email, p_name: c.name, p_store: isStore ? c.store : null, p_active: c.active,
+        p_prod: c.roles.production || null, p_eval: c.roles.evaluations || null }))
+      setCard(null)
+      setM({ ok: c.isNew ? `${c.name || email} added. They create their own password with "First time here? Create your password".` : `${c.name || email} saved.` })
       await load(); reloadWs()
-    } catch (e) { setM({ err: e.message }) }
-  }
-  async function saveRow(u) {
-    try {
-      const e = edit[u.email]
-      check(await sb.from('app_users').update({ name: e.name.trim() || null, store_code: e.store || null }).eq('email', u.email))
-      setEdit({ ...edit, [u.email]: undefined }); load()
-    } catch (x) { ask.alert(x.message) }
-  }
-  async function setActive(u, active) {
-    if (!active && !await ask.confirm(`Deactivate ${u.name || u.email}? They won’t be able to sign in to any module.`)) return
-    try { check(await sb.from('app_users').update({ active }).eq('email', u.email)); load() } catch (x) { ask.alert(x.message) }
+    } catch (e) { ask.alert(e.message) }
   }
   async function reset(u) {
     const temp = 'Bhc-' + Math.floor(1000 + Math.random() * 9000) + '-' + Math.random().toString(36).slice(2, 6)
@@ -127,56 +149,67 @@ export function Access({ ws, reloadWs, ref_ }) {
   }
   const fold = (t) => (t || '').toLowerCase()
   const shown = users.filter((u) => !q || fold(`${u.name} ${u.email} ${u.store_code || ''} ${storeName(u.store_code)}`).includes(fold(q)))
-  const StoreSel = ({ value, onChange }) => (
-    <select value={value || ''} onChange={(e) => onChange(e.target.value)}><option value="">No store</option>
-      {ref_.stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select>)
+  const setRole = (k, v) => setCard({ ...card, roles: { ...card.roles, [k]: v } })
+  const needsStore = card && Object.values(card.roles).includes('store')
+
   return (
     <section>
-      <h2>Users &amp; Access</h2>
-      <p className="muted">1) Add the person here and choose their modules. 2) Inside each module, set their role (Production &amp; Logistics → Admin → Users · Evaluations → Settings → People &amp; roles).</p>
-      {adding ? (
-        <div className="ingcard editing stack">
-          <div className="ingname">New person</div>
-          <div className="inline">
-            <label style={{ flex: '1 1 200px' }}>Name<input value={adding.name} onChange={(e) => setAdding({ ...adding, name: e.target.value })} placeholder="e.g. Maria Lopez" autoFocus /></label>
-            <label style={{ flex: '1 1 240px' }}>E-mail<input type="email" value={adding.email} onChange={(e) => setAdding({ ...adding, email: e.target.value })} placeholder="name@blazinhotchicken.com" /></label>
-          </div>
-          <label>Store (only for store accounts)<StoreSel value={adding.store} onChange={(v) => setAdding({ ...adding, store: v })} /></label>
-          <div className="drawerlabel" style={{ padding: '8px 0 0' }}>MODULES</div>
-          <div className="inline">{ws.modules.map((mo) => (
-            <label key={mo.key} className="check modcheck"><input type="checkbox" checked={adding.mods.includes(mo.key)}
-              onChange={(e) => setAdding({ ...adding, mods: e.target.checked ? [...adding.mods, mo.key] : adding.mods.filter((k) => k !== mo.key) })} /> {mo.name}</label>))}</div>
-          <div className="actions"><button onClick={() => setAdding(null)}>Cancel</button><button className="primary" onClick={addPerson}><Icon name="check" /> Add person</button></div>
-        </div>
-      ) : null}
+      <h2>Users &amp; Permissions</h2>
+      <p className="muted">Tick the modules a person can open, then choose their role inside each one. Only the master account can change this.</p>
       <div className="row listtools">
         <label className="searchbox"><Icon name="search" size={18} /><input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search people or stores" aria-label="Search people" /></label>
-        {!adding && <button className="primary" onClick={() => { setM(null); setAdding({ name: '', email: '', store: '', mods: [] }) }}>+ Add person</button>}
+        <button className="primary" onClick={openNew}>+ Add person</button>
       </div>
       {m && <p className={m.err ? 'error' : 'ok'}>{m.err || m.ok}</p>}
-      <div className="scroll"><table className="grid access">
-        <thead><tr><th className="left">Person</th><th className="left">Store</th>{ws.modules.map((mo) => <th key={mo.key}>{mo.name}</th>)}<th>Active</th><th className="left">Account</th></tr></thead>
-        <tbody>{shown.map((u) => {
-          const e = edit[u.email]
+      <div className="people">
+        {shown.map((u) => {
+          const r = rolesOf(u, grants, evalRoles)
           return (
-            <tr key={u.email} className={u.active ? '' : 'inactive'}>
-              <td className="left">{e
-                ? <input value={e.name} onChange={(x) => setEdit({ ...edit, [u.email]: { ...e, name: x.target.value } })} aria-label="Name" />
-                : <><b>{u.name || u.email}</b>{u.is_ws_admin && <span className="role">Workspace admin</span>}</>}
-                <div className="muted small">{u.email}</div></td>
-              <td className="left">{e
-                ? <><StoreSel value={e.store} onChange={(v) => setEdit({ ...edit, [u.email]: { ...e, store: v } })} />
-                    <div className="actions"><button className="small" onClick={() => setEdit({ ...edit, [u.email]: undefined })}>Cancel</button><button className="small primary" onClick={() => saveRow(u)}>Save</button></div></>
-                : <span className="small">{u.store_code ? `${u.store_code} · ${storeName(u.store_code)}` : '—'} <button className="link small" onClick={() => setEdit({ ...edit, [u.email]: { name: u.name || '', store: u.store_code || '' } })} aria-label={'Edit ' + (u.name || u.email)}><Icon name="edit" size={14} /></button></span>}</td>
-              {ws.modules.map((mo) => <td key={mo.key}><label className="check"><input type="checkbox" checked={has(u.email, mo.key)} onChange={() => toggle(u, mo.key)} aria-label={`${mo.name} for ${u.name || u.email}`} /></label></td>)}
-              <td><label className="check"><input type="checkbox" checked={!!u.active} onChange={(x) => setActive(u, x.target.checked)} aria-label={'Active: ' + (u.name || u.email)} /></label></td>
-              <td className="left small">{accts[u.email]
-                ? <><span><Icon name="done" size={14} /> Created</span><br /><button className="link small" onClick={() => reset(u)}><Icon name="key" size={14} /> Reset password</button></>
-                : <span className="muted">No password yet</span>}</td>
-            </tr>)
-        })}</tbody>
-      </table></div>
-      <p className="muted small">Removing a module also clears the person’s role inside it. Deactivating blocks them from every module, without deleting their history.</p>
+            <button key={u.email} className={'personrow' + (u.active ? '' : ' inactive')} onClick={() => !u.is_ws_admin && openEdit(u)} disabled={u.is_ws_admin}>
+              <span className="personname"><b>{u.name || u.email}</b><span className="muted small">{u.email}{u.active ? '' : ' · inactive'}</span></span>
+              <span className="personroles">
+                {u.is_ws_admin ? <span className="role master">Master account · full access</span>
+                  : mods.map((mo) => r[mo.key] != null && <span key={mo.key} className="role">{mo.name}: {r[mo.key] ? roleName(mo.key, r[mo.key]) + (r[mo.key] === 'store' && u.store_code ? ' · ' + u.store_code : '') : 'no role'}</span>)}
+                {!u.is_ws_admin && !mods.some((mo) => r[mo.key] != null) && <span className="muted small">No modules</span>}
+              </span>
+              {!u.is_ws_admin && <Icon name="edit" size={16} />}
+            </button>)
+        })}
+      </div>
+
+      {card && (
+        <div className="menuwrap cardwrap" onClick={() => setCard(null)}>
+          <div className="permcard" role="dialog" aria-label={card.isNew ? 'New person' : 'Edit person'} onClick={(e) => e.stopPropagation()}>
+            <div className="row"><h3>{card.isNew ? 'New person' : card.name || card.email}</h3>
+              <button className="iconbtn" onClick={() => setCard(null)} aria-label="Close"><Icon name="x" size={20} /></button></div>
+            <div className="inline">
+              <label style={{ flex: '1 1 200px' }}>Name<input value={card.name} onChange={(e) => setCard({ ...card, name: e.target.value })} placeholder="e.g. Maria Lopez" autoFocus={card.isNew} /></label>
+              <label style={{ flex: '1 1 240px' }}>E-mail<input type="email" value={card.email} disabled={!card.isNew} onChange={(e) => setCard({ ...card, email: e.target.value })} placeholder="name@blazinhotchicken.com" /></label>
+            </div>
+            <div className="drawerlabel" style={{ padding: '10px 0 0' }}>MODULES &amp; ROLES</div>
+            {mods.map((mo) => {
+              const on = card.roles[mo.key] != null
+              return (
+                <div key={mo.key} className={'modperm' + (on ? ' on' : '')}>
+                  <label className="check modcheck"><input type="checkbox" checked={on} onChange={(e) => setRole(mo.key, e.target.checked ? '' : null)} /> <b>{mo.name}</b></label>
+                  {on && <div className="roleopts">{MODULE_ROLES[mo.key].map(([k, l, d]) => (
+                    <label key={k} className={'roleopt' + (card.roles[mo.key] === k ? ' on' : '')}>
+                      <input type="radio" name={'role-' + mo.key} checked={card.roles[mo.key] === k} onChange={() => setRole(mo.key, k)} />
+                      <span><b>{l}</b><span className="muted small">{d}</span></span>
+                    </label>))}</div>}
+                </div>)
+            })}
+            {needsStore && <label>Store they manage<select value={card.store} onChange={(e) => setCard({ ...card, store: e.target.value })}><option value="">Choose a store</option>
+              {ref_.stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>}
+            {!card.isNew && <label className="check"><input type="checkbox" checked={card.active} onChange={(e) => setCard({ ...card, active: e.target.checked })} /> Active (can sign in)</label>}
+            {!card.isNew && <p className="small">{accts[card.email]
+              ? <><Icon name="done" size={14} /> Password created · <button className="link small" onClick={() => reset(users.find((u) => u.email === card.email))}><Icon name="key" size={14} /> Reset password</button></>
+              : <span className="muted">No password yet</span>}</p>}
+            <div className="actions"><button onClick={() => setCard(null)}>Cancel</button><button className="primary" onClick={save}><Icon name="check" /> {card.isNew ? 'Add person' : 'Save'}</button></div>
+          </div>
+        </div>
+      )}
+      <p className="muted small">Removing a module clears the person’s role in it. Deactivating blocks them from every module, without deleting their history.</p>
     </section>
   )
 }

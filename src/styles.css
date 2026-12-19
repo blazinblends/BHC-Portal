@@ -376,3 +376,30 @@ button.addphoto { border-style: dashed; color: var(--ink); background: #fff; }
   .bigtotal { padding: 6px 10px; flex: none; }
   .bigtotal > div { font-size: 24px; }
 }
+
+/* Users & Permissions */
+.people { display: flex; flex-direction: column; gap: 8px; max-width: 900px; }
+.personrow { display: flex; align-items: center; gap: 12px; text-align: left; background: #fff; border: 2px solid var(--ink); border-radius: 12px; padding: 10px 14px; box-shadow: none; width: 100%; font: inherit; color: var(--ink); cursor: pointer; }
+.personrow:hover:not(:disabled) { box-shadow: 3px 3px 0 var(--yellow); }
+.personrow:disabled { cursor: default; opacity: 1; }
+.personrow.inactive { opacity: .55; }
+.personname { display: flex; flex-direction: column; min-width: 0; flex: 1 1 200px; overflow-wrap: anywhere; }
+.personroles { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; flex: 2 1 240px; }
+.role.master { background: var(--ink); color: #fff; border-color: var(--ink); }
+.cardwrap { display: flex; align-items: flex-start; justify-content: center; padding: 24px 16px; overflow-y: auto; }
+.permcard { background: #fff; border: 3px solid var(--ink); border-radius: 16px; padding: 16px 18px; width: min(620px, 100%); display: flex; flex-direction: column; gap: 8px; box-shadow: 6px 6px 0 var(--yellow); }
+.permcard h3 { margin: 0; }
+.permcard input:not([type=checkbox]):not([type=radio]), .permcard select { width: 100%; box-sizing: border-box; }
+.modperm { border: 2px solid #e6ddd0; border-radius: 12px; padding: 8px 12px; }
+.modperm.on { border-color: var(--ink); }
+.roleopts { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 2px 4px; }
+.roleopt { display: flex; gap: 10px; align-items: flex-start; padding: 6px 8px; border-radius: 8px; cursor: pointer; margin: 0; }
+.roleopt.on { background: var(--yellow-l); }
+.roleopt > span { display: flex; flex-direction: column; }
+.roleopt input { margin-top: 3px; }
+@media (max-width: 600px) { .personrow { flex-wrap: wrap; } .personroles { justify-content: flex-start; } }
+
+/* scorecard history */
+.historybox { margin-top: 18px; border-top: 2px dashed #e6ddd0; padding-top: 10px; }
+.loglist { padding-left: 18px; display: flex; flex-direction: column; gap: 8px; }
+.logline.reopened b, .logline.deleted b { color: #c92a2a; }

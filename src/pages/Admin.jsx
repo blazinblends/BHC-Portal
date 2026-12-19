@@ -10,7 +10,7 @@ export default function Admin({ ref_, reloadRef, ro }) {
       <div className="row">
         <h2>Admin</h2>
         <div className="seg">
-          {[['pars', 'Store PARs'], ['products', 'Products'], ['stores', 'Stores'], ['cost', 'Ingredient Cost'], ...(ro ? [] : [['users', 'Users']])].map(([k, l]) => (
+          {[['pars', 'Store PARs'], ['products', 'Products'], ['stores', 'Stores'], ['cost', 'Ingredient Cost'], ...(ro ? [] : [['users', 'People']])].map(([k, l]) => (
             <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>
           ))}
         </div>
@@ -140,49 +140,32 @@ function Stores({ ref_, reloadRef }) {
   )
 }
 
+// read-only: roles are set by the master account in the Workspace → Users & Permissions
 function Users({ ref_ }) {
   const [rows, setRows] = useState(null)
-  const [m, setM] = useState(null)
   const [q, setQ] = useState('')
-  const load = async () => {
+  useEffect(() => { (async () => {
     const [u, g] = await Promise.all([sb.from('app_users').select('*').order('store_code', { nullsFirst: true }).order('name'), sb.from('user_modules').select('email').eq('module_key', 'production')])
     const inMod = new Set(check(g).map((x) => x.email))
-    setRows(check(u).filter((r) => inMod.has(r.email)))
-  }
-  useEffect(() => { load() }, [])
+    setRows(check(u).filter((r) => inMod.has(r.email) || r.is_ws_admin))
+  })() }, [])
   if (!rows) return <p className="muted">Loading…</p>
-  const upd = (i, k, val) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: val, _dirty: true } : r)))
-  async function save() {
-    try {
-      for (const r of rows.filter((r) => r._dirty))
-        check(await sb.from('app_users').update({ is_production: !!r.is_production, is_admin: !!r.is_admin, is_viewer: !!r.is_viewer, is_driver: !!r.is_driver }).eq('email', r.email))
-      setM({ ok: 'Roles saved.' }); load()
-    } catch (e) { setM({ err: e.message }) }
-  }
   const storeName = (c) => ref_.stores.find((s) => s.code === c)?.name || ''
-  const shown = rows.map((r, i) => [r, i]).filter(([r]) => !q || `${r.name} ${r.email} ${r.store_code || ''}`.toLowerCase().includes(q.toLowerCase()))
+  const role = (r) => r.is_ws_admin ? 'Master account' : r.is_admin ? 'Admin' : r.is_production ? 'Chief of Production' : r.is_driver ? 'Driver' : r.is_viewer ? 'Viewer'
+    : r.store_code ? `Store Manager · ${r.store_code} ${storeName(r.store_code)}` : 'No role'
+  const shown = rows.filter((r) => !q || `${r.name} ${r.email} ${r.store_code || ''}`.toLowerCase().includes(q.toLowerCase()))
   return (
     <>
-      <p className="muted">People are added in the desktop menu → <a href="#workspace">Users &amp; Access</a>, where you also give them this module. Here you only choose what they do in Production &amp; Logistics.</p>
+      <p className="muted">Who works in Production &amp; Logistics and their role. People and roles are set by the master account in the desktop menu → Users &amp; Permissions.</p>
       <div className="row listtools"><label className="searchbox"><Icon name="search" size={18} /><input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search people" aria-label="Search people" /></label></div>
       <div className="scroll"><table className="grid">
-        <thead><tr><th className="left">Person</th><th className="left">Store manager of</th><th>Chief of Production</th><th>Driver</th><th>Admin</th><th>View only</th></tr></thead>
-        <tbody>
-          {shown.map(([r, i]) => (
-            <tr key={r.email} className={r.active ? '' : 'inactive'}>
-              <td className="left"><b>{r.name || r.email}</b><div className="muted small">{r.email}{r.active ? '' : ' · inactive'}</div></td>
-              <td className="left small">{r.store_code ? `${r.store_code} · ${storeName(r.store_code)}` : '—'}</td>
-              <td><input type="checkbox" checked={!!r.is_production} onChange={(e) => upd(i, 'is_production', e.target.checked)} aria-label="Chief of Production" /></td>
-              <td><input type="checkbox" checked={!!r.is_driver} onChange={(e) => upd(i, 'is_driver', e.target.checked)} aria-label="Driver" /></td>
-              <td><input type="checkbox" checked={!!r.is_admin} onChange={(e) => upd(i, 'is_admin', e.target.checked)} aria-label="Admin" /></td>
-              <td><input type="checkbox" checked={!!r.is_viewer} onChange={(e) => upd(i, 'is_viewer', e.target.checked)} aria-label="View only" /></td>
-            </tr>
-          ))}
-        </tbody>
+        <thead><tr><th className="left">Person</th><th className="left">Role</th></tr></thead>
+        <tbody>{shown.map((r) => (
+          <tr key={r.email} className={r.active ? '' : 'inactive'}>
+            <td className="left"><b>{r.name || r.email}</b><div className="muted small">{r.email}{r.active ? '' : ' · inactive'}</div></td>
+            <td className="left"><span className="role">{role(r)}</span></td>
+          </tr>))}</tbody>
       </table></div>
-      <div className="actions"><button className="primary" onClick={save}><Icon name="check" /> Save roles</button></div>
-      <p className="muted small">Store manager = the store set for the person in Users &amp; Access; they order for that store. Chief of Production = Order Board, To Prepare, Production List and Production Stock; marks orders Prepared and Shipped. Driver = only "My Deliveries"; marks orders Delivered. Admin = everything in this module, including cancel / edit / close and this page. View only = sees everything, changes nothing — for owners.</p>
-      <Msg m={m} />
     </>
   )
 }

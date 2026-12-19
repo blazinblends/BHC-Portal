@@ -51,7 +51,8 @@ export default function App() {
         const { data, error } = await sb.from('app_users').select('*').eq('email', session.user.email.toLowerCase()).maybeSingle()
         if (error) throw error
         if (!data || !data.active) { setErr('This account is not active in the BHC Portal.'); return }
-        setMe(data)
+        // the master account is Admin in every module
+        setMe(data.is_ws_admin ? { ...data, is_admin: true } : data)
         await Promise.all([reloadRef(), reloadWs()])
       } catch (e) { setErr(e.message) }
     })()
@@ -104,7 +105,7 @@ export default function App() {
           <a href="#home" className="brandlink" aria-label="Go to desktop"><img src="/logo.png" alt="BHC" /></a>
           <div>
             <div className="b1">BLAZIN' HOT CHICKEN</div>
-            <div className="b2">{view === 'production' ? 'Production & Logistics' : view === 'evaluations' ? 'Evaluations' : view === 'workspace' ? 'Workspace · Users & Access' : 'Workspace'}</div>
+            <div className="b2">{view === 'production' ? 'Production & Logistics' : view === 'evaluations' ? 'Evaluations' : view === 'workspace' ? 'Workspace · Users & Permissions' : 'Workspace'}</div>
           </div>
         </div>
         <div className="who">

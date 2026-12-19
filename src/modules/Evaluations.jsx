@@ -116,7 +116,7 @@ export default function Evaluations({ me, ref_, route }) {
   if (role === undefined) return <p className="muted">Loading…</p>
   const canScore = role === 'admin' || role === 'evaluator'
   const readAll = !!role
-  if (!readAll && !myStore) return <p className="notice">You have access to Evaluations, but no role yet. Ask an admin to set your role in Evaluations → Settings.</p>
+  if (!readAll && !myStore) return <p className="notice">You have access to Evaluations, but no role yet. Ask management to set your role in Users & Permissions.</p>
   const ctx = { me, ref_, role, canScore, readAll, isAdmin: role === 'admin', myStore }
 
   const [sub, id] = route
@@ -346,7 +346,7 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
     try { sessionStorage.setItem('evalMsg', 'Draft saved. You can finish it later from Scorecards → Open drafts.') } catch {}
     location.hash = to
   }
-  async function reopen() { if (await ask.confirm('Reopen this scorecard? It goes back to draft and the store stops seeing it.')) { try { check(await sb.rpc('reopen_evaluation', { p_id: id })); load() } catch (x) { ask.alert(x.message) } } }
+  async function reopen() { if (await ask.confirm('Reopen this scorecard? It goes back to draft and the store stops seeing it. The current version is kept in its history.')) { try { check(await sb.rpc('reopen_evaluation', { p_id: id })); load() } catch (x) { ask.alert(x.message) } } }
   removeRef.current = async (to) => { try {
     const { data: files } = await sb.storage.from(BUCKET).list(String(id), { limit: 1000 })
     if (files?.length) await removePhotos(files.map((f) => id + '/' + f.name))
@@ -466,6 +466,7 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
           {isAdmin && <button className="danger" onClick={del}><Icon name="x" /> Delete</button>}
         </div>
       </>}
+      <History evalId={id} />
     </section>
   )
 }
@@ -670,8 +671,8 @@ function Settings({ me }) {
   return (
     <section>
       <div className="row"><h2>Settings</h2>
-        <div className="seg">{[['aspects', 'Aspects & weights'], ['people', 'People & roles']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div></div>
-      {tab === 'aspects' ? <Aspects /> : <People me={me} />}
+        <div className="seg">{[['aspects', 'Aspects & weights'], ['people', 'People & roles'], ['log', 'Change log']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div></div>
+      {tab === 'aspects' ? <Aspects /> : tab === 'log' ? <ChangeLog /> : <People me={me} />}
     </section>
   )
 }
@@ -747,48 +748,78 @@ function Aspects() {
   )
 }
 
+// read-only: roles are set by the master account in the Workspace → Users & Permissions
 function People() {
-  const [users, setUsers] = useState(null)
-  const [roles, setRoles] = useState({})
-  const [access, setAccess] = useState(new Set())
+  const [rows, setRows] = useState(null)
   const [err, setErr] = useState('')
-  const load = async () => {
+  useEffect(() => { (async () => {
     try {
       const [u, r, a] = await Promise.all([sb.from('app_users').select('*').order('name'), sb.from('eval_roles').select('*'), sb.from('user_modules').select('email').eq('module_key', 'evaluations')])
-      setUsers(check(u)); setRoles(Object.fromEntries(check(r).map((x) => [x.email, x.role]))); setAccess(new Set(check(a).map((x) => x.email)))
+      const roles = Object.fromEntries(check(r).map((x) => [x.email, x.role])), access = new Set(check(a).map((x) => x.email))
+      const name = { admin: 'Admin', evaluator: 'Evaluator', viewer: 'Viewer' }
+      setRows(check(u).filter((x) => access.has(x.email) || x.is_ws_admin).map((x) => ({ ...x,
+        role: x.is_ws_admin ? 'Master account' : roles[x.email] ? name[roles[x.email]] : x.store_code ? `Store Manager · ${x.store_code}` : 'No role' })))
     } catch (e) { setErr(e.message) }
-  }
-  useEffect(() => { load() }, [])
+  })() }, [])
   if (err) return <p className="error">{err}</p>
-  if (!users) return <p className="muted">Loading…</p>
-  async function setRole(email, role) {
-    try {
-      if (role) check(await sb.from('eval_roles').upsert({ email, role }))
-      else check(await sb.from('eval_roles').delete().eq('email', email))
-      load()
-    } catch (e) { ask.alert(e.message) }
-  }
-  const list = users.filter((u) => access.has(u.email))
+  if (!rows) return <p className="muted">Loading…</p>
   return (
     <>
-      <p className="muted">People are added, and given this module, in the desktop menu → <a href="#workspace">Users &amp; Access</a>. Here you choose what each person does inside it.</p>
-      <ul className="muted small">
-        <li><b>Evaluator</b>: starts and scores scorecards (general management on store visits).</li>
-        <li><b>Viewer</b>: sees every store's results, changes nothing (owners).</li>
-        <li><b>Admin</b>: everything, plus aspects, weights and roles. Workspace admins are always Admin here.</li>
-        <li><b>Store results</b>: a store account with no role sees only its own store's submitted scorecards.</li>
-      </ul>
+      <p className="muted">Who works in Evaluations and their role. People and roles are set by the master account in the desktop menu → Users &amp; Permissions.</p>
       <div className="scroll"><table className="grid">
-        <thead><tr><th className="left">Person</th><th>Role in Evaluations</th></tr></thead>
-        <tbody>{list.map((u) => (
-          <tr key={u.email}><td className="left"><b>{u.name || u.email}</b><div className="muted small">{u.email}</div></td>
-            <td>{u.is_ws_admin ? <span className="role">Admin (workspace admin)</span> : (
-              <select value={roles[u.email] || ''} onChange={(e) => setRole(u.email, e.target.value)} aria-label={'Role for ' + (u.name || u.email)}>
-                <option value="">{u.store_code ? `Store results (${u.store_code})` : 'No role'}</option>
-                <option value="evaluator">Evaluator</option><option value="viewer">Viewer</option><option value="admin">Admin</option>
-              </select>)}</td></tr>))}
+        <thead><tr><th className="left">Person</th><th className="left">Role in Evaluations</th></tr></thead>
+        <tbody>{rows.map((u) => (
+          <tr key={u.email} className={u.active ? '' : 'inactive'}><td className="left"><b>{u.name || u.email}</b><div className="muted small">{u.email}</div></td>
+            <td className="left"><span className="role">{u.role}</span></td></tr>))}
         </tbody>
       </table></div>
+    </>
+  )
+}
+
+/* ── Change log: submitted / reopened / resubmitted / deleted — who and when ── */
+const ACTION = { submitted: 'Submitted', reopened: 'Reopened', resubmitted: 'Submitted again', deleted: 'Deleted' }
+const when = (d) => new Date(d).toLocaleString('en-US', { timeZone: 'America/Chicago', month: '2-digit', day: '2-digit', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+function LogLine({ l, showCard }) {
+  const [open, setOpen] = useState(false)
+  const snap = l.snapshot
+  return (
+    <li className={'logline ' + l.action}>
+      <div><b>{ACTION[l.action] || l.action}</b> by {l.by_name || l.by_email} · {when(l.at)}
+        {l.total_pct != null && <span className="muted"> · {l.action === 'reopened' || l.action === 'deleted' ? 'score it had' : 'score'} {Number(l.total_pct).toFixed(1)}%</span>}
+        {showCard && <span className="muted small"> · {l.store_code} · scorecard #{l.evaluation_id}{l.action !== 'deleted' && <> · <a href={'#eval/card/' + l.evaluation_id}>open</a></>}</span>}
+        {snap && <> · <button className="link small" onClick={() => setOpen(!open)}>{open ? 'Hide' : 'See'} that version</button></>}</div>
+      {open && snap && <div className="scroll"><table className="grid small">
+        <thead><tr><th className="left">Aspect</th><th>Weight</th><th>Score</th><th className="left">Deviations / actual</th></tr></thead>
+        <tbody>{(snap.aspects || []).map((a) => (
+          <tr key={a.aspect_name}><td className="left">{a.aspect_name}</td><td>{Number(a.weight)}%</td><td>{a.score == null ? '—' : +Number(a.score).toFixed(1)}</td>
+            <td className="left">{a.kind === 'metric' ? (a.actual != null ? Number(a.actual) + '% vs ' + Number(a.target) + '%' : '—')
+              : (a.deviations || []).length ? (a.deviations || []).map((d) => d.note).join(' · ') : 'No deviations'}</td></tr>))}</tbody>
+      </table>
+      {snap.scorecard?.summary && <p className="small"><b>Summary:</b> {snap.scorecard.summary}</p>}</div>}
+    </li>)
+}
+function History({ evalId }) {
+  const [rows, setRows] = useState(null)
+  useEffect(() => { (async () => {
+    const { data, error } = await sb.from('evaluation_log').select('*').eq('evaluation_id', evalId).order('at')
+    setRows(error ? [] : data)
+  })() }, [evalId])
+  if (!rows?.length) return null
+  return <div className="historybox noprint"><h3>History</h3><ol className="loglist">{rows.map((l) => <LogLine key={l.id} l={l} />)}</ol></div>
+}
+function ChangeLog() {
+  const [rows, setRows] = useState(null)
+  const [err, setErr] = useState('')
+  useEffect(() => { (async () => {
+    try { setRows(check(await sb.from('evaluation_log').select('*').order('at', { ascending: false }).limit(300))) } catch (e) { setErr(e.message) }
+  })() }, [])
+  if (err) return <p className="error">{err}</p>
+  if (!rows) return <p className="muted">Loading…</p>
+  return (
+    <>
+      <p className="muted">Every submit, reopen and delete, with who did it and when. Reopened and deleted scorecards keep the version they had.</p>
+      {!rows.length ? <p className="muted">Nothing yet.</p> : <ol className="loglist">{rows.map((l) => <LogLine key={l.id} l={l} showCard />)}</ol>}
     </>
   )
 }
