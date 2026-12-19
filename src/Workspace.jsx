@@ -167,7 +167,7 @@ export function Access({ ws, reloadWs, ref_ }) {
   return (
     <section>
       <h2>Users &amp; Permissions</h2>
-      <p className="muted">Tick the modules a person can open, then choose their role inside each one. Only the master account can change this.</p>
+      <p className="muted">Each card shows the modules a person can open and their role in each. Click Edit to change them. Only the master account can change this.</p>
       <div className="row listtools">
         <label className="searchbox"><Icon name="search" size={18} /><input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search people or stores" aria-label="Search people" /></label>
         <button className="primary" onClick={openNew}>+ Add person</button>
@@ -185,24 +185,31 @@ export function Access({ ws, reloadWs, ref_ }) {
         <span className="muted small">{shown.length} {shown.length === 1 ? 'person' : 'people'}</span>
       </div>
       {m && <p className={m.err ? 'error' : 'ok'}>{m.err || m.ok}</p>}
-      <div className="scroll"><table className="grid permlist">
-        <thead><tr><th className="left">Person</th>{mods.map((mo) => <th key={mo.key}>{mo.name}</th>)}<th></th></tr></thead>
-        <tbody>{shown.map((u) => {
+      <div className="pcards">
+        {shown.map((u) => {
           const r = rolesOf(u, grants, evalRoles)
+          const has = mods.filter((mo) => r[mo.key] != null)
+          const initials = (u.name || u.email).split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase()
           return (
-            <tr key={u.email} className={u.active ? '' : 'inactive'}>
-              <td className="left"><b>{u.name || u.email}</b>{u.is_ws_admin && <span className="role master">Master</span>}
-                <div className="muted small">{u.email}{u.active ? '' : ' · inactive'}</div></td>
-              {mods.map((mo) => {
-                const on = u.is_ws_admin || r[mo.key] != null
-                const title = u.is_ws_admin ? 'Full access' : on ? (r[mo.key] ? roleName(mo.key, r[mo.key]) : 'No role yet') : 'No access'
-                return <td key={mo.key}><span className={'dotcheck' + (on ? ' on' : '')} title={title} role="img" aria-label={`${mo.name}: ${title}`} /></td>
-              })}
-              <td>{u.is_ws_admin ? <span className="muted small">Full access</span>
-                : <button className="small" onClick={() => openEdit(u)} aria-label={'Edit ' + (u.name || u.email)}><Icon name="edit" size={15} /> Edit</button>}</td>
-            </tr>)
-        })}</tbody>
-      </table></div>
+            <article key={u.email} className={'pcard' + (u.is_ws_admin ? ' master' : '') + (u.active ? '' : ' inactive')}>
+              <header className="pcardhead">
+                <span className="avatar">{initials}</span>
+                <span className="pcardwho"><b>{u.name || u.email}</b><span className="small">{u.email}</span></span>
+                <span className={'status ' + (u.active ? 'on' : 'off')}>{u.active ? 'Active' : 'Inactive'}</span>
+              </header>
+              <div className="pcardmods">
+                {u.is_ws_admin ? <div className="pmod full"><Icon name="key" size={18} /><span>Master account</span><span className="rolepill r-master">Full access</span></div>
+                  : has.length ? has.map((mo) => (
+                    <div key={mo.key} className="pmod">
+                      <Icon name={MENU_ICON[mo.key] || mo.icon || 'grid'} size={18} /><span>{mo.name}</span>
+                      <span className={'rolepill r-' + (r[mo.key] || 'none')}>{r[mo.key] ? roleName(mo.key, r[mo.key]) : 'No role yet'}</span>
+                    </div>))
+                  : <p className="muted small nomods">No modules yet</p>}
+              </div>
+              {!u.is_ws_admin && <footer className="pcardfoot"><button className="small editbtn" onClick={() => openEdit(u)} aria-label={'Edit ' + (u.name || u.email)}><Icon name="edit" size={15} /> Edit</button></footer>}
+            </article>)
+        })}
+      </div>
       {!shown.length && <p className="muted">Nobody matches these filters.</p>}
 
       {card && (
