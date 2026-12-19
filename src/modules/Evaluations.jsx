@@ -75,23 +75,19 @@ export function suggestPeriod(prevEnd) {
 }
 const prevPeriod = (end) => [monthStart(ymOf(end)), end]
 
-// month picker with an optional custom range; nothing can end after today
+// start and end date of the period, both always visible; nothing can end after today
 function PeriodPicker({ from, to, onChange, disabled }) {
-  const [custom, setCustom] = useState(() => !!from && !isFullMonth(from, to))
-  const closed = lastClosedYm()
+  const days = from && to && to >= from ? Math.round((D(to) - D(from)) / 864e5) + 1 : 0
   return (
     <div className="period">
-      {!custom ? (
-        <label>Evaluation period<input type="month" max={closed} value={from ? ymOf(from) : ''} disabled={disabled}
-          onChange={(e) => e.target.value && onChange(monthStart(e.target.value), monthEnd(e.target.value))} /></label>
-      ) : (
-        <div className="inline">
-          <label>From<input type="date" max={to || today()} value={from || ''} disabled={disabled} onChange={(e) => onChange(e.target.value, to)} /></label>
-          <label>To<input type="date" min={from || undefined} max={today()} value={to || ''} disabled={disabled} onChange={(e) => onChange(from, e.target.value)} /></label>
-        </div>
-      )}
-      {!disabled && <button type="button" className="link small" onClick={() => { if (custom && from) onChange(monthStart(ymOf(from)), monthEnd(ymOf(from))); setCustom(!custom) }}>
-        {custom ? 'Use a full month' : 'Custom dates'}</button>}
+      <div className="periodlabel">Evaluation period</div>
+      <div className="inline perioddates">
+        <label>Start date<input type="date" max={to || today()} value={from || ''} disabled={disabled} onChange={(e) => onChange(e.target.value, to)} /></label>
+        <span className="periodarrow"><Icon name="right" size={18} /></span>
+        <label>End date<input type="date" min={from || undefined} max={today()} value={to || ''} disabled={disabled} onChange={(e) => onChange(from, e.target.value)} /></label>
+      </div>
+      {from && to && <p className="small periodsum">{to < from ? <span className="error">The end date is before the start date.</span>
+        : <><b>{periodLabel(from, to)}</b> · {days} {days === 1 ? 'day' : 'days'}{isFullMonth(from, to) ? ' · full month' : ''}</>}</p>}
     </div>
   )
 }
@@ -258,7 +254,6 @@ function NewCard({ ref_ }) {
           {ref_.stores.filter((s) => s.active !== false).map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>
         {f.store && <>
           <PeriodPicker key={f.store + (hint ? 1 : 0)} from={f.from} to={f.to} onChange={(a, b) => setF({ ...f, from: a, to: b })} />
-          {f.from && f.to && !isFullMonth(f.from, f.to) && <p className="small"><b>Evaluating:</b> {periodLabel(f.from, f.to)}</p>}
           {hint?.note && <p className={'small ' + (hint.upToDate || hint.warn ? 'notice' : 'muted')}>{hint.note}</p>}
         </>}
         <label>Visit date<input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></label>
@@ -384,7 +379,6 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
       ) : <p><b>Store manager:</b> {e.manager_name || '—'}</p>}
       {editable ? <>
         <PeriodPicker from={e.period_start} to={e.period_end} onChange={setPeriod} />
-        {!isFullMonth(e.period_start, e.period_end) && <p className="small"><b>Evaluating:</b> {periodLabel(e.period_start, e.period_end)}</p>}
       </> : <p><b>Period evaluated:</b> {periodLabel(e.period_start, e.period_end)}</p>}
 
       {editable && <div className={'progress ' + (p.done === p.of ? 'complete' : '')}>
