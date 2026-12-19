@@ -8,7 +8,7 @@ export default function Admin({ ref_, reloadRef, ro }) {
   return (
     <section>
       <div className="row">
-        <h2>Admin</h2>
+        <h2 className="settingstitle"><Icon name="settings" size={24} /> Settings</h2>
         <div className="seg">
           {[['pars', 'Store PARs'], ['products', 'Products'], ['stores', 'Stores'], ['cost', 'Ingredient Cost'], ].map(([k, l]) => (
             <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>

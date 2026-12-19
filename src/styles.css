@@ -469,3 +469,27 @@ button.addphoto { border-style: dashed; color: var(--ink); background: #fff; }
 .activetoggle.on .status { color: var(--green); } .activetoggle.on .status i { background: var(--green); }
 .pwok { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--green); }
 .permfoot { justify-content: flex-end; border-top: 1px solid var(--line); padding-top: 12px; }
+
+/* greeting (desktop and inside modules) */
+.greet { margin: 4px 0 14px; }
+.greet h2 { margin: 0; }
+.greetsub { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+.greetmail { color: var(--muted); font-size: 14px; }
+/* gear: module settings, top right */
+.gearbtn { width: 46px; height: 46px; display: inline-flex; align-items: center; justify-content: center; border: 2px solid var(--ink); border-radius: 12px; color: var(--ink); background: #fff; transition: transform .2s, background .15s; }
+.gearbtn:hover { transform: rotate(30deg); background: var(--yellow-l); }
+.gearbtn.on { background: var(--ink); color: #fff; }
+.settingstitle { display: inline-flex; align-items: center; gap: 8px; }
+/* menu: name instead of logo */
+.drawertop { gap: 10px; }
+.drawertop .pwho { flex: 1; min-width: 0; }
+/* Order Board summary */
+.boardsum { background: #fff; border: 1.5px solid var(--line); border-radius: 14px; margin: 4px 0 16px; overflow: hidden; }
+.boardsum.open { border-color: var(--ink); }
+.boardsumhead { display: flex; align-items: center; gap: 10px; width: 100%; background: transparent; border: 0; box-shadow: none; padding: 12px 16px; text-align: left; font: inherit; color: var(--ink); cursor: pointer; flex-wrap: wrap; }
+.boardsumhead:hover { background: #fafafa; }
+.sumunits { margin-left: auto; font-weight: 900; color: var(--red); }
+.sumtoggle { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.sumchips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 12px; }
+.sumchip { background: var(--yellow-l); border-radius: 99px; padding: 3px 10px; font-size: 13px; }
+.boardsum .scroll { border-top: 1px solid var(--line); }

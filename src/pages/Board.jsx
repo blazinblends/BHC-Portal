@@ -1,7 +1,7 @@
 import { ask } from '../dialog.jsx'
 import Icon from '../Icon.jsx'
 import React, { useEffect, useState } from 'react'
-import { sb, check, loadOrders, OPEN, orderMatches } from '../lib.js'
+import { sb, check, loadOrders, OPEN, orderMatches, fmt, total } from '../lib.js'
 import { SearchBox } from './IngredientCost.jsx'
 import OrderCard from './OrderCard.jsx'
 
@@ -64,6 +64,7 @@ export default function Board({ me, ref_, ro }) {
       {show === 'open' && orders.some((o) => o.status === 'Delivered') && (
         <p className="notice"><Icon name="truck" /> {orders.filter((o) => o.status === 'Delivered').length} delivered order(s) waiting for the store to confirm:{' '}
           {[...new Set(orders.filter((o) => o.status === 'Delivered').map((o) => o.store_code))].join(', ')}</p>)}
+      {shown.length > 0 && <Summary orders={shown} ref_={ref_} label={{ open: 'open', closed: 'closed', cancelled: 'cancelled', all: '' }[show]} />}
       {!shown.length && <p className="muted">{q ? 'No order matches your search.' : 'No orders here.'}</p>}
       {stores.map((s) => (
         <div key={s.code} className="storegroup">
@@ -118,6 +119,42 @@ function EditDialog({ o, ref_, onClose, onSaved }) {
         <label>Edit reason<input value={reason} onChange={(e) => setReason(e.target.value)} /></label>
         <div className="actions"><button onClick={onClose}>Cancel</button><button className="primary" onClick={save}><Icon name="check" /> Save</button></div>
       </div>
+    </div>
+  )
+}
+
+// preparation summary of the orders on screen (follows the Open / Closed / Cancelled / All filter and the search)
+function Summary({ orders, ref_, label }) {
+  const [open, setOpen] = useState(() => { try { return localStorage.getItem('boardSummary') === '1' } catch { return false } })
+  const toggle = () => { setOpen(!open); try { localStorage.setItem('boardSummary', open ? '0' : '1') } catch {} }
+  const products = ref_.products.filter((p) => p.active)
+  const q = (o, p) => o.order_lines.find((l) => l.product_id === p.id)?.final_qty || 0
+  const colTotal = (p) => orders.reduce((s, o) => s + q(o, p), 0)
+  const grand = orders.reduce((s, o) => s + total(o), 0)
+  const short = (n) => n.replace(' Concentrate', '').replace(' Seasoning', '')
+  const list = [...orders].sort((a, b) => new Date(a.placed_at) - new Date(b.placed_at))
+  return (
+    <div className={'boardsum' + (open ? ' open' : '')}>
+      <button className="boardsumhead" onClick={toggle} aria-expanded={open}>
+        <Icon name="clipboard" size={18} />
+        <span className="strong">Preparation summary</span>
+        <span className="muted small">{orders.length} {label} {orders.length === 1 ? 'order' : 'orders'}</span>
+        <span className="sumunits">{grand} units</span>
+        <span className="sumtoggle">{open ? 'Hide' : 'Show'} <Icon name={open ? 'left' : 'right'} size={14} /></span>
+      </button>
+      {!open && <div className="sumchips">{products.filter((p) => colTotal(p)).map((p) => <span key={p.id} className="sumchip">{short(p.name)} <b>{colTotal(p)}</b></span>)}</div>}
+      {open && <div className="scroll"><table className="grid matrix">
+        <thead>
+          <tr><th className="left">Order</th>{products.map((p) => <th key={p.id} className="rot">{short(p.name)}</th>)}<th>Total</th></tr>
+          <tr className="totals"><td className="left strong">TOTAL</td>{products.map((p) => <td key={p.id} className="strong">{colTotal(p) || ''}</td>)}<td className="strong">{grand}</td></tr>
+        </thead>
+        <tbody>{list.map((o) => (
+          <tr key={o.id}>
+            <td className="left"><div className="strong">{o.store_code} · {ref_.stores.find((s) => s.code === o.store_code)?.name}</div><div className="muted small">{o.id} · {fmt(o.placed_at)} · {o.status}</div></td>
+            {products.map((p) => <td key={p.id}>{q(o, p) || ''}</td>)}
+            <td className="strong">{total(o)}</td>
+          </tr>))}</tbody>
+      </table></div>}
     </div>
   )
 }

@@ -23,12 +23,28 @@ export async function loadWorkspace(email) {
   return { modules: m.data, mine, ready: true }
 }
 
-export function Desktop({ me, ws }) {
-  const mods = ws.modules.filter((m) => ws.mine.includes(m.key))
+export const initialsOf = (t) => (t || '').split(/[\s@._/-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase()
+
+// "Hi, Name" + e-mail (+ the person's role in this module)
+export function Greeting({ me, roles = [], children }) {
   const first = (me.name || '').split(/[\s/]/)[0]
   return (
-    <section className="desktop">
+    <div className="greet">
       <h2>{first ? `Hi, ${first}` : 'Welcome'}</h2>
+      <div className="greetsub">
+        <span className="greetmail">{me.email}</span>
+        {roles.map((r) => <span key={r} className="role">{r}</span>)}
+      </div>
+      {children}
+    </div>
+  )
+}
+
+export function Desktop({ me, ws }) {
+  const mods = ws.modules.filter((m) => ws.mine.includes(m.key))
+  return (
+    <section className="desktop">
+      <Greeting me={me} roles={me.is_ws_admin ? ['Master account'] : []} />
       <p className="muted">Choose where you want to work.</p>
       {!mods.length && <p className="notice">You don't have access to any module yet. Ask management to give you access.</p>}
       <div className="tiles">
@@ -57,7 +73,8 @@ export function Menu({ open, onClose, me, ws, current, onPassword }) {
     <div className="menuwrap" onClick={onClose}>
       <nav className="drawer" aria-label="Workspace menu" onClick={(e) => e.stopPropagation()}>
         <div className="drawertop">
-          <img src="/logo.png" alt="" />
+          <span className="avatar">{initialsOf(me.name || me.email)}</span>
+          <span className="pwho"><b>{me.name || me.email}</b><span className="pemail">{me.email}</span></span>
           <button className="iconbtn" onClick={onClose} aria-label="Close menu"><Icon name="x" size={20} /></button>
         </div>
         <a href="#home" onClick={go} className={current === 'home' ? 'on' : ''}><Icon name="grid" size={18} /> Desktop</a>
@@ -67,7 +84,6 @@ export function Menu({ open, onClose, me, ws, current, onPassword }) {
         {me.is_ws_admin && <a href="#workspace" onClick={go} className={current === 'workspace' ? 'on' : ''}><Icon name="users" size={18} /> Users &amp; Permissions</a>}
         <button className="drawerbtn" onClick={() => { onClose(); onPassword() }}><Icon name="lock" size={18} /> Change password</button>
         <div className="drawerfill" />
-        <div className="drawerwho"><b>{me.name || me.email}</b><span className="muted small">{me.email}</span></div>
         <button className="drawerbtn" onClick={() => { location.hash = '#home'; sb.auth.signOut() }}><Icon name="logout" size={18} /> Sign out</button>
       </nav>
     </div>

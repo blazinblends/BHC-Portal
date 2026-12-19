@@ -5,6 +5,7 @@ import Icon from '../Icon.jsx'
 import { sb, check, fmtDate } from '../lib.js'
 import { SearchBox } from '../pages/IngredientCost.jsx'
 import Photos, { removePhotos, BUCKET } from './Photos.jsx'
+import { Greeting } from '../Workspace.jsx'
 
 const TZ = 'America/Chicago'
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: TZ })
@@ -133,6 +134,7 @@ export default function Evaluations({ me, ref_, route }) {
       </nav>
       {!readAll && <div className="viewbar"><Icon name="eye" /> You see your store's scorecards. You can mark them as read and leave a comment.</div>}
       <main>
+        {cur !== 'card' && <Greeting me={me} roles={[role ? { admin: 'Admin', evaluator: 'Evaluator', viewer: 'Viewer' }[role] : `Store Manager · ${myStore}`]} />}
         {cur === 'list' && <List {...ctx} />}
         {cur === 'new' && <NewCard {...ctx} />}
         {cur === 'card' && <Card {...ctx} id={Number(id)} />}

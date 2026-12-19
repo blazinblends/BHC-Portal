@@ -6,14 +6,13 @@ import Login from './pages/Login.jsx'
 import NewOrder from './pages/NewOrder.jsx'
 import MyOrders from './pages/MyOrders.jsx'
 import Board from './pages/Board.jsx'
-import ToPrepare from './pages/ToPrepare.jsx'
 import ProductionList from './pages/ProductionList.jsx'
 import Stock from './pages/Stock.jsx'
 import Admin from './pages/Admin.jsx'
 import Receipt from './pages/Receipt.jsx'
 import Deliveries from './pages/Deliveries.jsx'
 import Analytics from './pages/Analytics.jsx'
-import { Desktop, Menu, Access, loadWorkspace } from './Workspace.jsx'
+import { Desktop, Menu, Access, Greeting, loadWorkspace } from './Workspace.jsx'
 import Evaluations from './modules/Evaluations.jsx'
 
 function useHash() {
@@ -68,8 +67,10 @@ export default function App() {
   const tabs = []
   if (me.store_code) tabs.push(['order', 'New Order'], ['mine', 'My Orders'])
   if (me.is_driver && !me.is_admin) tabs.push(['deliveries', 'My Deliveries'])
-  if (prod || ro) tabs.push(['board', 'Order Board'], ['prepare', 'To Prepare'], ['production', 'Production List'], ['stock', 'Production Stock'])
-  if (me.is_admin || ro) tabs.push(['analytics', 'Analytics'], ['admin', 'Admin'])
+  if (prod || ro) tabs.push(['board', 'Order Board'], ['production', 'Production List'], ['stock', 'Production Stock'])
+  if (me.is_admin || ro) tabs.push(['analytics', 'Analytics'])
+  // module settings open from the gear in the top bar (module admins only)
+  if (me.is_admin) tabs.push(['admin', 'Settings', true])
 
   const [page, arg] = hash.split('/')
   if (page === 'receipt') return <Receipt id={decodeURIComponent(arg || '')} ref_={ref} />
@@ -108,11 +109,8 @@ export default function App() {
             <div className="b2">{view === 'production' ? 'Production & Logistics' : view === 'evaluations' ? 'Evaluations' : view === 'workspace' ? 'Workspace · Users & Permissions' : 'Workspace'}</div>
           </div>
         </div>
-        <div className="who">
-          <div className="whoname"><Icon name="user" /> {me.name || storeName || me.email}</div>
-          <div className="muted small">{me.email}</div>
-          {view === 'production' && <div className="roles">{roles.map((r) => <span key={r} className="role">{r}</span>)}</div>}
-        </div>
+        {view === 'production' && me.is_admin && (
+          <a href="#admin" className={'gearbtn' + (current === 'admin' ? ' on' : '')} aria-label="Production & Logistics settings" title="Settings"><Icon name="settings" size={22} /></a>)}
       </header>
       <Menu open={menu} onClose={() => setMenu(false)} me={me} ws={ws} current={view === 'home' ? 'home' : view} onPassword={changePassword} />
       {view === 'home' && <main><Desktop me={me} ws={ws} /></main>}
@@ -121,17 +119,17 @@ export default function App() {
       {view === 'production' && <>
         <nav className="tabs">
           <a href="#home" className="backdesk" aria-label="Back to desktop"><Icon name="grid" /> <span>Desktop</span></a>
-          {tabs.map(([k, label]) => (
+          {tabs.filter((t) => !t[2]).map(([k, label]) => (
             <a key={k} href={'#' + k} className={k === current ? 'on' : ''}>{label}</a>
           ))}
         </nav>
         {ro && <div className="viewbar"><Icon name="eye" /> View only — you can see everything, but changes are made by Production &amp; Logistics management.</div>}
         <main>
+          {current !== 'admin' && <Greeting me={me} roles={roles} />}
           {current === 'deliveries' && <Deliveries {...props} />}
           {current === 'order' && <NewOrder {...props} />}
           {current === 'mine' && <MyOrders {...props} />}
           {current === 'board' && <Board {...props} />}
-          {current === 'prepare' && <ToPrepare {...props} />}
           {current === 'production' && <ProductionList {...props} />}
           {current === 'stock' && <Stock {...props} />}
           {current === 'analytics' && <Analytics {...props} />}
