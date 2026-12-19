@@ -639,3 +639,6 @@ label { min-width: 0; }
 .withside.collapsed .sidecol { width: 52px; border-right: 1.5px solid var(--line); background: #fff; display: flex; justify-content: center; padding-top: 12px; box-sizing: border-box; }
 .sidetoggle.open { position: static; }
 @media (max-width: 900px) { .withside.collapsed .sidecol { display: none; } }
+.pltable td.onhand { font-size: 20px; font-weight: 900; }
+.plstat b.sm { font-size: 22px; }
+.plcardfoot { display: flex; align-items: center; justify-content: flex-end; gap: 12px; padding: 10px 16px 14px; border-top: 1px solid var(--line); }
