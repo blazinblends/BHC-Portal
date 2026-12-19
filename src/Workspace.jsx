@@ -44,7 +44,6 @@ export function Desktop({ me, ws }) {
   const mods = ws.modules.filter((m) => ws.mine.includes(m.key))
   return (
     <section className="desktop">
-      <Greeting me={me} roles={me.is_ws_admin ? ['Master account'] : []} />
       <p className="muted">Choose where you want to work.</p>
       {!mods.length && <p className="notice">You don't have access to any module yet. Ask management to give you access.</p>}
       <div className="tiles">
@@ -82,6 +81,7 @@ export function Menu({ open, onClose, me, ws, current, onPassword }) {
         {mods.map((m) => <a key={m.key} href={MODULE_HOME[m.key] || '#home'} onClick={go} className={current === m.key ? 'on' : ''}><Icon name={MENU_ICON[m.key] || m.icon || 'grid'} size={18} /> {m.name}</a>)}
         <div className="drawerlabel">SETTINGS</div>
         {me.is_ws_admin && <a href="#workspace" onClick={go} className={current === 'workspace' ? 'on' : ''}><Icon name="users" size={18} /> Users &amp; Permissions</a>}
+        {me.is_ws_admin && <a href="#stores" onClick={go} className={current === 'stores' ? 'on' : ''}><Icon name="bag" size={18} /> Stores</a>}
         <button className="drawerbtn" onClick={() => { onClose(); onPassword() }}><Icon name="lock" size={18} /> Change password</button>
         <div className="drawerfill" />
         <button className="drawerbtn" onClick={() => { location.hash = '#home'; sb.auth.signOut() }}><Icon name="logout" size={18} /> Sign out</button>
@@ -280,6 +280,58 @@ export function Access({ ws, reloadWs, ref_ }) {
         </div>
       )}
       <p className="muted small">Removing a module clears the person’s role in it. Deactivating blocks them from every module, without deleting their history.</p>
+    </section>
+  )
+}
+
+// master account: the company's stores, used by every module
+export function Stores({ ref_, reloadRef }) {
+  const [rows, setRows] = useState(() => ref_.stores.map((s) => ({ ...s, _new: false })))
+  const [managers, setManagers] = useState({})
+  const [m, setM] = useState(null)
+  useEffect(() => { (async () => {
+    const { data } = await sb.from('app_users').select('email,name,store_code,active').not('store_code', 'is', null)
+    const g = {}; (data || []).forEach((u) => { (g[u.store_code] ||= []).push(u) }); setManagers(g)
+  })() }, [])
+  const upd = (i, k, val) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: val } : r)))
+  async function save() {
+    try {
+      const clean = rows.filter((r) => r.code.trim()).map((r) => ({ code: r.code.trim().toUpperCase(), name: r.name.trim(), active: r.active, sort: Number(r.sort) || 0 }))
+      const codes = clean.map((r) => r.code)
+      if (new Set(codes).size !== codes.length) throw new Error('Two stores have the same code.')
+      if (clean.some((r) => !r.name)) throw new Error('Every store needs a name.')
+      check(await sb.from('stores').upsert(clean))
+      await reloadRef(); setRows(clean.map((r) => ({ ...r, _new: false }))); setM({ ok: 'Stores saved.' })
+    } catch (e) { setM({ err: e.message }) }
+  }
+  return (
+    <section>
+      <div className="row"><h2>Stores</h2><button onClick={() => setRows([...rows, { code: '', name: '', active: true, sort: rows.length + 1, _new: true }])}>+ Add store</button></div>
+      <p className="muted">The company’s stores. Every module uses this list. To give a store its manager, open Users &amp; Permissions and choose the role Store Manager.</p>
+      <div className="plist">
+        {rows.map((r, i) => {
+          const mg = (managers[r.code] || []).filter((u) => u.active)
+          return (
+            <article key={i} className={'prow storerow' + (r.active ? '' : ' inactive')}>
+              <span className="avatar storeav">{r._new ? <Icon name="bag" size={18} /> : r.code.replace(/\D/g, '').slice(-3) || r.code.slice(0, 3)}</span>
+              <span className="pwho">
+                <span className="storefields">
+                  <input className="sm codein" value={r.code} disabled={!r._new} placeholder="BHC010" onChange={(e) => upd(i, 'code', e.target.value)} aria-label="Store code" />
+                  <input value={r.name} placeholder="Store name" onChange={(e) => upd(i, 'name', e.target.value)} aria-label="Store name" />
+                </span>
+              </span>
+              <span className="pmods">
+                {mg.length ? mg.map((u) => <span key={u.email} className="pmod"><Icon name="user" size={16} /><span className="pmodname">{u.name || u.email}</span><span className="pemail">{u.email}</span></span>)
+                  : <span className="muted small nomods">{r._new ? 'New store' : 'No store manager yet'}</span>}
+              </span>
+              <span className="pedit"><label className={'activetoggle' + (r.active ? ' on' : '')}><input type="checkbox" checked={r.active} onChange={(e) => upd(i, 'active', e.target.checked)} />
+                <span className="status"><i />{r.active ? 'Active' : 'Inactive'}</span></label></span>
+            </article>)
+        })}
+      </div>
+      <div className="actions"><button className="primary" onClick={save}><Icon name="check" /> Save stores</button></div>
+      {m && <p className={m.err ? 'error' : 'ok'}>{m.err || m.ok}</p>}
+      <p className="muted small">A store code can’t be changed once saved. Inactive stores stay in the history but no longer appear for new orders or scorecards.</p>
     </section>
   )
 }

@@ -588,3 +588,24 @@ label { min-width: 0; }
 .ofields label { margin: 0; flex: 1 1 170px; max-width: 260px; }
 @media (max-width: 760px) { .ofields label { max-width: none; flex: 1 1 140px; } .ofilterbar .seg { width: auto; } }
 @media (max-width: 520px) { .ofilterbar .seg button { padding: 7px 10px; font-size: 13px; } .ofilterbtns { margin-left: 0; } .filterbtn { padding: 7px 10px; } }
+.storerow { grid-template-columns: 44px minmax(220px, 1.3fr) minmax(220px, 1.6fr) auto; }
+.storeav { background: var(--ink); color: #fff; border-color: var(--ink); font-size: 13px; }
+.storefields { display: flex; gap: 8px; } .storefields input { margin: 0; } .storefields .codein { width: 90px; flex: none; text-transform: uppercase; font-weight: 800; }
+.storerow .pmod .pemail { font-size: 12px; } .storerow .pmodname { width: auto; flex: none; }
+@media (max-width: 760px) { .storerow { grid-template-columns: 44px 1fr; } }
+/* greeting lives in the top bar, above the red line */
+.topright { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.greetslot .greet { margin: 0; text-align: right; }
+.greetslot .greet h2 { font-size: 20px; line-height: 1.1; }
+.greetslot .greetsub { justify-content: flex-end; margin-top: 2px; }
+.greetslot .greetmail { font-size: 13px; }
+@media (max-width: 760px) {
+  .top { flex-wrap: wrap; row-gap: 8px; }
+  .topright { width: 100%; justify-content: space-between; }
+  .greetslot .greet { text-align: left; } .greetslot .greetsub { justify-content: flex-start; }
+  .greetslot .greet h2 { font-size: 17px; }
+}
+.greetslot .greet h2 { font-size: 16px; letter-spacing: 1px; font-weight: 900; }
+.greetslot .greetmail { font-size: 12px; }
+.greetslot .role { font-size: 11px; }
+@media (max-width: 760px) { .greetslot .greet h2 { font-size: 15px; } }

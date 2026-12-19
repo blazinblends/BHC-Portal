@@ -10,7 +10,7 @@ export default function Admin({ ref_, reloadRef, ro }) {
       <div className="row">
         <h2 className="settingstitle"><Icon name="settings" size={24} /> Settings</h2>
         <div className="seg">
-          {[['pars', 'Store PARs'], ['products', 'Products'], ['stores', 'Stores'], ['cost', 'Ingredient Cost'], ].map(([k, l]) => (
+          {[['pars', 'Store PARs'], ['products', 'Products'], ['cost', 'Ingredient Cost'], ].map(([k, l]) => (
             <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>
           ))}
         </div>
@@ -18,7 +18,6 @@ export default function Admin({ ref_, reloadRef, ro }) {
       <fieldset disabled={ro} className={'plain' + (ro ? ' ro' : '')}>
       {tab === 'pars' && <Pars ref_={ref_} reloadRef={reloadRef} />}
       {tab === 'products' && <Products ref_={ref_} reloadRef={reloadRef} />}
-      {tab === 'stores' && <Stores ref_={ref_} reloadRef={reloadRef} />}
       </fieldset>
       {tab === 'cost' && <IngredientCost ref_={ref_} ro={ro} reloadRef={reloadRef} />}
     </section>
@@ -103,38 +102,3 @@ function Products({ ref_, reloadRef }) {
   )
 }
 
-function Stores({ ref_, reloadRef }) {
-  const [rows, setRows] = useState(() => ref_.stores.map((s) => ({ ...s, _new: false })))
-  const [m, setM] = useState(null)
-  const upd = (i, k, val) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: val } : r)))
-  async function save() {
-    try {
-      const clean = rows.filter((r) => r.code.trim()).map((r) => ({ code: r.code.trim().toUpperCase(), name: r.name.trim(), active: r.active, sort: Number(r.sort) || 0 }))
-      check(await sb.from('stores').upsert(clean))
-      await reloadRef(); setM({ ok: 'Stores saved' })
-    } catch (e) { setM({ err: e.message }) }
-  }
-  return (
-    <>
-      <div className="scroll"><table className="grid">
-        <thead><tr><th>#</th><th>Code</th><th className="left">Store name</th><th>Active</th></tr></thead>
-        <tbody>
-          {rows.map((r, i) => (
-            <tr key={i}>
-              <td><input className="num sm" type="number" value={r.sort} onChange={(e) => upd(i, 'sort', e.target.value)} /></td>
-              <td><input className="sm" value={r.code} disabled={!r._new} onChange={(e) => upd(i, 'code', e.target.value)} /></td>
-              <td className="left"><input value={r.name} onChange={(e) => upd(i, 'name', e.target.value)} /></td>
-              <td><input type="checkbox" checked={r.active} onChange={(e) => upd(i, 'active', e.target.checked)} /></td>
-            </tr>
-          ))}
-        </tbody>
-      </table></div>
-      <div className="actions">
-        <button onClick={() => setRows([...rows, { code: '', name: '', active: true, sort: rows.length + 1, _new: true }])}>+ Add store</button>
-        <button className="primary" onClick={save}>Save stores</button>
-      </div>
-      <p className="muted small">After adding a store, set its PARs in "Store PARs" and add its manager in "Users".</p>
-      <Msg m={m} />
-    </>
-  )
-}

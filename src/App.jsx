@@ -5,14 +5,14 @@ import { sb, loadRef } from './lib.js'
 import Login from './pages/Login.jsx'
 import NewOrder from './pages/NewOrder.jsx'
 import MyOrders from './pages/MyOrders.jsx'
-import Orders, { SummaryBoard } from './pages/Board.jsx'
+import Orders from './pages/Board.jsx'
 import ProductionList from './pages/ProductionList.jsx'
 import Stock from './pages/Stock.jsx'
 import Admin from './pages/Admin.jsx'
 import Receipt from './pages/Receipt.jsx'
 import Deliveries from './pages/Deliveries.jsx'
 import Analytics from './pages/Analytics.jsx'
-import { Desktop, Menu, Access, Greeting, loadWorkspace } from './Workspace.jsx'
+import { Desktop, Menu, Access, Greeting, Stores, loadWorkspace } from './Workspace.jsx'
 import Evaluations from './modules/Evaluations.jsx'
 
 function useHash() {
@@ -67,16 +67,18 @@ export default function App() {
   const tabs = []
   if (me.store_code) tabs.push(['order', 'New Order'], ['mine', 'My Orders'])
   if (me.is_driver && !me.is_admin) tabs.push(['deliveries', 'My Deliveries'])
-  if (prod || ro) tabs.push(['orders', 'Orders'], ['board', 'Summary Board'], ['production', 'Production List'], ['stock', 'Production Stock'])
+  if (prod || ro) tabs.push(['orders', 'Orders'], ['production', 'Production List'], ['stock', 'Production Stock'])
   if (me.is_admin || ro) tabs.push(['analytics', 'Analytics'])
   // module settings open from the gear in the top bar (module admins only)
   if (me.is_admin) tabs.push(['admin', 'Settings', true])
 
-  const [page, arg] = hash.split('/')
+  const [page0, arg] = hash.split('/')
+  const page = page0 === 'board' || page0 === 'prepare' ? 'orders' : page0   // old links
   if (page === 'receipt') return <Receipt id={decodeURIComponent(arg || '')} ref_={ref} />
   // workspace screens; any old Production link (#board, #order…) still opens Production & Logistics
   const canProd = ws.mine.includes('production')
   const view = page === 'workspace' && me.is_ws_admin ? 'workspace'
+    : page === 'stores' && me.is_ws_admin ? 'stores'
     : page === 'eval' && ws.mine.includes('evaluations') ? 'evaluations'
     : canProd && (page === 'prod' || tabs.some((t) => t[0] === page)) ? 'production' : 'home'
   const current = tabs.find((t) => t[0] === page) ? page : tabs[0]?.[0]
@@ -106,17 +108,23 @@ export default function App() {
           <a href="#home" className="brandlink" aria-label="Go to desktop"><img src="/logo.png" alt="BHC" /></a>
           <div>
             <div className="b1">BLAZIN' HOT CHICKEN</div>
-            <div className="b2">{view === 'production' ? 'Production & Logistics' : view === 'evaluations' ? 'Evaluations' : view === 'workspace' ? 'Workspace · Users & Permissions' : 'Workspace'}</div>
+            <div className="b2">{view === 'production' ? 'Production & Logistics' : view === 'evaluations' ? 'Evaluations' : view === 'workspace' ? 'Workspace · Users & Permissions' : view === 'stores' ? 'Workspace · Stores' : 'Workspace'}</div>
           </div>
+        </div>
+        <div className="topright">
+        <div id="greetslot" className="greetslot">
+          {view !== 'evaluations' && <Greeting me={me} roles={view === 'production' ? roles : view === 'home' && me.is_ws_admin ? ['Master account'] : []} />}
         </div>
         <div id="topslot" className="topslot">
           {view === 'production' && me.is_admin && (
             <a href="#admin" className={'gearbtn' + (current === 'admin' ? ' on' : '')} aria-label="Production & Logistics settings" title="Settings"><Icon name="settings" size={22} /></a>)}
         </div>
+        </div>
       </header>
       <Menu open={menu} onClose={() => setMenu(false)} me={me} ws={ws} current={view === 'home' ? 'home' : view} onPassword={changePassword} />
       {view === 'home' && <main><Desktop me={me} ws={ws} /></main>}
       {view === 'workspace' && <main><Access ws={ws} reloadWs={reloadWs} ref_={ref} /></main>}
+      {view === 'stores' && <main><Stores ref_={ref} reloadRef={reloadRef} /></main>}
       {view === 'evaluations' && <Evaluations me={me} ref_={ref} route={hash.split('/').slice(1)} />}
       {view === 'production' && <>
         <nav className="tabs">
@@ -127,12 +135,10 @@ export default function App() {
         </nav>
         {ro && <div className="viewbar"><Icon name="eye" /> View only — you can see everything, but changes are made by Production &amp; Logistics management.</div>}
         <main>
-          {current !== 'admin' && <Greeting me={me} roles={roles} />}
           {current === 'deliveries' && <Deliveries {...props} />}
           {current === 'order' && <NewOrder {...props} />}
           {current === 'mine' && <MyOrders {...props} />}
           {current === 'orders' && <Orders {...props} />}
-          {current === 'board' && <SummaryBoard {...props} />}
           {current === 'production' && <ProductionList {...props} />}
           {current === 'stock' && <Stock {...props} />}
           {current === 'analytics' && <Analytics {...props} />}

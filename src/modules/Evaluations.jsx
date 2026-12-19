@@ -100,7 +100,8 @@ const partial = (scores) => {
 
 export default function Evaluations({ me, ref_, route }) {
   const [slot, setSlot] = useState(null)
-  useEffect(() => { setSlot(document.getElementById('topslot')) }, [])
+  const [gslot, setGslot] = useState(null)
+  useEffect(() => { setSlot(document.getElementById('topslot')); setGslot(document.getElementById('greetslot')) }, [])
   const [role, setRole] = useState(undefined)
   const [myStore, setMyStore] = useState(null)
   const [err, setErr] = useState('')
@@ -131,11 +132,11 @@ export default function Evaluations({ me, ref_, route }) {
         <a href="#home" className="backdesk" aria-label="Back to desktop"><Icon name="grid" /> <span>Desktop</span></a>
         {tabs.filter((t) => !t[2]).map(([k, l]) => <a key={k} href={'#eval/' + k} className={k === cur || (cur === 'card' && k === 'list') ? 'on' : ''}>{l}</a>)}
       </nav>
+      {gslot && createPortal(<Greeting me={me} roles={[role ? { admin: 'Admin', evaluator: 'Evaluator', viewer: 'Viewer' }[role] : `Store Manager · ${myStore}`]} />, gslot)}
       {role === 'admin' && slot && createPortal(
         <a href="#eval/settings" className={'gearbtn' + (cur === 'settings' ? ' on' : '')} aria-label="Evaluations settings" title="Settings"><Icon name="settings" size={22} /></a>, slot)}
       {!readAll && <div className="viewbar"><Icon name="eye" /> You see your store's scorecards. You can mark them as read and leave a comment.</div>}
       <main>
-        {cur !== 'card' && cur !== 'settings' && <Greeting me={me} roles={[role ? { admin: 'Admin', evaluator: 'Evaluator', viewer: 'Viewer' }[role] : `Store Manager · ${myStore}`]} />}
         {cur === 'list' && <List {...ctx} />}
         {cur === 'new' && <NewCard {...ctx} />}
         {cur === 'card' && <Card {...ctx} id={Number(id)} />}
