@@ -746,3 +746,4 @@ label { min-width: 0; }
 .progress { background: #fff; border: 1.5px solid var(--line); }
 .progress.complete { background: var(--green-l); border-color: var(--green); }
 button.primary:disabled { background: #d9d3c7; border-color: #d9d3c7; color: #fff; cursor: not-allowed; }
+.storerow { grid-template-columns: 44px minmax(200px, 1.2fr) minmax(220px, 1.6fr) auto; } .permcard .pmod { display: flex; align-items: center; gap: 8px; }

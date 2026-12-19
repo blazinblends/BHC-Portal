@@ -230,7 +230,7 @@ function NewCard({ ref_ }) {
       const { data: p } = await sb.from('evaluations').select('period_end').eq('store_code', f.store).not('period_end', 'is', null).order('period_end', { ascending: false }).limit(1)
       const sug = suggestPeriod(p?.[0]?.period_end)
       setHint(sug)
-      setF((x) => ({ ...x, manager: x.manager || m?.[0]?.manager_name || '', from: sug.from, to: sug.to }))
+      setF((x) => ({ ...x, manager: x.manager || ref_.stores.find((st) => st.code === f.store)?.manager_name || m?.[0]?.manager_name || '', from: sug.from, to: sug.to }))
     })()
   }, [f.store])
   async function start() {
