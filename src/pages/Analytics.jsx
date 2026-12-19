@@ -178,7 +178,7 @@ export default function Analytics({ ref_ }) {
         </div>
 
         <div className="chartcard">
-          <div className="row"><h3>Store × item table</h3><button onClick={csv}><Icon name="download" /> Download CSV</button></div>
+          <div className="row"><h3>Store × item table</h3><button onClick={csv}>Download CSV</button></div>
           <div className="scroll">
             <table className="grid matrix">
               <thead><tr><th className="left">Store</th>{prodsShown.map((p) => <th key={p.id}>{p.name.replace(' Concentrate', '').replace(' Seasoning', '')}</th>)}<th>Total</th></tr></thead>

@@ -82,7 +82,7 @@ export default function Photos({ evalId, paths = [], editable, onChange }) {
         </span>))}
       {busy > 0 && <span className="thumb uploading">Uploading…</span>}
       {editable && paths.length < MAX_PHOTOS && !busy && <>
-        <button type="button" className="small addphoto" onClick={() => input.current?.click()}><Icon name="camera" size={15} /> Add photo</button>
+        <button type="button" className="small addphoto" onClick={() => input.current?.click()}>Add photo</button>
         <input ref={input} type="file" accept="image/*" multiple hidden onChange={(x) => { add(x.target.files); x.target.value = '' }} />
       </>}
       {big && <div className="lightbox" onClick={() => setBig(null)}><img src={big} alt="Photo" /><button className="lbx" aria-label="Close"><Icon name="x" /></button></div>}

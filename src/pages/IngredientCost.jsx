@@ -105,7 +105,7 @@ function IngredientCard({ ing, prices, latest, editing: startEditing, onDone, ro
           <label>Weight of 1 cup (oz)</label>
           <div className="inline"><input className="num" type="number" min="0" step="any" value={edit.cup_weight_oz ?? ''} onChange={(e) => setEdit({ ...edit, cup_weight_oz: e.target.value })} /><span className="muted small">needed when you buy by {ek === 'v' ? 'volume' : 'weight'} but a recipe measures by {ek === 'v' ? 'weight' : 'cups'}</span></div>
         </>}
-        <div className="actions"><button onClick={() => (ing.id ? setEdit(null) : onDone())}>Cancel</button><button className="primary" onClick={saveIng}><Icon name="check" /> Save</button></div>
+        <div className="actions"><button onClick={() => (ing.id ? setEdit(null) : onDone())}>Cancel</button><button className="primary" onClick={saveIng}>Save</button></div>
         <Msg m={m} />
       </div>
     )
@@ -135,7 +135,7 @@ function IngredientCard({ ing, prices, latest, editing: startEditing, onDone, ro
             <label>Invoice #<input value={buy.invoice} onChange={(e) => setBuy({ ...buy, invoice: e.target.value })} /></label>
           </div>
           {buy.price !== '' && Number(ing.pack_qty) > 0 && <p className="small">= {money((Number(buy.price) * (1 + Number(buy.tax_pct || 0) / 100)) / Number(ing.pack_qty), 3)} / {unitLabel(ing.pack_unit)}</p>}
-          <div className="actions"><button onClick={() => setBuy(null)}>Cancel</button><button className="primary" onClick={savePrice}><Icon name="check" /> Save price</button></div>
+          <div className="actions"><button onClick={() => setBuy(null)}>Cancel</button><button className="primary" onClick={savePrice}>Save price</button></div>
         </div>
       ) : (
         <div className="actions">
@@ -180,7 +180,7 @@ function Recipes({ d, ref_, reload, reloadRef, ro }) {
             <label>Type<select value={adding.category} onChange={(e) => setAdding({ ...adding, category: e.target.value })}><option>Seasoning</option><option>Sauce</option></select></label>
           </div>
           <p className="muted small">This adds the item everywhere in the portal (orders, Production List, stock) with PAR 0, and creates its empty recipe.</p>
-          <div className="actions"><button onClick={() => setAdding(null)}>Cancel</button><button className="primary" onClick={addItem}><Icon name="check" /> Add item</button></div>
+          <div className="actions"><button onClick={() => setAdding(null)}>Cancel</button><button className="primary" onClick={addItem}>Add item</button></div>
         </div>
       ) : null)}
       <div className="row listtools">
@@ -243,7 +243,7 @@ function RecipeCard({ p, d, reload, ro }) {
             </tr>))}
         </tbody></table>
         <div className="actions"><button className="small" onClick={() => setEdit({ ...edit, lines: [...edit.lines, { ingredient_id: '', qty: '', unit: 'lb' }] })}>+ Ingredient</button></div>
-        <div className="actions"><button onClick={() => setEdit(null)}>Cancel</button><button className="primary" onClick={save}><Icon name="check" /> Save recipe</button></div>
+        <div className="actions"><button onClick={() => setEdit(null)}>Cancel</button><button className="primary" onClick={save}>Save recipe</button></div>
       </> : <>
         {base && <div className="inline scaler"><label>Show amounts for<input className="num sm" type="number" min="1" step="1" value={make} placeholder={String(base)} onChange={(e) => setMake(e.target.value)} /></label><span>{unit}s</span>
           {[2, 4, 6, 8, 10, 12, 14].filter(() => p.unit === 'Bag').map((x) => <button key={x} className={'small' + (n === x ? ' on' : '')} onClick={() => setMake(String(x))}>{x}</button>)}</div>}

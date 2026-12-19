@@ -73,7 +73,7 @@ export default function ProductionList({ me, ro }) {
     <section className="plpage">
       <div className="row">
         <h2>Production List</h2>
-        <button onClick={() => print()}><Icon name="printer" /> Print</button>
+        <button onClick={() => print()}>Print</button>
       </div>
       <div className="plstats">
         <div className="plstat main"><span>To produce</span><b>{rows.reduce((s, r) => s + finalQty(r), 0)}</b><small>units</small></div>
@@ -85,7 +85,7 @@ export default function ProductionList({ me, ro }) {
       <p className="muted">Open orders = orders still <b>Submitted</b>. Produce = PAR − (on hand − open orders), rounded up to an even number of units. Production stock goes down automatically when an order is marked Prepared, and goes up when a product is marked Done below (it adds the approved number: the suggested one, unless the admin changed it). Only the admin can change a number or undo a Done; last manual count {counted ? fmt(counted) : '—'}.</p></details>
 
       <div className="plcard">
-      <div className="plcardhead"><span className="plnum">1</span><div><h3>What to produce</h3><span className="muted small">Today's list, approved by the admin</span></div></div>
+      <div className="plcardhead"><div><h3>What to produce</h3><span className="muted small">Today's list, approved by the admin</span></div></div>
       <div className="scroll"><table className="grid pltable">
         <thead><tr><th className="left">Product</th><th className="hide-sm">Open orders</th><th>Suggested</th><th>PRODUCE<br /><span className="small muted">(approved)</span></th><th className="hide-sm">Extra (even batch)</th><th className="noprint">{canMake ? 'Done → adds to stock' : 'Produced today'}</th></tr></thead>
         <tbody>
@@ -106,7 +106,7 @@ export default function ProductionList({ me, ro }) {
                 <td className="muted hide-sm">{r.produce - need || ''}</td>
                 <td className="noprint left">
                   {canMake && !batches.some((b) => b.product_id === r.product_id) && finalQty(r) > 0 &&
-                    <button className="small primary" onClick={() => addBatch(r)}><Icon name="check" /> Done</button>}
+                    <button className="small primary" onClick={() => addBatch(r)}>Done</button>}
                   {batches.filter((b) => b.product_id === r.product_id).map((b) => (
                     <span key={b.id} className="batch donechip"><Icon name="done" size={14} /> {b.qty} done at {new Date(b.at).toLocaleTimeString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' })}
                       {me?.is_admin && !ro && <button className="link small" onClick={() => undoBatch(b)}> undo</button>}</span>))}
@@ -121,11 +121,11 @@ export default function ProductionList({ me, ro }) {
 
       {canMake && <div className="submitbar noprint">
         <div className="big">{rows.filter((r) => !batches.some((b) => b.product_id === r.product_id)).reduce((s, r) => s + finalQty(r), 0)} units to add</div>
-        <button className="primary" onClick={allDone}><Icon name="check" /> Mark list as produced</button>
+        <button className="primary" onClick={allDone}>Mark list as produced</button>
       </div>}
 
       <div className="plcard">
-      <div className="plcardhead"><span className="plnum">2</span><div><h3>Production stock vs PAR</h3><span className="muted small">Where each product stands, before and after today’s production</span></div></div>
+      <div className="plcardhead"><div><h3>Production stock vs PAR</h3><span className="muted small">Where each product stands, before and after today’s production</span></div></div>
       <div className="scroll"><table className="grid pltable">
         <thead><tr><th className="left">Product</th><th>PAR</th><th>On hand</th><th>Open orders</th><th>Left after orders</th><th>Produce</th><th>After production</th><th className="left">Status now</th></tr></thead>
         <tbody>

@@ -60,7 +60,7 @@ function Filters({ show, setShow, from, setFrom, to, setTo, onRefresh, active = 
           <label>To<input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></label>
           {children}
         </div>
-        {n > 0 && <button className="link small" onClick={() => { setFrom(''); setTo(''); onClear && onClear() }}><Icon name="x" size={14} /> Clear filters</button>}
+        {n > 0 && <button className="link small" onClick={() => { setFrom(''); setTo(''); onClear && onClear() }}>Clear filters</button>}
       </div>}
     </div>
   )
@@ -115,15 +115,15 @@ export default function Orders({ me, ref_, ro }) {
         <div className="olist">
           {shown.map((o) => (
             <OrderRow key={o.id} o={o} ref_={ref_}>
-              {BACK[o.status] && can(BACK[o.status][1]) && <button className="small" onClick={() => setStatus(o, BACK[o.status][0])}><Icon name="left" /> {BACK[o.status][0]}</button>}
-              {NEXT[o.status] && can(NEXT[o.status][1]) && <button className="small primary" onClick={() => setStatus(o, NEXT[o.status][0])}>Mark {NEXT[o.status][0]} <Icon name="right" /></button>}
-              {['Shipped', 'Delivered', 'Received', 'Closed'].includes(o.status) && <a className="btn small" href={'#receipt/' + encodeURIComponent(o.id)} target="_blank"><Icon name="printer" /> Receipt</a>}
+              {BACK[o.status] && can(BACK[o.status][1]) && <button className="small" onClick={() => setStatus(o, BACK[o.status][0])}>Back to {BACK[o.status][0]}</button>}
+              {NEXT[o.status] && can(NEXT[o.status][1]) && <button className="small primary" onClick={() => setStatus(o, NEXT[o.status][0])}>Mark {NEXT[o.status][0]}</button>}
+              {['Shipped', 'Delivered', 'Received', 'Closed'].includes(o.status) && <a className="btn small" href={'#receipt/' + encodeURIComponent(o.id)} target="_blank">Receipt</a>}
               {!ro && me.is_admin && ['Submitted', 'Prepared', 'Shipped', 'Delivered'].includes(o.status) && <>
                 <button className="small" onClick={async () => { if (await ask.confirm(`Close ${o.id} now, without the store confirming it?`)) setStatus(o, 'Closed') }}>Close</button>
                 {['Submitted', 'Prepared'].includes(o.status) && <button className="small" onClick={() => setEditing(o)}><Icon name="edit" /> Edit</button>}
-                {o.status !== 'Delivered' && <button className="small danger" onClick={() => cancel(o)}><Icon name="x" /> Cancel</button>}
+                {o.status !== 'Delivered' && <button className="small danger" onClick={() => cancel(o)}>Cancel</button>}
               </>}
-              {!ro && me.is_admin && o.status === 'Cancelled' && <button className="small" onClick={() => run('restore_order', { p_order: o.id })}><Icon name="undo" /> Restore</button>}
+              {!ro && me.is_admin && o.status === 'Cancelled' && <button className="small" onClick={() => run('restore_order', { p_order: o.id })}>Restore</button>}
             </OrderRow>
           ))}
         </div>
@@ -231,7 +231,7 @@ function EditDialog({ o, ref_, onClose, onSaved }) {
           </tbody>
         </table></div>
         <label>Edit reason<input value={reason} onChange={(e) => setReason(e.target.value)} /></label>
-        <div className="actions"><button onClick={onClose}>Cancel</button><button className="primary" onClick={save}><Icon name="check" /> Save</button></div>
+        <div className="actions"><button onClick={onClose}>Cancel</button><button className="primary" onClick={save}>Save</button></div>
       </div>
     </div>
   )

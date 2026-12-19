@@ -28,7 +28,7 @@ export default function Deliveries({ ref_ }) {
 
   return (
     <section>
-      <div className="row"><h2>My Deliveries</h2><button onClick={load}><Icon name="refresh" /> Refresh</button></div>
+      <div className="row"><h2>My Deliveries</h2><button onClick={load}>Refresh</button></div>
       <div className="loadbar">
         <div><div className="big">{toDeliver.length}</div><div className="muted small">stops</div></div>
         <div><div className="big">{count('Bag')}</div><div className="muted small">bags</div></div>
@@ -38,8 +38,8 @@ export default function Deliveries({ ref_ }) {
       <div className="cards">
         {toDeliver.map((o) => (
           <OrderCard key={o.id} o={o} ref_={ref_}>
-            <a className="btn" href={'#receipt/' + encodeURIComponent(o.id)} target="_blank"><Icon name="printer" /> Receipt</a>
-            <button className="primary" onClick={() => deliver(o)}><Icon name="check" /> Mark DELIVERED</button>
+            <a className="btn" href={'#receipt/' + encodeURIComponent(o.id)} target="_blank">Receipt</a>
+            <button className="primary" onClick={() => deliver(o)}>Mark DELIVERED</button>
           </OrderCard>
         ))}
       </div>

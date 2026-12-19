@@ -182,8 +182,8 @@ function List({ ref_, readAll, canScore, me, isAdmin }) {
         {draftList.map((r) => (
           <div key={r.id} className="draftrow">
             <div><b>{r.store_code} · {storeName(r.store_code)}</b><div className="muted small">{periodLabel(r.period_start, r.period_end)} · visit {dmy(r.eval_date)} · Manager: {r.manager_name || '—'}{r.evaluator_email !== me.email ? ' · By ' + (r.evaluator_name || r.evaluator_email) : ''}</div></div>
-            <div className="actions"><button className="small danger" onClick={() => delDraft(r)} aria-label={'Delete draft for ' + r.store_code}><Icon name="x" size={14} /> Delete</button>
-              <a className="btn small primary" href={'#eval/card/' + r.id}>Continue <Icon name="right" size={14} /></a></div>
+            <div className="actions"><button className="small danger" onClick={() => delDraft(r)} aria-label={'Delete draft for ' + r.store_code}>Delete</button>
+              <a className="btn small primary" href={'#eval/card/' + r.id}>Continue</a></div>
           </div>))}
       </div>}
       {(readAll || canScore) && <div className="filters">
@@ -248,7 +248,7 @@ function NewCard({ ref_ }) {
     <section className="narrow">
       <h2>New scorecard</h2>
       <div className="plcard detailscard">
-      <div className="plcardhead"><span className="plnum">1</span><div><h3>Scorecard details</h3><span className="muted small">Store, period, visit and manager</span></div></div>
+      <div className="plcardhead"><div><h3>Scorecard details</h3><span className="muted small">Store, period, visit and manager</span></div></div>
       <div className="detailsbody">
         <label>Store<select value={f.store} onChange={(e) => setF({ ...f, store: e.target.value, manager: '', from: '', to: '' })}><option value="">Choose…</option>
           {ref_.stores.filter((s) => s.active !== false).map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>
@@ -262,7 +262,7 @@ function NewCard({ ref_ }) {
         </div>
       </div>
       <div className="plcardfoot"><span className="muted small">Saved as a draft while you walk the store. The store sees it only after you submit it.</span>
-        <button className="primary" onClick={start}>Start scorecard <Icon name="right" /></button></div>
+        <button className="primary" onClick={start} disabled={!(f.store && f.from && f.to && f.date && f.manager.trim())}>Start scorecard</button></div>
       </div>
       {err && <p className="error">{err}</p>}
     </section>
@@ -375,7 +375,7 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
         <div className={'bigtotal ' + totalBand(total).cls}><div>{total == null ? '—' : total.toFixed(1)}<span>%</span></div><Band b={totalBand(total)} /></div>
       </div>
       <div className="plcard detailscard">
-        <div className="plcardhead"><span className="plnum"><Icon name="clipboard" size={16} /></span><div><h3>Scorecard details</h3><span className="muted small">{editable ? 'Changes are saved automatically' : 'Store, period, visit and manager'}</span></div></div>
+        <div className="plcardhead"><div><h3>Scorecard details</h3><span className="muted small">{editable ? 'Changes are saved automatically' : 'Store, period, visit and manager'}</span></div></div>
         <div className="detailsbody">
           {editable ? <>
             <PeriodPicker from={e.period_start} to={e.period_end} onChange={setPeriod} />
@@ -457,8 +457,8 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
           <div className="small muted">{saving === 'Saving…' ? 'Saving…' : 'Everything you type is saved automatically.'}</div>
           <div className="actions">
             <button className="link small dellink" onClick={del}>Delete</button>
-            <button onClick={saveDraft}><Icon name="done" size={16} /> Save for later</button>
-            <button className={'primary' + (p.done < p.of ? ' notready' : '')} aria-disabled={p.done < p.of} onClick={submit}><Icon name="check" /> Submit</button>
+            <button onClick={saveDraft}>Save for later</button>
+            <button className={'primary' + (p.done < p.of ? ' notready' : '')} aria-disabled={p.done < p.of} onClick={submit}>Submit</button>
           </div>
         </div>
       </> : <>
@@ -469,13 +469,13 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
           {e.manager_comment && <p className="aspectnote">“{e.manager_comment}”</p>}
           {myStore === e.store_code && !canScore && <>
             <label>Your comment (optional)<textarea rows="2" value={ack} onChange={(x) => setAck(x.target.value)} placeholder="Anything you want management to know" /></label>
-            <div className="actions"><button className="primary" onClick={acknowledge}><Icon name="check" /> {e.ack_at ? 'Update comment' : 'Mark as read'}</button></div>
+            <div className="actions"><button className="primary" onClick={acknowledge}>{e.ack_at ? 'Update comment' : 'Mark as read'}</button></div>
           </>}
         </div>}
         <div className="actions noprint">
-          <button onClick={() => print()}><Icon name="printer" /> Print</button>
-          {isAdmin && e.status === 'submitted' && <button onClick={reopen}><Icon name="undo" /> Reopen</button>}
-          {isAdmin && <button className="danger" onClick={del}><Icon name="x" /> Delete</button>}
+          <button onClick={() => print()}>Print</button>
+          {isAdmin && e.status === 'submitted' && <button onClick={reopen}>Reopen</button>}
+          {isAdmin && <button className="danger" onClick={del}>Delete</button>}
         </div>
       </>}
       <History evalId={id} />
@@ -753,7 +753,7 @@ function Aspects() {
         <div><div className={'big ' + (gap === 0 ? 'up' : 'down')}>{sum}%</div>
           <div className="small muted">{gap === 0 ? 'Adds up to 100%' : gap > 0 ? `${gap}% missing` : `${-gap}% too much`}</div></div>
         <div className="actions"><button onClick={() => setRows([...rows, { name: '', description: '', weight: '', active: true, kind: 'deviations', pts_per_unit: 1 }])}>+ Aspect</button>
-          <button className="primary" onClick={save}><Icon name="check" /> Save</button></div>
+          <button className="primary" onClick={save}>Save</button></div>
       </div>
       {m && <p className={m.err ? 'error' : 'ok'}>{m.err || m.ok}</p>}
     </>

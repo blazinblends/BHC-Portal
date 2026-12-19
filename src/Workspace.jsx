@@ -253,7 +253,7 @@ export function Access({ ws, reloadWs, ref_ }) {
               <span className="pacct">{accts[u.email]
                 ? <><span className="acctok"><Icon name="done" size={15} /> Password created</span>
                     <span className="pemail">{accts[u.email].last_sign_in_at ? 'Last sign-in ' + new Date(accts[u.email].last_sign_in_at).toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', year: 'numeric' }) : 'Never signed in'}</span>
-                    {!u.is_ws_admin && <button className="link small" onClick={() => reset(u)}><Icon name="key" size={13} /> Reset password</button>}</>
+                    {!u.is_ws_admin && <button className="link small" onClick={() => reset(u)}>Reset password</button>}</>
                 : <><span className="acctno"><Icon name="lock" size={14} /> No password yet</span><span className="pemail">Hasn’t created an account</span></>}</span>
               <span className="pedit">{!u.is_ws_admin && <button className="small editbtn" onClick={() => openEdit(u)} aria-label={'Edit ' + (u.name || u.email)}><Icon name="edit" size={15} /> Edit</button>}</span>
             </article>)
@@ -303,11 +303,11 @@ export function Access({ ws, reloadWs, ref_ }) {
                 <label className={'activetoggle' + (card.active ? ' on' : '')}><input type="checkbox" checked={card.active} onChange={(e) => setCard({ ...card, active: e.target.checked })} />
                   <span className="status"><i />{card.active ? 'Active — can sign in' : 'Inactive — can’t sign in'}</span></label>
                 {accts[card.email]
-                  ? <span className="pwok"><Icon name="done" size={15} /> Password created · <button className="link small" onClick={() => reset(users.find((u) => u.email === card.email))}><Icon name="key" size={14} /> Reset</button></span>
+                  ? <span className="pwok"><Icon name="done" size={15} /> Password created · <button className="link small" onClick={() => reset(users.find((u) => u.email === card.email))}>Reset</button></span>
                   : <span className="muted small">No password yet</span>}
               </div>
             </>}
-            <div className="actions permfoot"><button onClick={() => setCard(null)}>Cancel</button><button className="primary" onClick={save}><Icon name="check" /> {card.isNew ? 'Add person' : 'Save changes'}</button></div>
+            <div className="actions permfoot"><button onClick={() => setCard(null)}>Cancel</button><button className="primary" onClick={save}>{card.isNew ? 'Add person' : 'Save changes'}</button></div>
           </div>
         </div>
       )}
@@ -361,7 +361,7 @@ export function Stores({ ref_, reloadRef }) {
             </article>)
         })}
       </div>
-      <div className="actions"><button className="primary" onClick={save}><Icon name="check" /> Save stores</button></div>
+      <div className="actions"><button className="primary" onClick={save}>Save stores</button></div>
       {m && <p className={m.err ? 'error' : 'ok'}>{m.err || m.ok}</p>}
       <p className="muted small">A store code can’t be changed once saved. Inactive stores stay in the history but no longer appear for new orders or scorecards.</p>
     </section>

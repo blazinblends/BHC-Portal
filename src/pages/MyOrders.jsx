@@ -38,7 +38,7 @@ export default function MyOrders({ me, ref_ }) {
         {list.map((o) => (
           <OrderCard key={o.id} o={o} ref_={ref_} showStore={false}>
             {o.status === 'Shipped' && <span className="muted small"><Icon name="truck" /> On its way — the driver will mark it Delivered.</span>}
-            {o.status === 'Delivered' && <button className="primary" onClick={() => receive(o)}><Icon name="check" /> Mark RECEIVED</button>}
+            {o.status === 'Delivered' && <button className="primary" onClick={() => receive(o)}>Mark RECEIVED</button>}
             {o.status === 'Cancelled' && <span className="error small">Cancelled by management</span>}
           </OrderCard>
         ))}

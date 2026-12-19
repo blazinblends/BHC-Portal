@@ -16,7 +16,7 @@ export default function Receipt({ id, ref_ }) {
   const lines = o.order_lines.filter((l) => l.final_qty > 0).sort((a, b) => p(a.product_id).sort - p(b.product_id).sort)
   return (
     <div className="receipt">
-      <div className="noprint actions"><button className="primary" onClick={() => print()}><Icon name="printer" /> Print</button></div>
+      <div className="noprint actions"><button className="primary" onClick={() => print()}>Print</button></div>
       <div className="rhead">
         <img src="/logo.png" alt="BHC" />
         <div>

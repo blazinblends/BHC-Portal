@@ -45,7 +45,7 @@ export default function Stock({ ref_, ro }) {
       <p className="muted">Finished backup stock at Westlake. It <b>goes down automatically</b> when an order is marked Prepared (and comes back if the order is moved back or cancelled), and <b>goes up automatically</b> when a finished batch is added in the Production List.
         {!ro && <> To correct it, count the shelf, type the real number under <b>Count</b> and save — only the products you type are changed.</>}</p></details>
       <div className="plcard">
-      <div className="plcardhead"><span className="plnum">1</span><div><h3>Stock on hand</h3><span className="muted small">{ro ? 'Finished stock at Westlake vs its PAR' : 'Count the shelf and type the real number to correct it'}</span></div></div>
+      <div className="plcardhead"><div><h3>Stock on hand</h3><span className="muted small">{ro ? 'Finished stock at Westlake vs its PAR' : 'Count the shelf and type the real number to correct it'}</span></div></div>
       <div className="scroll"><table className="grid pltable">
         <thead><tr><th className="left">Product</th><th>PAR</th><th>On hand</th>{!ro && <><th>Count</th><th>Difference</th></>}<th className="left">Status</th><th className="left">Last manual count</th></tr></thead>
         <tbody>
@@ -68,13 +68,13 @@ export default function Stock({ ref_, ro }) {
           })}
         </tbody>
       </table></div>
-      {!ro && <div className="plcardfoot"><span className="muted small">{entered.length ? `${entered.length} product(s) counted` : 'Only the products you type are changed'}</span><button className="primary" onClick={save}><Icon name="check" /> Save count</button></div>}
+      {!ro && <div className="plcardfoot"><span className="muted small">{entered.length ? `${entered.length} product(s) counted` : 'Only the products you type are changed'}</span><button className="primary" onClick={save}>Save count</button></div>}
       </div>
       {msg?.ok && <p className="ok">{msg.ok}</p>}
       {msg?.err && <p className="error">{msg.err}</p>}
 
       <div className="plcard">
-      <div className="plcardhead"><span className="plnum">2</span><div><h3>Recent movements</h3><span className="muted small">Last 40 changes to the stock</span></div></div>
+      <div className="plcardhead"><div><h3>Recent movements</h3><span className="muted small">Last 40 changes to the stock</span></div></div>
       <div className="scroll"><table className="grid pltable">
         <thead><tr><th className="left">When</th><th className="left">Product</th><th>Change</th><th className="left">Reason</th><th className="left">Order</th></tr></thead>
         <tbody>

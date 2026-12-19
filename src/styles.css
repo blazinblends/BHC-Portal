@@ -745,3 +745,4 @@ label { min-width: 0; }
 .aspect.todo > .aspecthead { background: #fafafa; }
 .progress { background: #fff; border: 1.5px solid var(--line); }
 .progress.complete { background: var(--green-l); border-color: var(--green); }
+button.primary:disabled { background: #d9d3c7; border-color: #d9d3c7; color: #fff; cursor: not-allowed; }
