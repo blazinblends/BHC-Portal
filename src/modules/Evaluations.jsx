@@ -247,19 +247,24 @@ function NewCard({ ref_ }) {
   return (
     <section className="narrow">
       <h2>New scorecard</h2>
-      <div className="ingcard stack">
+      <div className="plcard detailscard">
+      <div className="plcardhead"><span className="plnum">1</span><div><h3>Scorecard details</h3><span className="muted small">Store, period, visit and manager</span></div></div>
+      <div className="detailsbody">
         <label>Store<select value={f.store} onChange={(e) => setF({ ...f, store: e.target.value, manager: '', from: '', to: '' })}><option value="">Choose…</option>
           {ref_.stores.filter((s) => s.active !== false).map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>
         {f.store && <>
           <PeriodPicker key={f.store + (hint ? 1 : 0)} from={f.from} to={f.to} onChange={(a, b) => setF({ ...f, from: a, to: b })} />
           {hint?.note && <p className={'small ' + (hint.upToDate || hint.warn ? 'notice' : 'muted')}>{hint.note}</p>}
         </>}
-        <label>Visit date<input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></label>
-        <label>Store manager in charge<input value={f.manager} onChange={(e) => setF({ ...f, manager: e.target.value })} placeholder="Name of the manager being evaluated" /></label>
-        <p className="muted small">The scorecard is saved as a draft while you walk the store. The store sees it only after you submit it.</p>
-        <div className="actions"><button className="primary" onClick={start}>Start scorecard <Icon name="right" /></button></div>
-        {err && <p className="error">{err}</p>}
+        <div className="detailgrid">
+          <label>Visit date<input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></label>
+          <label>Store manager in charge<input value={f.manager} onChange={(e) => setF({ ...f, manager: e.target.value })} placeholder="Name of the manager being evaluated" /></label>
+        </div>
       </div>
+      <div className="plcardfoot"><span className="muted small">Saved as a draft while you walk the store. The store sees it only after you submit it.</span>
+        <button className="primary" onClick={start}>Start scorecard <Icon name="right" /></button></div>
+      </div>
+      {err && <p className="error">{err}</p>}
     </section>
   )
 }
@@ -361,7 +366,7 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
 
   return (
     <section className="narrow">
-      <a href="#eval/list" className="small"><Icon name="left" size={14} /> All scorecards</a>
+      <a href="#eval/list" className="backlink"><Icon name="left" size={14} /> All scorecards</a>
       <div className="row cardhead">
         <div>
           <h2>{e.store_code} · {storeName}</h2>
@@ -369,15 +374,23 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
         </div>
         <div className={'bigtotal ' + totalBand(total).cls}><div>{total == null ? '—' : total.toFixed(1)}<span>%</span></div><Band b={totalBand(total)} /></div>
       </div>
-      {editable ? (
-        <div className="inline">
-          <label>Store manager in charge<input value={e.manager_name || ''} onChange={(x) => setE({ ...e, manager_name: x.target.value })} onBlur={(x) => setHead({ manager_name: x.target.value || null })} /></label>
-          <label>Visit date<input type="date" value={e.eval_date} onChange={(x) => setHead({ eval_date: x.target.value })} /></label>
+      <div className="plcard detailscard">
+        <div className="plcardhead"><span className="plnum"><Icon name="clipboard" size={16} /></span><div><h3>Scorecard details</h3><span className="muted small">{editable ? 'Changes are saved automatically' : 'Store, period, visit and manager'}</span></div></div>
+        <div className="detailsbody">
+          {editable ? <>
+            <PeriodPicker from={e.period_start} to={e.period_end} onChange={setPeriod} />
+            <div className="detailgrid">
+              <label>Visit date<input type="date" value={e.eval_date} onChange={(x) => setHead({ eval_date: x.target.value })} /></label>
+              <label>Store manager in charge<input value={e.manager_name || ''} onChange={(x) => setE({ ...e, manager_name: x.target.value })} onBlur={(x) => setHead({ manager_name: x.target.value || null })} /></label>
+            </div>
+          </> : <dl className="detaillist">
+            <div><dt>Period evaluated</dt><dd>{periodLabel(e.period_start, e.period_end)}</dd></div>
+            <div><dt>Visit date</dt><dd>{dmy(e.eval_date)}</dd></div>
+            <div><dt>Store manager</dt><dd>{e.manager_name || '—'}</dd></div>
+            <div><dt>Evaluator</dt><dd>{e.evaluator_name || e.evaluator_email}</dd></div>
+          </dl>}
         </div>
-      ) : <p><b>Store manager:</b> {e.manager_name || '—'}</p>}
-      {editable ? <>
-        <PeriodPicker from={e.period_start} to={e.period_end} onChange={setPeriod} />
-      </> : <p><b>Period evaluated:</b> {periodLabel(e.period_start, e.period_end)}</p>}
+      </div>
 
       {editable && <div className={'progress ' + (p.done === p.of ? 'complete' : '')}>
         <div className="progtop"><b>{p.done} of {p.of} aspects reviewed</b>
@@ -394,7 +407,7 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
           return (
             <div key={l.aspect_name} id={'asp-' + l.sort} className={'aspect' + (editable ? (sc == null ? ' todo' : devs.length ? ' hasdev' : ' done') : '')}>
               <div className="aspecthead">
-                <div><b>{l.aspect_name}</b> <span className="muted small">· weight {Number(l.weight)}%</span>
+                <div><b>{l.aspect_name}</b> <span className="tag weight">{Number(l.weight)}% weight</span>
                   {editable && sc == null && <span className="todochip">To review</span>}</div>
                 <div className={'aspectscore ' + b.cls}><div>{sc == null ? '—' : +sc.toFixed(1)}<span className="small muted">/10</span></div><Band b={b} /></div>
               </div>

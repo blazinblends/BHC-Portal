@@ -693,3 +693,50 @@ label { min-width: 0; }
 .orowact .btn { padding: 4px 10px; font-size: 13px; }
 .railbtn { border-color: var(--line); }
 .railbtn:hover { border-color: var(--ink); }
+
+/* scorecard: details card */
+.detailscard { margin: 10px 0 12px; }
+.detailsbody { padding: 12px 16px 14px; display: flex; flex-direction: column; gap: 10px; }
+.detailsbody > label, .detailsbody .period { margin: 0; }
+.detailsbody select, .detailsbody input:not([type=checkbox]) { width: 100%; box-sizing: border-box; }
+.detailgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }
+.detailgrid label { margin: 0; }
+.detaillist { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; margin: 0; }
+.detaillist dt { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
+.detaillist dd { margin: 2px 0 0; font-weight: 700; }
+.detailscard .plnum svg { color: #fff; }
+.detailscard .period label { max-width: none; }
+@media (max-width: 560px) { .detailgrid, .detaillist { grid-template-columns: 1fr; } }
+/* scorecard: aspect cards match the rest (header strip, status accent, soft badges) */
+.aspect { padding: 0; gap: 0; overflow: hidden; border-left-width: 5px; }
+.aspect > * { margin-left: 16px; margin-right: 16px; }
+.aspect > *:not(.aspecthead) { margin-top: 10px; }
+.aspect > *:last-child { margin-bottom: 14px; }
+.aspect > .aspecthead { margin: 0; padding: 12px 16px; background: #fafafa; border-bottom: 1px solid var(--line); align-items: center; }
+.aspecthead b { font-size: 16px; }
+.tag.weight { background: #f1f3f5; color: #495057; margin-left: 6px; }
+.aspect.todo { border-style: solid; border-color: var(--line); border-left-color: var(--yellow); background: #fff; }
+.aspect.todo > .aspecthead { background: var(--yellow-l); }
+.aspect.done { border-color: var(--line); border-left-color: var(--green); }
+.aspect.hasdev { border-color: var(--line); border-left-color: var(--red); }
+.todochip { display: inline-flex; margin-left: 6px; padding: 2px 10px; border-radius: 99px; background: var(--yellow); color: var(--ink); font-size: 12px; font-weight: 700; }
+.aspect .criteria { color: var(--ink); }
+.aspect .rule { margin-top: 6px !important; }
+.progress { border: 1.5px solid var(--yellow); border-radius: 14px; }
+.progress.complete { border-color: var(--green); background: var(--green-l); }
+.bigtotal { border: 1.5px solid var(--line); }
+/* scorecard fixes */
+.detailsbody .period { display: block; }
+.detailsbody .periodlabel { margin-bottom: 4px; }
+.detailsbody input:not([type=checkbox]):not([type=radio]), .detailsbody select { min-height: 44px; box-sizing: border-box; }
+.aspect textarea { width: calc(100% - 32px); box-sizing: border-box; display: block; border: 1.5px solid var(--line); border-radius: 10px; padding: 8px 10px; font: inherit; font-size: 14px; resize: vertical; }
+.aspect textarea:focus, .narrow textarea:focus { border-color: var(--ink); outline: none; }
+.narrow > label textarea { border: 1.5px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+.aspect .inline { gap: 12px; align-items: flex-end; }
+.aspect .inline label { display: flex; flex-direction: column; gap: 4px; margin: 0; flex: 0 1 200px; }
+.aspect .inline input { min-height: 44px; box-sizing: border-box; width: 100%; }
+.aspect .criteria { background: #fafafa; border-radius: 10px; padding: 8px 12px; }
+.ackbox { border: 1.5px solid var(--line); border-left: 5px solid var(--yellow); }
+.backlink { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-weight: 700; font-size: 13px; text-decoration: none; }
+.backlink:hover { color: var(--ink); }
+.historybox { border-top: 1px solid var(--line); }
