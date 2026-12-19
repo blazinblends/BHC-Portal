@@ -62,25 +62,38 @@ export default function ProductionList({ me, ro }) {
     if (r.left_after_orders < 0) s += ' · Short for orders'
     return s
   }
+  const statusPills = (r) => {
+    const d = r.on_hand - r.par
+    return <span className="pills">
+      <span className={'spill ' + (d > 0 ? 'ok' : d < 0 ? 'bad' : 'even')}>{d > 0 ? `Above PAR +${d}` : d < 0 ? `Below PAR ${d}` : 'At PAR'}</span>
+      {r.left_after_orders < 0 && <span className="spill bad strongpill">Short for orders</span>}
+    </span>
+  }
   return (
-    <section>
+    <section className="plpage">
       <div className="row">
         <h2>Production List</h2>
         <button onClick={() => print()}><Icon name="printer" /> Print</button>
       </div>
-      <p className="muted">Open orders = orders still <b>Submitted</b>. Produce = PAR − (on hand − open orders), rounded up to an even number of units. Production stock goes down automatically when an order is marked Prepared, and goes up when a product is marked Done below (it adds the approved number: the suggested one, unless the admin changed it). Only the admin can change a number or undo a Done; last manual count {counted ? fmt(counted) : '—'}.</p>
-
-      <div className="row">
-        <h3>1 · What to produce</h3>
+      <div className="plstats">
+        <div className="plstat main"><span>To produce</span><b>{rows.reduce((s, r) => s + finalQty(r), 0)}</b><small>units</small></div>
+        <div className="plstat"><span>Open orders</span><b>{sum('open_orders')}</b><small>units</small></div>
+        <div className="plstat"><span>Done today</span><b>{batches.reduce((s, b) => s + b.qty, 0)}</b><small>units</small></div>
+        <div className="plstat"><span>Below PAR</span><b className={rows.some((r) => r.on_hand < r.par) ? 'bad' : ''}>{rows.filter((r) => r.on_hand < r.par).length}</b><small>of {rows.length} products</small></div>
       </div>
-      <div className="scroll"><table className="grid">
+      <details className="plhow noprint"><summary><Icon name="eye" size={14} /> How the numbers are calculated</summary>
+      <p className="muted">Open orders = orders still <b>Submitted</b>. Produce = PAR − (on hand − open orders), rounded up to an even number of units. Production stock goes down automatically when an order is marked Prepared, and goes up when a product is marked Done below (it adds the approved number: the suggested one, unless the admin changed it). Only the admin can change a number or undo a Done; last manual count {counted ? fmt(counted) : '—'}.</p></details>
+
+      <div className="plcard">
+      <div className="plcardhead"><span className="plnum">1</span><div><h3>What to produce</h3><span className="muted small">Today's list, approved by the admin</span></div></div>
+      <div className="scroll"><table className="grid pltable">
         <thead><tr><th className="left">Product</th><th className="hide-sm">Open orders</th><th>Suggested</th><th>PRODUCE<br /><span className="small muted">(approved)</span></th><th className="hide-sm">Extra (even batch)</th><th className="noprint">{canMake ? 'Done → adds to stock' : 'Produced today'}</th></tr></thead>
         <tbody>
           {rows.map((r) => {
             const need = Math.max(0, r.par - r.left_after_orders)
             return (
               <tr key={r.product_id}>
-                <td className="left strong">{r.name} <span className="muted small">({r.unit.toLowerCase()}s)</span></td>
+                <td className="left"><span className="strong">{r.name}</span> <span className="muted small">{r.unit.toLowerCase()}s</span></td>
                 <td className="hide-sm">{r.open_orders}</td>
                 <td className="muted">{r.produce || '–'}</td>
                 <td className="produce">
@@ -88,14 +101,14 @@ export default function ProductionList({ me, ro }) {
                     ? <span className="addbatch"><input className="num sm" type="number" min="0" step="1" inputMode="numeric" value={edit[r.product_id] ?? (plan[r.product_id] ?? '')} placeholder={r.produce || '0'} onChange={(e) => setEdit({ ...edit, [r.product_id]: e.target.value })} />
                         {edit[r.product_id] !== undefined && <button className="small" onClick={() => savePlan(r)}>Save</button>}</span>
                     : (finalQty(r) || '–')}
-                  {plan[r.product_id] !== undefined && <div className="small muted">changed by admin</div>}
+                  {plan[r.product_id] !== undefined && <div><span className="tag changed">changed by admin</span></div>}
                 </td>
                 <td className="muted hide-sm">{r.produce - need || ''}</td>
                 <td className="noprint left">
                   {canMake && !batches.some((b) => b.product_id === r.product_id) && finalQty(r) > 0 &&
                     <button className="small primary" onClick={() => addBatch(r)}><Icon name="check" /> Done</button>}
                   {batches.filter((b) => b.product_id === r.product_id).map((b) => (
-                    <span key={b.id} className="batch"><Icon name="done" size={14} /> {b.qty} at {new Date(b.at).toLocaleTimeString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' })}
+                    <span key={b.id} className="batch donechip"><Icon name="done" size={14} /> {b.qty} done at {new Date(b.at).toLocaleTimeString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' })}
                       {me?.is_admin && !ro && <button className="link small" onClick={() => undoBatch(b)}> undo</button>}</span>))}
                 </td>
               </tr>
@@ -104,28 +117,31 @@ export default function ProductionList({ me, ro }) {
           <tr className="totals"><td className="left">TOTAL</td><td className="hide-sm">{sum('open_orders')}</td><td>{sum('produce')}</td><td className="produce">{rows.reduce((s, r) => s + finalQty(r), 0)}</td><td className="hide-sm"></td><td className="noprint"></td></tr>
         </tbody>
       </table></div>
+      </div>
 
       {canMake && <div className="submitbar noprint">
         <div className="big">{rows.filter((r) => !batches.some((b) => b.product_id === r.product_id)).reduce((s, r) => s + finalQty(r), 0)} units to add</div>
         <button className="primary" onClick={allDone}><Icon name="check" /> Mark list as produced</button>
       </div>}
 
-      <h3>2 · Production stock vs PAR</h3>
-      <div className="scroll"><table className="grid">
+      <div className="plcard">
+      <div className="plcardhead"><span className="plnum">2</span><div><h3>Production stock vs PAR</h3><span className="muted small">Where each product stands, before and after today’s production</span></div></div>
+      <div className="scroll"><table className="grid pltable">
         <thead><tr><th className="left">Product</th><th>PAR</th><th>On hand</th><th>Open orders</th><th>Left after orders</th><th>Produce</th><th>After production</th><th className="left">Status now</th></tr></thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.product_id}>
               <td className="left strong">{r.name}</td>
               <td>{r.par}</td><td>{r.on_hand}</td><td>{r.open_orders}</td>
-              <td className={r.left_after_orders < 0 ? 'error' : ''}>{r.left_after_orders}</td>
+              <td className={r.left_after_orders < 0 ? 'neg' : ''}>{r.left_after_orders}</td>
               <td>{finalQty(r)}</td><td>{r.left_after_orders + finalQty(r)}</td>
-              <td className={'left ' + (r.on_hand < r.par ? 'below' : r.on_hand > r.par ? 'above' : '')}>{status(r)}</td>
+              <td className="left">{statusPills(r)}</td>
             </tr>
           ))}
           <tr className="totals"><td className="left">TOTAL</td><td>{sum('par')}</td><td>{sum('on_hand')}</td><td>{sum('open_orders')}</td><td>{sum('left_after_orders')}</td><td>{rows.reduce((s, r) => s + finalQty(r), 0)}</td><td>{sum('left_after_orders') + rows.reduce((s, r) => s + finalQty(r), 0)}</td><td></td></tr>
         </tbody>
       </table></div>
+      </div>
       <p className="muted small">Printed {fmtDate(new Date())}</p>
     </section>
   )
