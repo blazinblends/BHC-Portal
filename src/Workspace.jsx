@@ -185,28 +185,29 @@ export function Access({ ws, reloadWs, ref_ }) {
         <span className="muted small">{shown.length} {shown.length === 1 ? 'person' : 'people'}</span>
       </div>
       {m && <p className={m.err ? 'error' : 'ok'}>{m.err || m.ok}</p>}
-      <div className="pcards">
+      <div className="plist">
         {shown.map((u) => {
           const r = rolesOf(u, grants, evalRoles)
           const has = mods.filter((mo) => r[mo.key] != null)
           const initials = (u.name || u.email).split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase()
           return (
-            <article key={u.email} className={'pcard' + (u.is_ws_admin ? ' master' : '') + (u.active ? '' : ' inactive')}>
-              <header className="pcardhead">
-                <span className="avatar">{initials}</span>
-                <span className="pcardwho"><b>{u.name || u.email}</b><span className="small">{u.email}</span></span>
-                <span className={'status ' + (u.active ? 'on' : 'off')}>{u.active ? 'Active' : 'Inactive'}</span>
-              </header>
-              <div className="pcardmods">
-                {u.is_ws_admin ? <div className="pmod full"><Icon name="key" size={18} /><span>Master account</span><span className="rolepill r-master">Full access</span></div>
+            <article key={u.email} className={'prow' + (u.is_ws_admin ? ' master' : '') + (u.active ? '' : ' inactive')}>
+              <span className="avatar">{initials}</span>
+              <span className="pwho">
+                <b>{u.name || u.email}</b>
+                <span className="pemail">{u.email}</span>
+                <span className={'status ' + (u.active ? 'on' : 'off')}><i />{u.active ? 'Active' : 'Inactive'}</span>
+              </span>
+              <span className="pmods">
+                {u.is_ws_admin ? <span className="pmod"><Icon name="key" size={16} /><span className="pmodname">All modules</span><span className="rolepill r-master">Master · full access</span></span>
                   : has.length ? has.map((mo) => (
-                    <div key={mo.key} className="pmod">
-                      <Icon name={MENU_ICON[mo.key] || mo.icon || 'grid'} size={18} /><span>{mo.name}</span>
+                    <span key={mo.key} className="pmod">
+                      <Icon name={MENU_ICON[mo.key] || mo.icon || 'grid'} size={16} /><span className="pmodname">{mo.name}</span>
                       <span className={'rolepill r-' + (r[mo.key] || 'none')}>{r[mo.key] ? roleName(mo.key, r[mo.key]) : 'No role yet'}</span>
-                    </div>))
-                  : <p className="muted small nomods">No modules yet</p>}
-              </div>
-              {!u.is_ws_admin && <footer className="pcardfoot"><button className="small editbtn" onClick={() => openEdit(u)} aria-label={'Edit ' + (u.name || u.email)}><Icon name="edit" size={15} /> Edit</button></footer>}
+                    </span>))
+                  : <span className="muted small nomods">No modules yet</span>}
+              </span>
+              <span className="pedit">{!u.is_ws_admin && <button className="small editbtn" onClick={() => openEdit(u)} aria-label={'Edit ' + (u.name || u.email)}><Icon name="edit" size={15} /> Edit</button>}</span>
             </article>)
         })}
       </div>
