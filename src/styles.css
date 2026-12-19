@@ -648,3 +648,48 @@ label { min-width: 0; }
   .sideopen .shellmain { margin-left: 48px; }
 }
 @media print { .sidecol, .sideshade { display: none !important; } }
+
+/* ── One badge style for the whole portal ──
+   Every status / role / tag bubble: soft colored background, no border, same size and weight.
+   red = needs action / problem · yellow = in progress / store · green = good / done · blue = on the way · grey = neutral / closed */
+.pill, .role, .rolepill, .spill, .tag, .band, .donechip {
+  display: inline-flex; align-items: center; gap: 4px; border: 0 !important; border-radius: 99px;
+  padding: 2px 10px; font-size: 12px; font-weight: 700; line-height: 1.5; white-space: nowrap; text-decoration: none; box-shadow: none;
+}
+/* order status */
+.pill.submitted { background: #fdecec; color: var(--red-d); }
+.pill.prepared { background: var(--yellow-l); color: #8a5a00; }
+.pill.shipped, .pill.delivered { background: #e7f1fb; color: #1864ab; }
+.pill.received { background: var(--green-l); color: var(--green); }
+.pill.closed { background: #f1f3f5; color: #495057; }
+.pill.cancelled { background: #f1f3f5; color: var(--red-d); text-decoration: line-through; }
+/* roles */
+.role { background: var(--yellow-l); color: #8a5a00; }
+.role.master { background: var(--ink); color: #fff; }
+/* small tags */
+.tag.changed { background: var(--yellow-l); color: #8a5a00; }
+.donechip { background: var(--green-l); color: var(--green); }
+.greetslot .role, .greet .role { font-size: 11px; }
+
+/* ── One card style for the whole portal ──
+   white box · thin light-grey border · 14px corners · darker border on hover when it can be clicked.
+   (pop-up windows keep their own frame) */
+.order, .submitbar, .loadbar > div, .filters, .kpi, .chartcard, .ingcard, .tile, .evalrow, .aspect, .draftbox,
+.plcard, .plstat, .sumcard, .prow, .orow, .ofilters, .modperm {
+  border: 1.5px solid var(--line); border-radius: 14px; box-shadow: none;
+}
+.order { border-left-width: 5px; }
+.orow { border-left-width: 5px; }
+.prow.master { border-left: 5px solid var(--red); }
+.tile, .evalrow, .prow, .orow { transition: border-color .15s, box-shadow .15s; }
+.tile:hover, .evalrow:hover, .prow:hover, .orow:hover { border-color: var(--ink); box-shadow: 0 4px 14px rgba(0,0,0,.06); }
+.tile { border-radius: 16px; }
+.plstat.main { border-color: var(--red); }
+.modperm.on { border-color: var(--ink); }
+.grid { border: 1.5px solid var(--line); }
+.grid th { border-bottom-color: var(--ink); }
+.searchbox { border: 1.5px solid var(--line); border-radius: 12px; transition: border-color .15s; }
+.searchbox:focus-within { border-color: var(--ink); }
+.orowact .btn { padding: 4px 10px; font-size: 13px; }
+.railbtn { border-color: var(--line); }
+.railbtn:hover { border-color: var(--ink); }

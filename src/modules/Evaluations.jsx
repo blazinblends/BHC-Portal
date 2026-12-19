@@ -128,7 +128,6 @@ export default function Evaluations({ me, ref_, route }) {
   return (
     <>
       <nav className="tabs">
-        <a href="#home" className="backdesk" aria-label="Back to desktop"><Icon name="grid" /> <span>Desktop</span></a>
         {tabs.filter((t) => !t[2]).map(([k, l]) => <a key={k} href={'#eval/' + k} className={k === cur || (cur === 'card' && k === 'list') ? 'on' : ''}>{l}</a>)}
         {role === 'admin' && <a href="#eval/settings" className={'tabgear' + (cur === 'settings' ? ' on' : '')} aria-label="Evaluations settings" title="Settings"><Icon name="settings" size={20} /> <span>Settings</span></a>}
       </nav>

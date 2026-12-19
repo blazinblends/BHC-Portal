@@ -123,7 +123,6 @@ export default function App() {
       {view === 'evaluations' && <Evaluations me={me} ref_={ref} route={hash.split('/').slice(1)} />}
       {view === 'production' && <>
         <nav className="tabs">
-          <a href="#home" className="backdesk" aria-label="Back to desktop"><Icon name="grid" /> <span>Desktop</span></a>
           {tabs.filter((t) => !t[2]).map(([k, label]) => (
             <a key={k} href={'#' + k} className={k === current ? 'on' : ''}>{label}</a>
           ))}
