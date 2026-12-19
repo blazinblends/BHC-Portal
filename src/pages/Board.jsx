@@ -29,17 +29,39 @@ function useOrders(show) {
   return [orders, load, err]
 }
 
-function Filters({ show, setShow, from, setFrom, to, setTo, onRefresh, children }) {
+// status buttons always visible; dates and the rest open from the filter icon
+function Filters({ show, setShow, from, setFrom, to, setTo, onRefresh, active = 0, onClear, children }) {
+  const [open, setOpen] = useState(false)
+  const n = (from ? 1 : 0) + (to ? 1 : 0) + active
+  const quick = (k) => {
+    const t = new Date().toLocaleDateString('en-CA', { timeZone: TZ })
+    const d = (n) => { const x = new Date(t + 'T12:00:00'); x.setDate(x.getDate() - n); return x.toLocaleDateString('en-CA') }
+    if (k === 'today') { setFrom(t); setTo(t) }
+    if (k === '7') { setFrom(d(6)); setTo(t) }
+    if (k === '30') { setFrom(d(29)); setTo(t) }
+    if (k === 'month') { setFrom(t.slice(0, 8) + '01'); setTo(t) }
+  }
   return (
-    <div className="ofilters">
-      <div className="seg">{STATUS_SETS.map(([k, l]) => <button key={k} className={show === k ? 'on' : ''} onClick={() => setShow(k)}>{l}</button>)}</div>
-      <label>From<input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} /></label>
-      <label>To<input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></label>
-      {children}
-      <div className="ofilterbtns">
-        {(from || to) && <button className="link small" onClick={() => { setFrom(''); setTo('') }}>Clear dates</button>}
-        <button onClick={onRefresh}><Icon name="refresh" /> Refresh</button>
+    <div className={'ofilters' + (open ? ' open' : '')}>
+      <div className="ofilterbar">
+        <div className="seg">{STATUS_SETS.map(([k, l]) => <button key={k} className={show === k ? 'on' : ''} onClick={() => setShow(k)}>{l}</button>)}</div>
+        <div className="ofilterbtns">
+          <button className={'filterbtn' + (n ? ' has' : '')} onClick={() => setOpen(!open)} aria-expanded={open}>
+            <Icon name="filter" size={17} /> Filters{n > 0 && <span className="fcount">{n}</span>}</button>
+          <button className="iconbtn refreshbtn" onClick={onRefresh} aria-label="Refresh" title="Refresh"><Icon name="refresh" size={18} /></button>
+        </div>
       </div>
+      {open && <div className="ofilterpanel">
+        <div className="quickdates">
+          {[['today', 'Today'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['month', 'This month']].map(([k, l]) => <button key={k} className="small" onClick={() => quick(k)}>{l}</button>)}
+        </div>
+        <div className="ofields">
+          <label>From<input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} /></label>
+          <label>To<input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></label>
+          {children}
+        </div>
+        {n > 0 && <button className="link small" onClick={() => { setFrom(''); setTo(''); onClear && onClear() }}><Icon name="x" size={14} /> Clear filters</button>}
+      </div>}
     </div>
   )
 }
@@ -79,7 +101,7 @@ export default function Orders({ me, ref_, ro }) {
   return (
     <section>
       <div className="row"><h2>Orders</h2><span className="muted small">{orders ? `${shown.length} ${shown.length === 1 ? 'order' : 'orders'} · ${shown.reduce((s, o) => s + total(o), 0)} units` : ''}</span></div>
-      <Filters {...{ show, setShow, from, setFrom, to, setTo }} onRefresh={load}>
+      <Filters {...{ show, setShow, from, setFrom, to, setTo }} onRefresh={load} active={(store ? 1 : 0) + (prod ? 1 : 0)} onClear={() => { setStore(''); setProd('') }}>
         <label>Store<select value={store} onChange={(e) => setStore(e.target.value)}><option value="">All stores</option>
           {ref_.stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>
         <label>Product<select value={prod} onChange={(e) => setProd(e.target.value)}><option value="">All products</option>
@@ -143,11 +165,15 @@ export function SummaryBoard({ ref_ }) {
   const [orders, load, err] = useOrders(show)
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
-  const shown = (orders || []).filter((o) => inDates(o, from, to))
+  const [store, setStore] = useState('')
+  const shown = (orders || []).filter((o) => inDates(o, from, to) && (!store || o.store_code === store))
   return (
     <section>
       <div className="row"><h2>Summary Board</h2></div>
-      <Filters {...{ show, setShow, from, setFrom, to, setTo }} onRefresh={load} />
+      <Filters {...{ show, setShow, from, setFrom, to, setTo }} onRefresh={load} active={store ? 1 : 0} onClear={() => setStore('')}>
+        <label>Store<select value={store} onChange={(e) => setStore(e.target.value)}><option value="">All stores</option>
+          {ref_.stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>
+      </Filters>
       {err && <p className="error">{err}</p>}
       {!orders ? <p className="muted">Loading…</p> : !shown.length ? <p className="muted">No orders match these filters.</p>
         : <Summary orders={shown} ref_={ref_} label={{ open: 'open', closed: 'closed', cancelled: 'cancelled', all: '' }[show]} range={from || to ? `${from || '…'} → ${to || '…'}` : ''} />}

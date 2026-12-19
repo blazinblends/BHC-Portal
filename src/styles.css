@@ -573,3 +573,18 @@ label { min-width: 0; }
 .sumgrid tfoot .tot { background: var(--red); color: #fff; }
 .ofilters select { min-height: 44px; }
 @media (max-width: 760px) { .ofilters label { flex: 1 1 140px; } .ofilters .seg { width: 100%; } }
+/* filter bar: status always visible, the rest behind the filter icon */
+.ofilters { display: block; padding: 10px 14px; }
+.ofilterbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.ofilterbar .seg { margin: 0; }
+.ofilterbtns { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.filterbtn { display: inline-flex; align-items: center; gap: 6px; }
+.filterbtn.has { border-color: var(--red); color: var(--red); }
+.fcount { background: var(--red); color: #fff; border-radius: 99px; font-size: 11px; font-weight: 900; min-width: 18px; height: 18px; display: inline-grid; place-items: center; padding: 0 5px; }
+.refreshbtn { width: 44px; height: 44px; }
+.ofilterpanel { border-top: 1px dashed var(--line); margin-top: 10px; padding-top: 10px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.quickdates { display: flex; flex-wrap: wrap; gap: 6px; }
+.ofields { display: flex; flex-wrap: wrap; gap: 10px; width: 100%; }
+.ofields label { margin: 0; flex: 1 1 170px; max-width: 260px; }
+@media (max-width: 760px) { .ofields label { max-width: none; flex: 1 1 140px; } .ofilterbar .seg { width: auto; } }
+@media (max-width: 520px) { .ofilterbar .seg button { padding: 7px 10px; font-size: 13px; } .ofilterbtns { margin-left: 0; } .filterbtn { padding: 7px 10px; } }
