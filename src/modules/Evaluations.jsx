@@ -1,6 +1,7 @@
 import { ask } from '../dialog.jsx'
 // Evaluations module: store scorecards from general-management visits.
 import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import Icon from '../Icon.jsx'
 import { sb, check, fmtDate } from '../lib.js'
 import { SearchBox } from '../pages/IngredientCost.jsx'
@@ -102,6 +103,8 @@ const partial = (scores) => {
 }
 
 export default function Evaluations({ me, ref_, route }) {
+  const [slot, setSlot] = useState(null)
+  useEffect(() => { setSlot(document.getElementById('topslot')) }, [])
   const [role, setRole] = useState(undefined)
   const [myStore, setMyStore] = useState(null)
   const [err, setErr] = useState('')
@@ -124,17 +127,19 @@ export default function Evaluations({ me, ref_, route }) {
   const tabs = [['list', readAll ? 'Scorecards' : 'My scorecards']]
   if (canScore) tabs.push(['new', 'New scorecard'])
   tabs.push(['trends', 'Trends'])
-  if (role === 'admin') tabs.push(['settings', 'Settings'])
+  if (role === 'admin') tabs.push(['settings', 'Settings', true])  // opens from the gear in the top bar
   const cur = sub === 'card' ? 'card' : tabs.find((t) => t[0] === sub) ? sub : 'list'
   return (
     <>
       <nav className="tabs">
         <a href="#home" className="backdesk" aria-label="Back to desktop"><Icon name="grid" /> <span>Desktop</span></a>
-        {tabs.map(([k, l]) => <a key={k} href={'#eval/' + k} className={k === cur || (cur === 'card' && k === 'list') ? 'on' : ''}>{l}</a>)}
+        {tabs.filter((t) => !t[2]).map(([k, l]) => <a key={k} href={'#eval/' + k} className={k === cur || (cur === 'card' && k === 'list') ? 'on' : ''}>{l}</a>)}
       </nav>
+      {role === 'admin' && slot && createPortal(
+        <a href="#eval/settings" className={'gearbtn' + (cur === 'settings' ? ' on' : '')} aria-label="Evaluations settings" title="Settings"><Icon name="settings" size={22} /></a>, slot)}
       {!readAll && <div className="viewbar"><Icon name="eye" /> You see your store's scorecards. You can mark them as read and leave a comment.</div>}
       <main>
-        {cur !== 'card' && <Greeting me={me} roles={[role ? { admin: 'Admin', evaluator: 'Evaluator', viewer: 'Viewer' }[role] : `Store Manager · ${myStore}`]} />}
+        {cur !== 'card' && cur !== 'settings' && <Greeting me={me} roles={[role ? { admin: 'Admin', evaluator: 'Evaluator', viewer: 'Viewer' }[role] : `Store Manager · ${myStore}`]} />}
         {cur === 'list' && <List {...ctx} />}
         {cur === 'new' && <NewCard {...ctx} />}
         {cur === 'card' && <Card {...ctx} id={Number(id)} />}
@@ -672,7 +677,7 @@ function Settings({ me }) {
   const [tab, setTab] = useState('aspects')
   return (
     <section>
-      <div className="row"><h2>Settings</h2>
+      <div className="row"><h2 className="settingstitle"><Icon name="settings" size={24} /> Settings</h2>
         <div className="seg">{[['aspects', 'Aspects & weights'], ['people', 'People & roles'], ['log', 'Change log']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div></div>
       {tab === 'aspects' ? <Aspects /> : tab === 'log' ? <ChangeLog /> : <People me={me} />}
     </section>

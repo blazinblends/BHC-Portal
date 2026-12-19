@@ -109,8 +109,10 @@ export default function App() {
             <div className="b2">{view === 'production' ? 'Production & Logistics' : view === 'evaluations' ? 'Evaluations' : view === 'workspace' ? 'Workspace · Users & Permissions' : 'Workspace'}</div>
           </div>
         </div>
-        {view === 'production' && me.is_admin && (
-          <a href="#admin" className={'gearbtn' + (current === 'admin' ? ' on' : '')} aria-label="Production & Logistics settings" title="Settings"><Icon name="settings" size={22} /></a>)}
+        <div id="topslot" className="topslot">
+          {view === 'production' && me.is_admin && (
+            <a href="#admin" className={'gearbtn' + (current === 'admin' ? ' on' : '')} aria-label="Production & Logistics settings" title="Settings"><Icon name="settings" size={22} /></a>)}
+        </div>
       </header>
       <Menu open={menu} onClose={() => setMenu(false)} me={me} ws={ws} current={view === 'home' ? 'home' : view} onPassword={changePassword} />
       {view === 'home' && <main><Desktop me={me} ws={ws} /></main>}
