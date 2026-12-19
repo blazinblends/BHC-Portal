@@ -10,7 +10,7 @@ export default function Admin({ ref_, reloadRef, ro }) {
       <div className="row">
         <h2>Admin</h2>
         <div className="seg">
-          {[['pars', 'Store PARs'], ['products', 'Products'], ['stores', 'Stores'], ['cost', 'Ingredient Cost'], ...(ro ? [] : [['users', 'People']])].map(([k, l]) => (
+          {[['pars', 'Store PARs'], ['products', 'Products'], ['stores', 'Stores'], ['cost', 'Ingredient Cost'], ].map(([k, l]) => (
             <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>
           ))}
         </div>
@@ -19,7 +19,6 @@ export default function Admin({ ref_, reloadRef, ro }) {
       {tab === 'pars' && <Pars ref_={ref_} reloadRef={reloadRef} />}
       {tab === 'products' && <Products ref_={ref_} reloadRef={reloadRef} />}
       {tab === 'stores' && <Stores ref_={ref_} reloadRef={reloadRef} />}
-      {tab === 'users' && !ro && <Users ref_={ref_} />}
       </fieldset>
       {tab === 'cost' && <IngredientCost ref_={ref_} ro={ro} reloadRef={reloadRef} />}
     </section>
@@ -136,36 +135,6 @@ function Stores({ ref_, reloadRef }) {
       </div>
       <p className="muted small">After adding a store, set its PARs in "Store PARs" and add its manager in "Users".</p>
       <Msg m={m} />
-    </>
-  )
-}
-
-// read-only: roles are set by the master account in the Workspace → Users & Permissions
-function Users({ ref_ }) {
-  const [rows, setRows] = useState(null)
-  const [q, setQ] = useState('')
-  useEffect(() => { (async () => {
-    const [u, g] = await Promise.all([sb.from('app_users').select('*').order('store_code', { nullsFirst: true }).order('name'), sb.from('user_modules').select('email').eq('module_key', 'production')])
-    const inMod = new Set(check(g).map((x) => x.email))
-    setRows(check(u).filter((r) => inMod.has(r.email) || r.is_ws_admin))
-  })() }, [])
-  if (!rows) return <p className="muted">Loading…</p>
-  const storeName = (c) => ref_.stores.find((s) => s.code === c)?.name || ''
-  const role = (r) => r.is_ws_admin ? 'Master account' : r.is_admin ? 'Admin' : r.is_production ? 'Chief of Production' : r.is_driver ? 'Driver' : r.is_viewer ? 'Viewer'
-    : r.store_code ? `Store Manager · ${r.store_code} ${storeName(r.store_code)}` : 'No role'
-  const shown = rows.filter((r) => !q || `${r.name} ${r.email} ${r.store_code || ''}`.toLowerCase().includes(q.toLowerCase()))
-  return (
-    <>
-      <p className="muted">Who works in Production &amp; Logistics and their role. People and roles are set by the master account in the desktop menu → Users &amp; Permissions.</p>
-      <div className="row listtools"><label className="searchbox"><Icon name="search" size={18} /><input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search people" aria-label="Search people" /></label></div>
-      <div className="scroll"><table className="grid">
-        <thead><tr><th className="left">Person</th><th className="left">Role</th></tr></thead>
-        <tbody>{shown.map((r) => (
-          <tr key={r.email} className={r.active ? '' : 'inactive'}>
-            <td className="left"><b>{r.name || r.email}</b><div className="muted small">{r.email}{r.active ? '' : ' · inactive'}</div></td>
-            <td className="left"><span className="role">{role(r)}</span></td>
-          </tr>))}</tbody>
-      </table></div>
     </>
   )
 }

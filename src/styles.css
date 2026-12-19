@@ -403,3 +403,9 @@ button.addphoto { border-style: dashed; color: var(--ink); background: #fff; }
 .historybox { margin-top: 18px; border-top: 2px dashed #e6ddd0; padding-top: 10px; }
 .loglist { padding-left: 18px; display: flex; flex-direction: column; gap: 8px; }
 .logline.reopened b, .logline.deleted b { color: #c92a2a; }
+.filters { gap: 10px; align-items: flex-end; flex-wrap: wrap; justify-content: flex-start; margin: 6px 0 10px; }
+.filters label { margin: 0; }
+.permlist td, .permlist th { vertical-align: middle; }
+.permlist .role.master { margin-left: 6px; }
+.dotcheck { display: inline-block; width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--ink); background: #fff; box-sizing: border-box; }
+.dotcheck.on { background: var(--ink); box-shadow: inset 0 0 0 3px #fff; }

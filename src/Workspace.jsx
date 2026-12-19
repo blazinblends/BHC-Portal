@@ -106,6 +106,9 @@ export function Access({ ws, reloadWs, ref_ }) {
   const [evalRoles, setEvalRoles] = useState({})
   const [accts, setAccts] = useState({})
   const [q, setQ] = useState('')
+  const [fMod, setFMod] = useState('')     // '' = all, a module key, or 'none'
+  const [fRole, setFRole] = useState('')
+  const [fActive, setFActive] = useState('active')
   const [card, setCard] = useState(null)   // { isNew, email, name, store, active, roles: { production, evaluations } }
   const [m, setM] = useState(null)
   const load = async () => {
@@ -148,7 +151,16 @@ export function Access({ ws, reloadWs, ref_ }) {
     try { check(await sb.rpc('admin_set_password', { p_email: u.email, p_password: pw })); setM({ ok: `Password for ${u.email} is now:  ${pw}` }) } catch (x) { setM({ err: x.message }) }
   }
   const fold = (t) => (t || '').toLowerCase()
-  const shown = users.filter((u) => !q || fold(`${u.name} ${u.email} ${u.store_code || ''} ${storeName(u.store_code)}`).includes(fold(q)))
+  const shown = users.filter((u) => {
+    if (q && !fold(`${u.name} ${u.email} ${u.store_code || ''} ${storeName(u.store_code)}`).includes(fold(q))) return false
+    if (fActive === 'active' && !u.active) return false
+    if (fActive === 'inactive' && u.active) return false
+    if (!fMod) return true
+    const r = rolesOf(u, grants, evalRoles)
+    if (fMod === 'none') return !u.is_ws_admin && !mods.some((mo) => r[mo.key] != null)
+    if (u.is_ws_admin) return !fRole
+    return r[fMod] != null && (!fRole || r[fMod] === fRole)
+  })
   const setRole = (k, v) => setCard({ ...card, roles: { ...card.roles, [k]: v } })
   const needsStore = card && Object.values(card.roles).includes('store')
 
@@ -160,22 +172,38 @@ export function Access({ ws, reloadWs, ref_ }) {
         <label className="searchbox"><Icon name="search" size={18} /><input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search people or stores" aria-label="Search people" /></label>
         <button className="primary" onClick={openNew}>+ Add person</button>
       </div>
+      <div className="row filters">
+        <label>Module<select value={fMod} onChange={(e) => { setFMod(e.target.value); setFRole('') }}>
+          <option value="">All modules</option>
+          {mods.map((mo) => <option key={mo.key} value={mo.key}>{mo.name}</option>)}
+          <option value="none">No modules</option></select></label>
+        {MODULE_ROLES[fMod] && <label>Role<select value={fRole} onChange={(e) => setFRole(e.target.value)}>
+          <option value="">All roles</option>
+          {MODULE_ROLES[fMod].map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>}
+        <label>Status<select value={fActive} onChange={(e) => setFActive(e.target.value)}>
+          <option value="active">Active</option><option value="inactive">Inactive</option><option value="">All</option></select></label>
+        <span className="muted small">{shown.length} {shown.length === 1 ? 'person' : 'people'}</span>
+      </div>
       {m && <p className={m.err ? 'error' : 'ok'}>{m.err || m.ok}</p>}
-      <div className="people">
-        {shown.map((u) => {
+      <div className="scroll"><table className="grid permlist">
+        <thead><tr><th className="left">Person</th>{mods.map((mo) => <th key={mo.key}>{mo.name}</th>)}<th></th></tr></thead>
+        <tbody>{shown.map((u) => {
           const r = rolesOf(u, grants, evalRoles)
           return (
-            <button key={u.email} className={'personrow' + (u.active ? '' : ' inactive')} onClick={() => !u.is_ws_admin && openEdit(u)} disabled={u.is_ws_admin}>
-              <span className="personname"><b>{u.name || u.email}</b><span className="muted small">{u.email}{u.active ? '' : ' · inactive'}</span></span>
-              <span className="personroles">
-                {u.is_ws_admin ? <span className="role master">Master account · full access</span>
-                  : mods.map((mo) => r[mo.key] != null && <span key={mo.key} className="role">{mo.name}: {r[mo.key] ? roleName(mo.key, r[mo.key]) + (r[mo.key] === 'store' && u.store_code ? ' · ' + u.store_code : '') : 'no role'}</span>)}
-                {!u.is_ws_admin && !mods.some((mo) => r[mo.key] != null) && <span className="muted small">No modules</span>}
-              </span>
-              {!u.is_ws_admin && <Icon name="edit" size={16} />}
-            </button>)
-        })}
-      </div>
+            <tr key={u.email} className={u.active ? '' : 'inactive'}>
+              <td className="left"><b>{u.name || u.email}</b>{u.is_ws_admin && <span className="role master">Master</span>}
+                <div className="muted small">{u.email}{u.active ? '' : ' · inactive'}</div></td>
+              {mods.map((mo) => {
+                const on = u.is_ws_admin || r[mo.key] != null
+                const title = u.is_ws_admin ? 'Full access' : on ? (r[mo.key] ? roleName(mo.key, r[mo.key]) : 'No role yet') : 'No access'
+                return <td key={mo.key}><span className={'dotcheck' + (on ? ' on' : '')} title={title} role="img" aria-label={`${mo.name}: ${title}`} /></td>
+              })}
+              <td>{u.is_ws_admin ? <span className="muted small">Full access</span>
+                : <button className="small" onClick={() => openEdit(u)} aria-label={'Edit ' + (u.name || u.email)}><Icon name="edit" size={15} /> Edit</button>}</td>
+            </tr>)
+        })}</tbody>
+      </table></div>
+      {!shown.length && <p className="muted">Nobody matches these filters.</p>}
 
       {card && (
         <div className="menuwrap cardwrap" onClick={() => setCard(null)}>
