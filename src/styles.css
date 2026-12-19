@@ -740,3 +740,8 @@ label { min-width: 0; }
 .backlink { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-weight: 700; font-size: 13px; text-decoration: none; }
 .backlink:hover { color: var(--ink); }
 .historybox { border-top: 1px solid var(--line); }
+/* scorecard: aspects not filled yet stay plain; colour appears once filled (green ok / red deviations) */
+.aspect.todo { border: 1.5px solid var(--line); border-left-width: 1.5px; background: #fff; }
+.aspect.todo > .aspecthead { background: #fafafa; }
+.progress { background: #fff; border: 1.5px solid var(--line); }
+.progress.complete { background: var(--green-l); border-color: var(--green); }

@@ -408,7 +408,7 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
             <div key={l.aspect_name} id={'asp-' + l.sort} className={'aspect' + (editable ? (sc == null ? ' todo' : devs.length ? ' hasdev' : ' done') : '')}>
               <div className="aspecthead">
                 <div><b>{l.aspect_name}</b> <span className="tag weight">{Number(l.weight)}% weight</span>
-                  {editable && sc == null && <span className="todochip">To review</span>}</div>
+</div>
                 <div className={'aspectscore ' + b.cls}><div>{sc == null ? '—' : +sc.toFixed(1)}<span className="small muted">/10</span></div><Band b={b} /></div>
               </div>
               {l.description && <p className="criteria">{l.description}</p>}
