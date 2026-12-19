@@ -747,3 +747,11 @@ label { min-width: 0; }
 .progress.complete { background: var(--green-l); border-color: var(--green); }
 button.primary:disabled { background: #d9d3c7; border-color: #d9d3c7; color: #fff; cursor: not-allowed; }
 .storerow { grid-template-columns: 44px minmax(200px, 1.2fr) minmax(220px, 1.6fr) auto; } .permcard .pmod { display: flex; align-items: center; gap: 8px; }
+
+/* store linked to a Store Manager account · manager history */
+.storelink { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-top: 8px; }
+.storelink svg { flex: none; margin-top: 2px; color: var(--muted); } .storelink > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.storelink .pemail { white-space: normal; } .storelink.none { border-color: var(--red); } .storelink.none svg { color: var(--red); }
+.mgrhist { list-style: none; margin: 6px 0 0; padding: 0; } .mgrhist li { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 14px; }
+.storelink a { color: var(--red); font-weight: 600; }
+@media (max-width: 900px) { .storerow { grid-template-columns: 44px minmax(0, 1fr) auto; } .storerow .pmods .pemail { white-space: normal; overflow-wrap: anywhere; } }

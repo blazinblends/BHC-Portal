@@ -152,7 +152,7 @@ export function Access({ ws, reloadWs, ref_ }) {
   const [fMod, setFMod] = useState('')     // '' = all, a module key, or 'none'
   const [fRole, setFRole] = useState('')
   const [fActive, setFActive] = useState('active')
-  const [card, setCard] = useState(null)   // { isNew, email, name, store, active, roles: { production, evaluations } }
+  const [card, setCard] = useState(null)   // { isNew, email, name, active, roles: { production, evaluations } }
   const [m, setM] = useState(null)
   const load = async () => {
     try {
@@ -166,9 +166,11 @@ export function Access({ ws, reloadWs, ref_ }) {
   if (!users) return <p className="muted">Loading…</p>
   const storeName = (c) => ref_.stores.find((s) => s.code === c)?.name || c
   const mods = ws.modules.filter((mo) => MODULE_ROLES[mo.key])
+  // a store's e-mail belongs to the store: its Store Manager's name and store come from the store card
+  const storeOf = (email) => { const e = (email || '').trim().toLowerCase(); return e ? ref_.stores.find((s) => s.email === e) : null }
 
-  const openNew = () => { setM(null); setCard({ isNew: true, email: '', name: '', store: '', active: true, roles: {} }) }
-  const openEdit = (u) => { setM(null); setCard({ isNew: false, email: u.email, name: u.name || '', store: u.store_code || '', active: !!u.active, roles: rolesOf(u, grants, evalRoles) }) }
+  const openNew = () => { setM(null); setCard({ isNew: true, email: '', name: '', active: true, roles: {} }) }
+  const openEdit = (u) => { setM(null); setCard({ isNew: false, email: u.email, name: u.name || '', active: !!u.active, roles: rolesOf(u, grants, evalRoles) }) }
   async function save() {
     try {
       const c = card
@@ -178,12 +180,15 @@ export function Access({ ws, reloadWs, ref_ }) {
       const missing = mods.filter((mo) => c.roles[mo.key] === '')
       if (missing.length) throw new Error('Choose a role in: ' + missing.map((mo) => mo.name).join(', '))
       const isStore = Object.values(c.roles).includes('store')
-      if (isStore && !c.store) throw new Error('Choose the store this manager runs.')
-      if (!c.active && !c.isNew && !await ask.confirm(`Deactivate ${c.name || email}? They won’t be able to sign in to any module.`)) return
-      check(await sb.rpc('save_person', { p_email: email, p_name: c.name, p_store: isStore ? c.store : null, p_active: c.active,
+      const st = isStore ? storeOf(email) : null
+      if (isStore && !st) throw new Error('This e-mail doesn’t belong to any store. Add it to the store’s card in Stores first.')
+      const who = isStore ? st.manager_name || st.name : c.name.trim()
+      if (!who) throw new Error('Type the person’s name.')
+      if (!c.active && !c.isNew && !await ask.confirm(`Deactivate ${who}? They won’t be able to sign in to any module.`)) return
+      check(await sb.rpc('save_person', { p_email: email, p_name: who, p_store: st?.code || null, p_active: c.active,
         p_prod: c.roles.production || null, p_eval: c.roles.evaluations || null }))
       setCard(null)
-      setM({ ok: c.isNew ? `${c.name || email} added. They create their own password with "First time here? Create your password".` : `${c.name || email} saved.` })
+      setM({ ok: c.isNew ? `${who} added. They create their own password with "First time here? Create your password".` : `${who} saved.` })
       await load(); reloadWs()
     } catch (e) { ask.alert(e.message) }
   }
@@ -206,6 +211,7 @@ export function Access({ ws, reloadWs, ref_ }) {
   })
   const setRole = (k, v) => setCard({ ...card, roles: { ...card.roles, [k]: v } })
   const needsStore = card && Object.values(card.roles).includes('store')
+  const cardStore = needsStore ? storeOf(card.email) : null
 
   return (
     <section>
@@ -272,7 +278,9 @@ export function Access({ ws, reloadWs, ref_ }) {
             </div>
             <div className="permsec">Details</div>
             <div className="inline">
-              <label style={{ flex: '1 1 200px' }}>Name<input value={card.name} onChange={(e) => setCard({ ...card, name: e.target.value })} placeholder="e.g. Maria Lopez" autoFocus={card.isNew} /></label>
+              <label style={{ flex: '1 1 200px' }}>Name{needsStore
+                ? <input value={cardStore ? cardStore.manager_name || 'Unassigned' : ''} disabled placeholder="Comes from the store" />
+                : <input value={card.name} onChange={(e) => setCard({ ...card, name: e.target.value })} placeholder="e.g. Maria Lopez" autoFocus={card.isNew} />}</label>
               <label style={{ flex: '1 1 240px' }}>E-mail<input type="email" value={card.email} disabled={!card.isNew} onChange={(e) => setCard({ ...card, email: e.target.value })} placeholder="name@blazinhotchicken.com" /></label>
             </div>
             <div className="permsec">Modules &amp; roles <span>Tick a module to give access, then pick one role</span></div>
@@ -295,8 +303,11 @@ export function Access({ ws, reloadWs, ref_ }) {
                     </label>))}</div>}
                 </div>)
             })}
-            {needsStore && <label className="storepick"><span><Icon name="bag" size={16} /> Store they manage</span><select value={card.store} onChange={(e) => setCard({ ...card, store: e.target.value })}><option value="">Choose a store</option>
-              {ref_.stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>}
+            {needsStore && (cardStore
+              ? <div className="storelink"><Icon name="bag" size={18} /><span><b>{cardStore.code} · {cardStore.name}</b>
+                  <span className="pemail">Store manager: {cardStore.manager_name || 'Unassigned'}. The store and the name come from the <a href="#stores">store’s card</a>.</span></span></div>
+              : <div className="storelink none"><Icon name="bag" size={18} /><span><b>{card.email.trim() ? 'This e-mail doesn’t belong to any store' : 'Type the store’s e-mail'}</b>
+                  <span className="pemail">Only a store’s e-mail can be Store Manager. Add it first to the <a href="#stores">store’s card</a>.</span></span></div>)}
             {!card.isNew && <>
               <div className="permsec">Account</div>
               <div className="acctrow">
@@ -316,18 +327,22 @@ export function Access({ ws, reloadWs, ref_ }) {
   )
 }
 
+const day = (d) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 // master account: the company's stores, used by every module
 export function Stores({ ref_, reloadRef }) {
   const [rows, setRows] = useState(() => ref_.stores)
   const [managers, setManagers] = useState({})
+  const [hist, setHist] = useState({})     // past and current managers per store
   const [q, setQ] = useState('')
-  const [card, setCard] = useState(null)   // { isNew, code, name, address, manager_name, active, sort }
+  const [card, setCard] = useState(null)   // { isNew, code, name, address, email, manager_name, active, sort }
   const [m, setM] = useState(null)
   useEffect(() => { setRows(ref_.stores) }, [ref_.stores])
   useEffect(() => { (async () => {
     const { data } = await sb.from('app_users').select('email,name,store_code,active').not('store_code', 'is', null)
     const g = {}; (data || []).forEach((u) => { if (u.active) (g[u.store_code] ||= []).push(u) }); setManagers(g)
-  })() }, [])
+    const { data: h } = await sb.from('store_managers').select('*').order('id', { ascending: false })
+    const x = {}; (h || []).forEach((y) => (x[y.store_code] ||= []).push(y)); setHist(x)
+  })() }, [ref_.stores])
   async function save() {
     try {
       const c = card
@@ -335,26 +350,33 @@ export function Stores({ ref_, reloadRef }) {
       if (!code) throw new Error('Type the store code.')
       if (!name) throw new Error('Type the store name.')
       if (c.isNew && rows.some((r) => r.code === code)) throw new Error('A store with this code already exists.')
+      const email = (c.email || '').trim().toLowerCase(), manager = (c.manager_name || '').trim()
+      if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error('Type a valid store e-mail.')
+      const taken = email && rows.find((r) => r.email === email && r.code !== code)
+      if (taken) throw new Error(`${email} already belongs to ${taken.code} · ${taken.name}.`)
+      const before = c.isNew ? '' : rows.find((r) => r.code === code)?.manager_name || ''
       if (!c.active && !c.isNew && !await ask.confirm(`Deactivate ${code} · ${name}? It stays in the history but won’t appear for new orders or scorecards.`)) return
-      check(await sb.from('stores').upsert({ code, name, address: (c.address || '').trim() || null, manager_name: (c.manager_name || '').trim() || null, active: c.active, sort: c.isNew ? Math.max(0, ...rows.map((r) => Number(r.sort) || 0)) + 1 : c.sort }))
-      await reloadRef(); setCard(null); setM({ ok: c.isNew ? `${code} · ${name} added.` : `${code} · ${name} saved.` })
+      check(await sb.from('stores').upsert({ code, name, address: (c.address || '').trim() || null, email: email || null, manager_name: manager || null, active: c.active, sort: c.isNew ? Math.max(0, ...rows.map((r) => Number(r.sort) || 0)) + 1 : c.sort }))
+      await reloadRef(); setCard(null); setM({ ok: `${code} · ${name} ${c.isNew ? 'added' : 'saved'}.`,
+        pw: before && before !== manager ? `If ${before} no longer manages this store, change the password of ${email || 'the store’s e-mail'} and reset its portal password in Users & Permissions, so they can’t sign in anymore.` : '' })
     } catch (e) { ask.alert(e.message) }
   }
   const fold = (t) => (t || '').toLowerCase()
   const shown = rows.filter((r) => {
     const mg = managers[r.code] || []
-    if (q && !fold(`${r.code} ${r.name} ${r.address || ''} ${r.manager_name || ''} ${mg.map((u) => u.name + ' ' + u.email).join(' ')}`).includes(fold(q))) return false
+    if (q && !fold(`${r.code} ${r.name} ${r.address || ''} ${r.email || ''} ${r.manager_name || ''} ${mg.map((u) => u.name + ' ' + u.email).join(' ')}`).includes(fold(q))) return false
     return true
   })
   return (
     <section>
       <h2>Stores</h2>
-      <p className="muted">The company’s stores. Every module uses this list. Click Edit to change a store’s name, address or manager.</p>
+      <p className="muted">The company’s stores. Every module uses this list. Click Edit to change a store’s name, address, e-mail or manager.</p>
       <div className="row listtools">
         <label className="searchbox"><Icon name="search" size={18} /><input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search stores or managers" aria-label="Search stores" /></label>
-        <button className="primary" onClick={() => { setM(null); setCard({ isNew: true, code: '', name: '', address: '', manager_name: '', active: true }) }}>+ Add store</button>
+        <button className="primary" onClick={() => { setM(null); setCard({ isNew: true, code: '', name: '', address: '', email: '', manager_name: '', active: true }) }}>+ Add store</button>
       </div>
       {m && <p className={m.err ? 'error' : 'ok'}>{m.err || m.ok}</p>}
+      {m?.pw && <p className="notice">{m.pw}</p>}
       <div className="plist">
         {shown.map((r) => {
           const mg = managers[r.code] || []
@@ -364,10 +386,10 @@ export function Stores({ ref_, reloadRef }) {
               <span className="pwho"><b>{r.name}</b><span className="pemail">{r.code}{r.address ? ' · ' + r.address : ''}</span>
                 <span className={'status ' + (r.active ? 'on' : 'off')}><i />{r.active ? 'Active' : 'Inactive'}</span></span>
               <span className="pmods">
-                <span className="pmod"><Icon name="user" size={16} /><span className="pmodname">{r.manager_name || <span className="muted">No manager set</span>}</span>{r.manager_name && <span className="rolepill r-store">Store Manager</span>}</span>
-                <span className="pemail">{mg.length ? 'Portal account: ' + mg.map((u) => u.email).join(', ') : 'No portal account yet'}</span>
+                <span className="pmod"><Icon name="user" size={16} /><span className="pmodname">{r.manager_name || <span className="muted">Unassigned</span>}</span>{r.manager_name && <span className="rolepill r-store">Store Manager</span>}</span>
+                <span className="pemail">{r.email ? r.email + (mg.some((u) => u.email === r.email) ? '' : ' · no portal access yet') : 'No store e-mail yet'}</span>
               </span>
-              <span className="pedit"><button className="small editbtn" onClick={() => { setM(null); setCard({ isNew: false, code: r.code, name: r.name, address: r.address || '', manager_name: r.manager_name || '', active: !!r.active, sort: r.sort }) }} aria-label={'Edit ' + r.code}><Icon name="edit" size={15} /> Edit</button></span>
+              <span className="pedit"><button className="small editbtn" onClick={() => { setM(null); setCard({ isNew: false, code: r.code, name: r.name, address: r.address || '', email: r.email || '', manager_name: r.manager_name || '', active: !!r.active, sort: r.sort }) }} aria-label={'Edit ' + r.code}><Icon name="edit" size={15} /> Edit</button></span>
             </article>)
         })}
       </div>
@@ -378,7 +400,7 @@ export function Stores({ ref_, reloadRef }) {
           <div className="permcard" role="dialog" aria-label={card.isNew ? 'New store' : 'Edit store'} onClick={(e) => e.stopPropagation()}>
             <div className="permhead">
               <span className="avatar">{card.isNew ? <Icon name="bag" size={20} /> : card.code.replace(/\D/g, '').slice(-3) || card.code.slice(0, 3)}</span>
-              <span className="pwho"><b>{card.isNew ? 'New store' : card.name || card.code}</b><span className="pemail">{card.isNew ? 'Add its number, name, address and manager' : card.code}</span></span>
+              <span className="pwho"><b>{card.isNew ? 'New store' : card.name || card.code}</b><span className="pemail">{card.isNew ? 'Add its number, name, address, e-mail and manager' : card.code}</span></span>
               <button className="iconbtn" onClick={() => setCard(null)} aria-label="Close"><Icon name="x" size={20} /></button>
             </div>
             <div className="permsec">Details</div>
@@ -387,13 +409,20 @@ export function Stores({ ref_, reloadRef }) {
               <label style={{ flex: '1 1 240px' }}>Store name<input value={card.name} placeholder="e.g. Westheimer" onChange={(e) => setCard({ ...card, name: e.target.value })} autoFocus={!card.isNew} /></label>
             </div>
             <label>Address<input value={card.address} placeholder="Street, city, ZIP" onChange={(e) => setCard({ ...card, address: e.target.value })} /></label>
-            <label>Store manager<input value={card.manager_name} placeholder="Name of the manager who runs the store" onChange={(e) => setCard({ ...card, manager_name: e.target.value })} /></label>
+            <div className="inline">
+              <label style={{ flex: '1 1 200px' }}>Store manager<input value={card.manager_name} placeholder="Unassigned" onChange={(e) => setCard({ ...card, manager_name: e.target.value })} /></label>
+              <label style={{ flex: '1 1 240px' }}>Store e-mail<input type="email" value={card.email} placeholder="bhc010@blazinhotchicken.com" onChange={(e) => setCard({ ...card, email: e.target.value })} /></label>
+            </div>
             {card.isNew && <p className="muted small">The store number can’t be changed once the store is saved.</p>}
             {!card.isNew && <>
-              <div className="permsec">Portal account <span>Set in Users &amp; Permissions</span></div>
-              {(managers[card.code] || []).length
-                ? (managers[card.code]).map((u) => <div key={u.email} className="pmod"><Icon name="user" size={16} /><b>{u.name || u.email}</b><span className="pemail">{u.email}</span></div>)
-                : <p className="muted small">No account yet. In Users &amp; Permissions, give a person the role Store Manager with this store.</p>}
+              {(hist[card.code] || []).length > 0 && <>
+                <div className="permsec">Manager history</div>
+                <ul className="mgrhist">{hist[card.code].map((h) => <li key={h.id}><b>{h.name}</b><span className="pemail">{h.to_date ? `${day(h.from_date)} – ${day(h.to_date)}` : `Since ${day(h.from_date)}`}</span></li>)}</ul>
+              </>}
+              <div className="permsec">Portal access</div>
+              <p className="muted small">{!card.email ? 'Add the store e-mail first.' : (managers[card.code] || []).some((u) => u.email === card.email.trim().toLowerCase())
+                ? 'This e-mail is Store Manager in the portal. It shows the name written here.'
+                : 'No access yet. In Users & Permissions, add this e-mail with the role Store Manager.'}</p>
               <div className="permsec">Status</div>
               <label className={'activetoggle' + (card.active ? ' on' : '')}><input type="checkbox" checked={card.active} onChange={(e) => setCard({ ...card, active: e.target.checked })} />
                 <span className="status"><i />{card.active ? 'Active — appears for new orders and scorecards' : 'Inactive — kept in the history only'}</span></label>
