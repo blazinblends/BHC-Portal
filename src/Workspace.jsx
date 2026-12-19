@@ -60,7 +60,7 @@ export function Desktop({ me, ws }) {
 }
 
 // the workspace menu: a drawer from the ☰ button, or a fixed side column on the workspace settings pages
-function MenuBody({ me, ws, current, onPassword, onClose, side }) {
+function MenuBody({ me, ws, current, onPassword, onClose, side, onCollapse }) {
   const mods = ws.modules.filter((m) => ws.mine.includes(m.key))
   const go = () => onClose && onClose()
   return (
@@ -69,6 +69,7 @@ function MenuBody({ me, ws, current, onPassword, onClose, side }) {
         <span className="avatar">{initialsOf(me.name || me.email)}</span>
         <span className="pwho"><b>{me.name || me.email}</b><span className="pemail">{me.email}</span></span>
         {!side && <button className="iconbtn" onClick={onClose} aria-label="Close menu"><Icon name="x" size={20} /></button>}
+        {side && <button className="iconbtn sidetoggle" onClick={onCollapse} aria-label="Hide menu" title="Hide menu"><Icon name="left" size={18} /></button>}
       </div>
       <a href="#home" onClick={go} className={current === 'home' ? 'on' : ''}><Icon name="grid" size={18} /> Desktop</a>
       <div className="drawerlabel">MODULES</div>
@@ -95,9 +96,15 @@ export function Menu({ open, onClose, me, ws, current, onPassword }) {
 
 // workspace settings pages keep the menu open on the left (big screens); phones use the ☰ drawer
 export function SideLayout({ me, ws, current, onPassword, children }) {
+  const [hidden, setHidden] = useState(() => { try { return localStorage.getItem('sideMenu') === 'hidden' } catch { return false } })
+  const set = (v) => { setHidden(v); try { localStorage.setItem('sideMenu', v ? 'hidden' : 'open') } catch {} }
   return (
-    <div className="withside">
-      <aside className="sidecol"><MenuBody {...{ me, ws, current, onPassword }} side /></aside>
+    <div className={'withside' + (hidden ? ' collapsed' : '')}>
+      <aside className="sidecol">
+        {hidden
+          ? <button className="iconbtn sidetoggle open" onClick={() => set(false)} aria-label="Show menu" title="Show menu"><Icon name="right" size={18} /></button>
+          : <MenuBody {...{ me, ws, current, onPassword }} side onCollapse={() => set(true)} />}
+      </aside>
       <main>{children}</main>
     </div>
   )

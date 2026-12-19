@@ -634,3 +634,8 @@ label { min-width: 0; }
 .pacct .pemail { white-space: normal; overflow: visible; }
 .withside .prow { grid-template-columns: 44px minmax(170px, 1fr) minmax(250px, 1.7fr) minmax(140px, .8fr) auto; gap: 14px; padding: 12px 14px; }
 @media (min-width: 901px) { .withside ~ * , .app:has(.withside) .menubtn { } }
+.sidetoggle { width: 34px; height: 34px; flex: none; border-width: 1.5px; }
+.withside .sidecol { transition: width .2s; }
+.withside.collapsed .sidecol { width: 52px; border-right: 1.5px solid var(--line); background: #fff; display: flex; justify-content: center; padding-top: 12px; box-sizing: border-box; }
+.sidetoggle.open { position: static; }
+@media (max-width: 900px) { .withside.collapsed .sidecol { display: none; } }
