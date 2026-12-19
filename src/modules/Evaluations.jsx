@@ -678,8 +678,8 @@ function Settings({ me }) {
   return (
     <section>
       <div className="row"><h2 className="settingstitle"><Icon name="settings" size={24} /> Settings</h2>
-        <div className="seg">{[['aspects', 'Aspects & weights'], ['people', 'People & roles'], ['log', 'Change log']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div></div>
-      {tab === 'aspects' ? <Aspects /> : tab === 'log' ? <ChangeLog /> : <People me={me} />}
+        <div className="seg">{[['aspects', 'Aspects & weights'], ['log', 'Change log']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div></div>
+      {tab === 'aspects' ? <Aspects /> : <ChangeLog />}
     </section>
   )
 }
@@ -755,34 +755,6 @@ function Aspects() {
   )
 }
 
-// read-only: roles are set by the master account in the Workspace → Users & Permissions
-function People() {
-  const [rows, setRows] = useState(null)
-  const [err, setErr] = useState('')
-  useEffect(() => { (async () => {
-    try {
-      const [u, r, a] = await Promise.all([sb.from('app_users').select('*').order('name'), sb.from('eval_roles').select('*'), sb.from('user_modules').select('email').eq('module_key', 'evaluations')])
-      const roles = Object.fromEntries(check(r).map((x) => [x.email, x.role])), access = new Set(check(a).map((x) => x.email))
-      const name = { admin: 'Admin', evaluator: 'Evaluator', viewer: 'Viewer' }
-      setRows(check(u).filter((x) => access.has(x.email) || x.is_ws_admin).map((x) => ({ ...x,
-        role: x.is_ws_admin ? 'Master account' : roles[x.email] ? name[roles[x.email]] : x.store_code ? `Store Manager · ${x.store_code}` : 'No role' })))
-    } catch (e) { setErr(e.message) }
-  })() }, [])
-  if (err) return <p className="error">{err}</p>
-  if (!rows) return <p className="muted">Loading…</p>
-  return (
-    <>
-      <p className="muted">Who works in Evaluations and their role. People and roles are set by the master account in the desktop menu → Users &amp; Permissions.</p>
-      <div className="scroll"><table className="grid">
-        <thead><tr><th className="left">Person</th><th className="left">Role in Evaluations</th></tr></thead>
-        <tbody>{rows.map((u) => (
-          <tr key={u.email} className={u.active ? '' : 'inactive'}><td className="left"><b>{u.name || u.email}</b><div className="muted small">{u.email}</div></td>
-            <td className="left"><span className="role">{u.role}</span></td></tr>))}
-        </tbody>
-      </table></div>
-    </>
-  )
-}
 
 /* ── Change log: submitted / reopened / resubmitted / deleted — who and when ── */
 const ACTION = { submitted: 'Submitted', reopened: 'Reopened', resubmitted: 'Submitted again', deleted: 'Deleted' }

@@ -1,7 +1,7 @@
 import { ask } from '../dialog.jsx'
 import Icon from '../Icon.jsx'
 import React, { useEffect, useState } from 'react'
-import { sb, check, loadOrders, OPEN, orderMatches, fmt, total } from '../lib.js'
+import { sb, check, loadOrders, OPEN, orderMatches, total } from '../lib.js'
 import { SearchBox } from './IngredientCost.jsx'
 import OrderCard from './OrderCard.jsx'
 
@@ -123,38 +123,34 @@ function EditDialog({ o, ref_, onClose, onSaved }) {
   )
 }
 
-// preparation summary of the orders on screen (follows the Open / Closed / Cancelled / All filter and the search)
+// orders summary: the orders on screen (follows the Open / Closed / Cancelled / All filter and the search), per store
 function Summary({ orders, ref_, label }) {
-  const [open, setOpen] = useState(() => { try { return localStorage.getItem('boardSummary') === '1' } catch { return false } })
-  const toggle = () => { setOpen(!open); try { localStorage.setItem('boardSummary', open ? '0' : '1') } catch {} }
   const products = ref_.products.filter((p) => p.active)
   const q = (o, p) => o.order_lines.find((l) => l.product_id === p.id)?.final_qty || 0
-  const colTotal = (p) => orders.reduce((s, o) => s + q(o, p), 0)
+  const stores = ref_.stores.map((st) => ({ st, list: orders.filter((o) => o.store_code === st.code) })).filter((x) => x.list.length)
+  const sum = (list, p) => list.reduce((s, o) => s + q(o, p), 0)
   const grand = orders.reduce((s, o) => s + total(o), 0)
   const short = (n) => n.replace(' Concentrate', '').replace(' Seasoning', '')
-  const list = [...orders].sort((a, b) => new Date(a.placed_at) - new Date(b.placed_at))
   return (
-    <div className={'boardsum' + (open ? ' open' : '')}>
-      <button className="boardsumhead" onClick={toggle} aria-expanded={open}>
+    <div className="boardsum">
+      <div className="boardsumhead">
         <Icon name="clipboard" size={18} />
-        <span className="strong">Preparation summary</span>
-        <span className="muted small">{orders.length} {label} {orders.length === 1 ? 'order' : 'orders'}</span>
+        <span className="strong">Orders summary</span>
+        <span className="muted small">{orders.length} {label} {orders.length === 1 ? 'order' : 'orders'} · {stores.length} {stores.length === 1 ? 'store' : 'stores'}</span>
         <span className="sumunits">{grand} units</span>
-        <span className="sumtoggle">{open ? 'Hide' : 'Show'} <Icon name={open ? 'left' : 'right'} size={14} /></span>
-      </button>
-      {!open && <div className="sumchips">{products.filter((p) => colTotal(p)).map((p) => <span key={p.id} className="sumchip">{short(p.name)} <b>{colTotal(p)}</b></span>)}</div>}
-      {open && <div className="scroll"><table className="grid matrix">
+      </div>
+      <div className="scroll"><table className="grid matrix sumtable">
         <thead>
-          <tr><th className="left">Order</th>{products.map((p) => <th key={p.id} className="rot">{short(p.name)}</th>)}<th>Total</th></tr>
-          <tr className="totals"><td className="left strong">TOTAL</td>{products.map((p) => <td key={p.id} className="strong">{colTotal(p) || ''}</td>)}<td className="strong">{grand}</td></tr>
+          <tr><th className="left">Store</th>{products.map((p) => <th key={p.id} className="rot">{short(p.name)}</th>)}<th>Total</th></tr>
+          <tr className="totals"><td className="left strong">ALL STORES</td>{products.map((p) => <td key={p.id} className="strong">{sum(orders, p) || ''}</td>)}<td className="strong">{grand}</td></tr>
         </thead>
-        <tbody>{list.map((o) => (
-          <tr key={o.id}>
-            <td className="left"><div className="strong">{o.store_code} · {ref_.stores.find((s) => s.code === o.store_code)?.name}</div><div className="muted small">{o.id} · {fmt(o.placed_at)} · {o.status}</div></td>
-            {products.map((p) => <td key={p.id}>{q(o, p) || ''}</td>)}
-            <td className="strong">{total(o)}</td>
+        <tbody>{stores.map(({ st, list }) => (
+          <tr key={st.code}>
+            <td className="left"><span className="strong">{st.code}</span> · {st.name}{list.length > 1 && <span className="muted small"> · {list.length} orders</span>}</td>
+            {products.map((p) => <td key={p.id}>{sum(list, p) || ''}</td>)}
+            <td className="strong">{list.reduce((s, o) => s + total(o), 0)}</td>
           </tr>))}</tbody>
-      </table></div>}
+      </table></div>
     </div>
   )
 }

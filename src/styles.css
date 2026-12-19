@@ -484,12 +484,8 @@ button.addphoto { border-style: dashed; color: var(--ink); background: #fff; }
 .drawertop { gap: 10px; }
 .drawertop .pwho { flex: 1; min-width: 0; }
 /* Order Board summary */
-.boardsum { background: #fff; border: 1.5px solid var(--line); border-radius: 14px; margin: 4px 0 16px; overflow: hidden; }
-.boardsum.open { border-color: var(--ink); }
-.boardsumhead { display: flex; align-items: center; gap: 10px; width: 100%; background: transparent; border: 0; box-shadow: none; padding: 12px 16px; text-align: left; font: inherit; color: var(--ink); cursor: pointer; flex-wrap: wrap; }
-.boardsumhead:hover { background: #fafafa; }
+.boardsum { background: #fff; border: 1.5px solid var(--ink); border-radius: 14px; margin: 4px 0 16px; overflow: hidden; }
+.boardsumhead { display: flex; align-items: center; gap: 10px; padding: 12px 16px; flex-wrap: wrap; }
 .sumunits { margin-left: auto; font-weight: 900; color: var(--red); }
-.sumtoggle { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 700; color: var(--muted); }
-.sumchips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 12px; }
-.sumchip { background: var(--yellow-l); border-radius: 99px; padding: 3px 10px; font-size: 13px; }
 .boardsum .scroll { border-top: 1px solid var(--line); }
+.boardsum .sumtable { margin: 12px 16px 14px; }
