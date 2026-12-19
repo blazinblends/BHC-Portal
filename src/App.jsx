@@ -115,10 +115,6 @@ export default function App() {
         <div id="greetslot" className="greetslot">
           {view !== 'evaluations' && <Greeting me={me} roles={view === 'production' ? roles : view === 'home' && me.is_ws_admin ? ['Master account'] : []} />}
         </div>
-        <div id="topslot" className="topslot">
-          {view === 'production' && me.is_admin && (
-            <a href="#admin" className={'gearbtn' + (current === 'admin' ? ' on' : '')} aria-label="Production & Logistics settings" title="Settings"><Icon name="settings" size={22} /></a>)}
-        </div>
         </div>
       </header>
       <Menu open={menu} onClose={() => setMenu(false)} me={me} ws={ws} current={view === 'home' ? 'home' : view} onPassword={changePassword} />
@@ -132,6 +128,7 @@ export default function App() {
           {tabs.filter((t) => !t[2]).map(([k, label]) => (
             <a key={k} href={'#' + k} className={k === current ? 'on' : ''}>{label}</a>
           ))}
+          {me.is_admin && <a href="#admin" className={'tabgear' + (current === 'admin' ? ' on' : '')} aria-label="Production & Logistics settings" title="Settings"><Icon name="settings" size={20} /> <span>Settings</span></a>}
         </nav>
         {ro && <div className="viewbar"><Icon name="eye" /> View only — you can see everything, but changes are made by Production &amp; Logistics management.</div>}
         <main>

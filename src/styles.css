@@ -609,3 +609,9 @@ label { min-width: 0; }
 .greetslot .greetmail { font-size: 12px; }
 .greetslot .role { font-size: 11px; }
 @media (max-width: 760px) { .greetslot .greet h2 { font-size: 15px; } }
+/* module settings: gear at the right end of the tab bar */
+.tabs a.tabgear { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; color: var(--muted); border-left: 2px solid var(--line); padding-left: 16px; }
+.tabs a.tabgear:hover { color: var(--ink); }
+.tabs a.tabgear:hover svg { transform: rotate(30deg); } .tabs a.tabgear svg { transition: transform .2s; }
+.tabs a.tabgear.on { color: var(--red); border-bottom-color: var(--yellow); }
+@media (max-width: 600px) { .tabs a.tabgear span { display: none; } .tabs a.tabgear { padding-left: 12px; } }
