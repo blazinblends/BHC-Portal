@@ -12,7 +12,7 @@ import Admin from './pages/Admin.jsx'
 import Receipt from './pages/Receipt.jsx'
 import Deliveries from './pages/Deliveries.jsx'
 import Analytics from './pages/Analytics.jsx'
-import { Desktop, Menu, Access, Greeting, Stores, SideLayout, loadWorkspace } from './Workspace.jsx'
+import { Desktop, Access, Greeting, Stores, Shell, loadWorkspace } from './Workspace.jsx'
 import Evaluations from './modules/Evaluations.jsx'
 
 function useHash() {
@@ -104,7 +104,6 @@ export default function App() {
     <div className="app">
       <header className="top">
         <div className="brand">
-          <button className="iconbtn menubtn" onClick={() => setMenu(true)} aria-label="Open menu"><Icon name="menu" size={22} /></button>
           <a href="#home" className="brandlink" aria-label="Go to desktop"><img src="/logo.png" alt="BHC" /></a>
           <div>
             <div className="b1">BLAZIN' HOT CHICKEN</div>
@@ -117,10 +116,10 @@ export default function App() {
         </div>
         </div>
       </header>
-      <Menu open={menu} onClose={() => setMenu(false)} me={me} ws={ws} current={view === 'home' ? 'home' : view} onPassword={changePassword} />
+      <Shell me={me} ws={ws} current={view === 'home' ? 'home' : view} onPassword={changePassword}>
       {view === 'home' && <main><Desktop me={me} ws={ws} /></main>}
-      {view === 'workspace' && <SideLayout me={me} ws={ws} current="workspace" onPassword={changePassword}><Access ws={ws} reloadWs={reloadWs} ref_={ref} /></SideLayout>}
-      {view === 'stores' && <SideLayout me={me} ws={ws} current="stores" onPassword={changePassword}><Stores ref_={ref} reloadRef={reloadRef} /></SideLayout>}
+      {view === 'workspace' && <main><Access ws={ws} reloadWs={reloadWs} ref_={ref} /></main>}
+      {view === 'stores' && <main><Stores ref_={ref} reloadRef={reloadRef} /></main>}
       {view === 'evaluations' && <Evaluations me={me} ref_={ref} route={hash.split('/').slice(1)} />}
       {view === 'production' && <>
         <nav className="tabs">
@@ -142,6 +141,7 @@ export default function App() {
           {current === 'admin' && <Admin {...props} />}
         </main>
       </>}
+      </Shell>
     </div>
   )
 }

@@ -94,18 +94,25 @@ export function Menu({ open, onClose, me, ws, current, onPassword }) {
   return <div className="menuwrap" onClick={onClose}><MenuBody {...{ me, ws, current, onPassword, onClose }} /></div>
 }
 
-// workspace settings pages keep the menu open on the left (big screens); phones use the ☰ drawer
-export function SideLayout({ me, ws, current, onPassword, children }) {
-  const [hidden, setHidden] = useState(() => { try { return localStorage.getItem('sideMenu') === 'hidden' } catch { return false } })
-  const set = (v) => { setHidden(v); try { localStorage.setItem('sideMenu', v ? 'hidden' : 'open') } catch {} }
+// the menu lives under the red line: a slim rail with ☰ when closed, a column (with an arrow to hide it) when open.
+// On phones the open menu slides over the page instead of pushing it.
+const isPhone = () => typeof matchMedia === 'function' && matchMedia('(max-width: 900px)').matches
+export function Shell({ me, ws, current, onPassword, children }) {
+  const [open, setOpen] = useState(() => { if (isPhone()) return false; try { return localStorage.getItem('sideMenu') === 'open' } catch { return false } })
+  const set = (v) => { setOpen(v); if (!isPhone()) try { localStorage.setItem('sideMenu', v ? 'open' : 'hidden') } catch {} }
+  useEffect(() => { // phones: close after choosing a page
+    const f = () => { if (isPhone()) setOpen(false) }
+    addEventListener('hashchange', f); return () => removeEventListener('hashchange', f)
+  }, [])
   return (
-    <div className={'withside' + (hidden ? ' collapsed' : '')}>
+    <div className={'shell' + (open ? ' sideopen' : '')}>
       <aside className="sidecol">
-        {hidden
-          ? <button className="iconbtn sidetoggle open" onClick={() => set(false)} aria-label="Show menu" title="Show menu"><Icon name="right" size={18} /></button>
-          : <MenuBody {...{ me, ws, current, onPassword }} side onCollapse={() => set(true)} />}
+        {open
+          ? <MenuBody {...{ me, ws, current, onPassword }} side onCollapse={() => set(false)} onClose={() => isPhone() && set(false)} />
+          : <button className="iconbtn railbtn" onClick={() => set(true)} aria-label="Open menu" title="Menu"><Icon name="menu" size={22} /></button>}
       </aside>
-      <main>{children}</main>
+      {open && <div className="sideshade" onClick={() => set(false)} />}
+      <div className="shellmain">{children}</div>
     </div>
   )
 }
