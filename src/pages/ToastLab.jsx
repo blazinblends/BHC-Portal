@@ -40,8 +40,9 @@ export default function ToastLab({ ref_ }) {
       if (error) { setM({ err: error.message }); break }
       all.push(...data); if (data.length < 1000) break
     }
-    const { data: d } = await sb.from('toast_daily').select('store_code,business_date').gte('business_date', from).lte('business_date', to)
-    setSynced(new Set((d || []).map((x) => x.business_date)))
+    // a day counts as brought once its sync included ticket times
+    const { data: d } = await sb.from('toast_daily').select('store_code,business_date,ticket_source').gte('business_date', from).lte('business_date', to)
+    setSynced(new Set((d || []).filter((x) => x.ticket_source).map((x) => x.business_date)))
     setRows(all)
   }
   useEffect(() => { if (from && to && from <= to) load() }, [from, to])
