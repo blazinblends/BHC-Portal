@@ -824,3 +824,22 @@ button.stdrop { font-size: 22px; padding: 16px; border-radius: 14px; font-weight
 .mini b { min-width: 22px; text-align: center; font-size: 20px; }
 .itemcard .link { align-self: flex-start; padding: 0; font-size: 12px; }
 .itemsoff { margin-top: 14px; } .itemsoff summary { cursor: pointer; font-weight: 800; color: var(--muted); margin-bottom: 8px; }
+/* Fry Station v2 */
+.stseg { display: inline-flex; border: 1.5px solid var(--ink); border-radius: 10px; overflow: hidden; }
+.stseg button { border: 0; border-radius: 0; padding: 6px 14px; font-weight: 800; background: #fff; margin: 0; }
+.stseg button.on { background: var(--ink); color: #fff; }
+.stfc { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 8px; }
+.stfc div { background: #f8f6f3; border-radius: 12px; padding: 8px 12px; display: flex; flex-direction: column; }
+.stfc span { font-size: 11px; font-weight: 800; text-transform: uppercase; color: var(--muted); }
+.stfc b { font-size: 30px; font-weight: 900; line-height: 1.1; }
+.stnext.now { border-color: var(--red); box-shadow: 0 0 0 3px #fdecec; }
+.stslots { display: flex; flex-direction: column; gap: 8px; }
+.stslot { display: flex; gap: 12px; align-items: stretch; border: 1.5px solid var(--line); border-radius: 12px; padding: 8px 12px 8px 8px; }
+.slotname { width: 46px; border-radius: 10px; background: var(--ink); color: #fff; font-size: 26px; font-weight: 900; display: flex; align-items: center; justify-content: center; }
+.slotbody { flex: 1; display: flex; flex-direction: column; gap: 5px; } .slotbody .row { margin: 0; } .slotbody b { font-size: 17px; }
+.stslot.cooking .slotname { background: #2a6fd6; } .stslot.cooking .stbar i { background: #2a6fd6; }
+.stslot.waiting { border-color: var(--green); background: var(--green-l); animation: pulse 1.2s ease-in-out infinite; } .stslot.waiting .slotname { background: var(--green); }
+.stslot.waiting button { align-self: flex-start; font-size: 18px; padding: 10px 22px; border-radius: 12px; }
+.stslot.old { border-color: var(--red); } .stslot.old .slotname { background: var(--red); } .stslot.old .stbar i { background: var(--red); }
+@keyframes pulse { 50% { box-shadow: 0 0 0 5px rgba(43,138,62,.25); } }
+@media (prefers-reduced-motion: reduce) { .stslot.waiting { animation: none; } }

@@ -1,40 +1,46 @@
 // Fry Station logic: what is in the warmer now, and what to drop next.
-// Times are in ms. A batch: dropped → ready (cook + handling) → expires (ready + hold).
+// A batch: dropped → cooking → the cook taps Cooked → expires (hold + carrying time after that).
+// Batches alternate between the two warmer spots, A and B.
 const MIN = 60e3
+export const GRACE = 2 * MIN   // not confirmed this long after cooking: counted as in the warmer
 
-// Replay today: drops add batches; orders take pieces from the oldest ready batch, then from the
-// batch still cooking (those customers wait for it); waste and counts correct the warmer.
 export function replay({ events, orders, now, cook, hold, handling }) {
   const lead = (cook + handling) * MIN, life = hold * MIN
   const batches = []
-  let sold = 0, expired = 0, wasted = 0, short = 0, dropped = 0
-  // the station counts from the first drop or count of the day; earlier orders were served some other way
+  let sold = 0, expired = 0, wasted = 0, short = 0, dropped = 0, n = 0
+  const confirm = new Map(events.filter((e) => e.type === 'ready' && e.t <= now).map((e) => [e.ref, e.t]))
   const start = events.filter((e) => e.type === 'drop' || e.type === 'count').reduce((a, e) => Math.min(a, e.t), Infinity)
   for (const o of orders) if (o.t <= now && o.t < start) sold += o.n
   const tl = [
-    ...events.filter((e) => e.t <= now).map((e) => ({ ...e })),
+    ...events.filter((e) => e.t <= now && e.type !== 'ready').map((e) => ({ ...e })),
     ...orders.filter((o) => o.t <= now && o.t >= start && o.n > 0).map((o) => ({ type: 'order', t: o.t, qty: o.n })),
   ].sort((a, b) => a.t - b.t || (a.type === 'drop' ? -1 : 1))
-  // pieces owed to orders that are waiting; after 15 min an order is assumed served (with chicken not logged)
   let owedQ = []
   const owedNow = (T) => { owedQ = owedQ.filter((x) => x.n > 0 && T - x.t < 15 * MIN); return owedQ.reduce((a, x) => a + x.n, 0) }
-  const payOwed = (b, T) => { owedNow(T); for (const x of owedQ) { const k = Math.min(x.n, b.left); x.n -= k; b.left -= k; if (b.left <= 0) break } }
   const expire = (T) => { for (const b of batches) if (b.left > 0 && b.exp <= T) { expired += b.left; b.expiredLeft = b.left; b.left = 0 } }
-  const take = (T, n, readyOnly) => {
+  const take = (T, q, readyOnly) => {
     for (const b of batches) {
-      if (n <= 0) break
+      if (q <= 0) break
       if (b.left <= 0 || (readyOnly && b.ready > T)) continue
-      const k = Math.min(b.left, n); b.left -= k; n -= k
+      const k = Math.min(b.left, q); b.left -= k; q -= k
     }
-    return n
+    return q
   }
   const readyLeft = (T) => batches.filter((b) => b.left > 0 && b.ready <= T).reduce((a, b) => a + b.left, 0)
   for (const e of tl) {
     expire(e.t)
     if (e.type === 'drop') {
-      const b = { id: e.id, qty: e.qty, left: e.qty, drop: e.t, ready: e.t + lead, exp: e.t + lead + life, by: e.by }
+      const cooked = e.t + cook * MIN, conf = confirm.get(e.id)
+      // in the warmer: when the cook confirmed it; or, if nobody confirmed, at the end of the grace time
+      const ready = conf ?? (now >= cooked + GRACE ? cooked + GRACE : cooked > now ? cooked : now + MIN)
+      // the warmer clock starts when the cook taps Cooked; carrying it to the warmer is added to the shelf life
+      const b = { id: e.id, slot: n++ % 2 ? 'B' : 'A', qty: e.qty, left: e.qty, drop: e.t, cooked, ready, exp: ready + life + handling * MIN,
+        confirmed: conf != null, auto: conf == null && now >= cooked + GRACE, waiting: conf == null && now >= cooked && now < cooked + GRACE, by: e.by }
+      // this drop replaces the oldest batch not replaced yet
+      const old = batches.find((x) => !x.replacedBy && !x.counted && (x.left > 0 || x.exp > e.t))
+      if (old) old.replacedBy = e.id
       batches.push(b); dropped += e.qty
-      payOwed(b, e.t)
+      owedNow(e.t); for (const x of owedQ) { const k = Math.min(x.n, b.left); x.n -= k; b.left -= k; if (b.left <= 0) break }
     } else if (e.type === 'order') {
       sold += e.qty
       let rest = take(e.t, e.qty, true)
@@ -45,7 +51,7 @@ export function replay({ events, orders, now, cook, hold, handling }) {
     } else if (e.type === 'count') {
       const have = readyLeft(e.t)
       if (e.qty < have) { take(e.t, have - e.qty, true); wasted += have - e.qty }
-      else if (e.qty > have) batches.push({ id: 'c' + e.id, qty: e.qty - have, left: e.qty - have, drop: e.t - lead, ready: e.t, exp: e.t + life / 2, counted: true })
+      else if (e.qty > have) batches.push({ id: 'c' + e.id, slot: '+', qty: e.qty - have, left: e.qty - have, drop: e.t, cooked: e.t, ready: e.t, exp: e.t + life / 2, confirmed: true, counted: true })
       owedQ = []
     }
   }
@@ -54,44 +60,60 @@ export function replay({ events, orders, now, cook, hold, handling }) {
 }
 
 // Walk forward minute by minute with no new drops: when does the warmer run out, and what goes to waste.
-export function forward({ batches, owed, now, until, rate, splitAt }) {
+export function forward({ batches, owed, now, until, rate, splitAt, watch }) {
   const bs = batches.filter((b) => b.left > 0).map((b) => ({ ...b }))
-  let shortBefore = owed, shortAfter = 0, runOut = owed > 0.5 ? now : null, expiring = 0
+  const w = watch ? bs.find((b) => b.id === watch.id) : null
+  let shortBefore = owed, shortAfter = 0, runOut = owed > 0.5 ? now : null, expiring = 0, hit = null
   for (let T = now + MIN; T <= until; T += MIN) {
     for (const b of bs) if (b.left > 0 && b.exp <= T) { if (T <= splitAt) expiring += b.left; b.left = 0 }
-    let n = rate(T - MIN / 2)
-    for (const b of bs) { if (n <= 0) break; if (b.left <= 0 || b.ready > T) continue; const k = Math.min(b.left, n); b.left -= k; n -= k }
-    if (n > 1e-6) {
-      if (T <= splitAt) { shortBefore += n; if (runOut == null && shortBefore >= 0.5) runOut = T }
-      else shortAfter += n
+    let q = rate(T - MIN / 2)
+    for (const b of bs) { if (q <= 0) break; if (b.left <= 0 || b.ready > T) continue; const k = Math.min(b.left, q); b.left -= k; q -= k }
+    if (w && hit == null && w.left <= watch.at) hit = T
+    if (q > 1e-6) {
+      if (T <= splitAt) { shortBefore += q; if (runOut == null && shortBefore >= 0.5) runOut = T }
+      else shortAfter += q
     }
   }
-  return { shortBefore, shortAfter, runOut, expiring }
+  return { shortBefore, shortAfter, runOut, expiring, hit }
 }
 
-// The next drop: on schedule (each batch is ready when the previous one still has `overlap`% of its life),
-// sized to what the forecast says will sell while it is the freshest batch, minus what the warmer still covers.
-// If the warmer will run out before the scheduled batch is ready, drop now.
+// The next drop, whichever comes first:
+//  · sold: the oldest batch (not yet replaced) has sold `trigger`% of its pieces
+//  · time: the newest batch still has `overlap`% of its life when the new one reaches the warmer
+//  · short: the warmer runs out before then
+// Size: what the forecast (adjusted to today) says will sell while it is the freshest batch, minus what the warmer still covers.
 export function nextDrop({ state, now, cfg, rate, openAt, closeAt }) {
-  const { cook, hold, overlap, handling, min, max } = cfg
+  const { cook, hold, overlap, handling, min, max, trigger } = cfg
   const cadence = Math.max(1, hold * (1 - overlap / 100)) * MIN
   const lead = (cook + handling) * MIN
-  const last = state.batches.filter((b) => !b.counted).reduce((a, b) => Math.max(a, b.drop), 0)
-  let at = last ? last + cadence : openAt - lead
-  if (at + lead >= closeAt) return { done: true }
-  let why = 'schedule'
-  if (at < now) { at = now; why = last ? 'late' : 'open' }
+  const real = state.batches.filter((b) => !b.counted)
+  const last = real.reduce((a, b) => Math.max(a, b.drop), 0)
+  if (now + lead >= closeAt) return { done: true }
+  const cands = []
+  cands.push(last ? { at: last + cadence, why: 'time' } : { at: openAt - lead, why: 'open' })
+  const oldest = real.find((b) => !b.replacedBy && b.left > 0 && b.ready <= now)
+  let soldPct = null
+  if (oldest && trigger) {
+    soldPct = Math.round(100 * (1 - oldest.left / oldest.qty))
+    if (soldPct >= trigger) cands.push({ at: now, why: 'sold' })
+    else {
+      const f = forward({ batches: state.batches, owed: 0, now, until: now + 60 * MIN, rate, splitAt: now, watch: { id: oldest.id, at: oldest.qty * (1 - trigger / 100) } })
+      if (f.hit) cands.push({ at: f.hit, why: 'sold' })
+    }
+  }
+  let { at, why } = cands.reduce((a, c) => (c.at < a.at ? c : a))
+  if (at + lead >= closeAt) return { done: true, soldPct, oldest }
+  if (at < now) { at = now; if (why === 'time') why = 'late' }
   const sim = (a) => forward({ batches: state.batches, owed: state.owed, now, until: a + lead + cadence, rate, splitAt: a + lead })
   let f = sim(at)
   if (f.shortBefore >= 0.5 && at > now) {
-    // runs out before the scheduled batch: how early must it go in?
     const latest = f.runOut ? f.runOut - lead : now
-    at = Math.max(now, Math.min(at, latest)); why = 'short'; f = sim(at)
+    if (latest < at) { at = Math.max(now, latest); why = 'short'; f = sim(at) }
   }
   const need = f.shortBefore + f.shortAfter
   let qty = Math.ceil(need - 0.25)
   if (qty > 0) qty = Math.max(qty, min || 0)
-  return { at, ready: at + lead, qty: Math.max(0, qty), why, runOut: f.runOut, expiring: Math.round(f.expiring), baskets: max && qty > max ? Math.ceil(qty / max) : 1, cadence }
+  return { at, ready: at + lead, qty: Math.max(0, qty), why, runOut: f.runOut, expiring: Math.round(f.expiring), baskets: max && qty > max ? Math.ceil(qty / max) : 1, cadence, soldPct, oldest, need }
 }
 
 // How today is selling against the forecast: actual / expected over the last hour, damped and capped.
@@ -105,3 +127,6 @@ export function liveFactor({ orders, now, rate0, openAt }) {
   const ratio = actual / expected
   return { factor: Math.min(1.6, Math.max(0.6, 1 + 0.6 * (ratio - 1))), actual, expected, ratio }
 }
+
+// forecast pieces between two times
+export function demand(rate, from, to) { let s = 0; for (let T = from; T < to; T += MIN) s += rate(T); return s }

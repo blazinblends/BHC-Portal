@@ -1,7 +1,7 @@
 // Fry Planner (master only, test): how much chicken and fries to drop, and when, per store and hour
 import React, { useEffect, useMemo, useState } from 'react'
 import { sb, check } from '../lib.js'
-import { replay, nextDrop, liveFactor } from './fryLogic.js'
+import { replay, nextDrop, liveFactor, demand } from './fryLogic.js'
 import Icon from '../Icon.jsx'
 
 const TZ = 'America/Chicago'
@@ -265,7 +265,7 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
     try {
       const num = (v) => v === '' || v == null ? null : Number(v)
       check(await sb.from('fry_settings').upsert({ id: 1, chicken_cook: num(c.chicken_cook), chicken_hold: num(c.chicken_hold), chicken_overlap: num(c.chicken_overlap), chicken_min: num(c.chicken_min), chicken_max: num(c.chicken_max),
-        fries_cook: num(c.fries_cook), fries_hold: num(c.fries_hold), fries_overlap: num(c.fries_overlap), fries_min: num(c.fries_min), fries_per_basket: num(c.fries_per_basket), handling: num(c.handling) }))
+        fries_cook: num(c.fries_cook), fries_hold: num(c.fries_hold), fries_overlap: num(c.fries_overlap), fries_min: num(c.fries_min), fries_per_basket: num(c.fries_per_basket), handling: num(c.handling), chicken_trigger: num(c.chicken_trigger) ?? 50, fries_trigger: num(c.fries_trigger) ?? 50 }))
       setM({ ok: 'Frying settings saved.' }); onSaved()
     } catch (e) { setM({ err: e.message }) }
   }
@@ -322,15 +322,15 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
           <div className="plcardhead"><div><h3>Chicken</h3><span className="muted small">A new drop is ready every {Math.round(cad(c.chicken_hold, c.chicken_overlap))} min</span></div></div>
           <div className="detailsbody"><div className="detailgrid">
             {field('chicken_cook', 'Cook time', 'min')}{field('chicken_hold', 'Max hold time', 'min')}
-            {field('chicken_overlap', 'Overlap', '%')}{field('handling', 'Fryer to warmer', 'min')}
-            {field('chicken_min', 'Smallest drop', 'pcs')}{field('chicken_max', 'Basket capacity', 'pcs')}
+            {field('chicken_overlap', 'Overlap', '%')}{field('handling', 'Carry to warmer (added to hold)', 'min')}
+            {field('chicken_trigger', 'Replace when sold', '%')}{field('chicken_min', 'Smallest drop', 'pcs')}{field('chicken_max', 'Basket capacity', 'pcs')}
           </div></div>
         </div>
         <div className="plcard">
           <div className="plcardhead"><div><h3>Fries</h3><span className="muted small">A new drop is ready every {Math.round(cad(c.fries_hold, c.fries_overlap))} min</span></div></div>
           <div className="detailsbody"><div className="detailgrid">
             {field('fries_cook', 'Cook time', 'min')}{field('fries_hold', 'Max hold time', 'min')}
-            {field('fries_overlap', 'Overlap', '%')}{field('fries_min', 'Smallest drop', 'portions')}
+            {field('fries_overlap', 'Overlap', '%')}{field('fries_trigger', 'Replace when sold', '%')}{field('fries_min', 'Smallest drop', 'portions')}
             {field('fries_per_basket', 'Portions per basket', '')}
           </div></div>
         </div>
@@ -380,6 +380,7 @@ const dayStartMs = (d) => { const h = Number(new Date(d + 'T12:00:00Z').toLocale
 function Station({ ref_, cfg, map }) {
   const linked = ref_.stores.filter((s) => s.toast_guid && s.active)
   const [store, setStore] = useState(() => { try { return localStorage.getItem('fryStore') || '' } catch { return '' } })
+  const [practice, setPractice] = useState(() => { try { return localStorage.getItem('fryPractice') !== '0' } catch { return true } })
   const st = linked.find((s) => s.code === store) || linked[0]
   const date = today()
   const P = useMemo(() => plan(date), [date])
@@ -388,17 +389,20 @@ function Station({ ref_, cfg, map }) {
   const [live, setLive] = useState(null)
   const [now, setNow] = useState(Date.now())
   const [m, setM] = useState(null)
-  const [pad, setPad] = useState(null)        // { kind, type, qty }
-  const [adj, setAdj] = useState({})          // cook's own size for the next drop
-  const [seen, setSeen] = useState({})        // expired batches already thrown away
+  const [pad, setPad] = useState(null)
+  const [adj, setAdj] = useState({})
+  const [seen, setSeen] = useState({})
+  const mode = practice ? 'practice' : null
 
-  useEffect(() => { try { if (st) localStorage.setItem('fryStore', st.code) } catch { /* */ } }, [st?.code])
+  useEffect(() => { try { if (st) localStorage.setItem('fryStore', st.code); localStorage.setItem('fryPractice', practice ? '1' : '0') } catch { /* */ } }, [st?.code, practice])
   useEffect(() => { const i = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(i) }, [])
   const loadEvents = async () => {
     if (!st) return
-    const { data, error } = await sb.from('fry_events').select('*').eq('store_code', st.code).eq('business_date', date).order('at')
+    let q = sb.from('fry_events').select('*').eq('store_code', st.code).eq('business_date', date).order('at')
+    q = practice ? q.eq('note', 'practice') : q.is('note', null)
+    const { data, error } = await q
     if (error) return setM({ err: error.message })
-    setEvents(data.map((e) => ({ id: e.id, kind: e.kind, type: e.type, qty: Number(e.qty), t: Date.parse(e.at), by: e.by_email })))
+    setEvents(data.map((e) => ({ id: e.id, kind: e.kind, type: e.type, qty: Number(e.qty), ref: e.ref, t: Date.parse(e.at), by: e.by_email })))
   }
   const loadLive = async () => {
     if (!st) return
@@ -406,9 +410,8 @@ function Station({ ref_, cfg, map }) {
     if (error || data?.error) { let msg = data?.error || error.message; try { msg = (await error.context.json()).error || msg } catch { /* */ } return setLive((l) => ({ ...(l || { orders: [] }), err: msg })) }
     setLive({ ...data, err: '' })
   }
-  useEffect(() => { setEvents([]); setLive(null); loadEvents(); loadLive()
-    const a = setInterval(loadEvents, 15000), b = setInterval(loadLive, 120000)
-    return () => { clearInterval(a); clearInterval(b) } }, [st?.code])
+  useEffect(() => { setEvents([]); loadEvents(); const a = setInterval(loadEvents, 15000); return () => clearInterval(a) }, [st?.code, practice])
+  useEffect(() => { setLive(null); loadLive(); const b = setInterval(loadLive, 120000); return () => clearInterval(b) }, [st?.code])
 
   if (!linked.length) return <p className="notice">Link the stores to Toast first (menu → Integrations).</p>
   const { fc, ff } = buildForecast(rows, have, P, map)
@@ -416,10 +419,12 @@ function Station({ ref_, cfg, map }) {
   const d0 = dayStartMs(date), openAt = d0 + openMin * MS, closeAt = d0 + closeMin * MS
   const hourOf = (T) => Math.floor((T - d0) / 3600e3) % 24
   const noMap = !Object.values(map).some((x) => Number(x.pieces) > 0)
+  const noHist = rows && !P.recent.some((x) => have.has(x.d))
+  const sumF = (o) => Object.values(o).reduce((a, b) => a + b, 0)
 
-  async function record(kind, type, qty) {
+  async function record(kind, type, qty, ref) {
     try {
-      check(await sb.from('fry_events').insert({ store_code: st.code, business_date: date, kind, type, qty }))
+      check(await sb.from('fry_events').insert({ store_code: st.code, business_date: date, kind, type, qty, ref: ref ?? null, note: mode }))
       if (type === 'drop') setAdj({ ...adj, [kind]: null })
       setPad(null); loadEvents()
     } catch (e) { setM({ err: e.message }) }
@@ -430,12 +435,11 @@ function Station({ ref_, cfg, map }) {
     try { check(await sb.from('fry_events').delete().eq('id', last.id)); loadEvents() } catch (e) { setM({ err: e.message }) }
   }
 
-  const panel = (kind) => {
+  const calc = (kind) => {
     const C = kind === 'chicken'
-      ? { cook: +cfg.chicken_cook, hold: +cfg.chicken_hold, overlap: +cfg.chicken_overlap, handling: +cfg.handling, min: +cfg.chicken_min, max: cfg.chicken_max ? +cfg.chicken_max : null }
-      : { cook: +cfg.fries_cook, hold: +cfg.fries_hold, overlap: +cfg.fries_overlap, handling: +cfg.handling, min: +cfg.fries_min, max: null }
+      ? { cook: +cfg.chicken_cook, hold: +cfg.chicken_hold, overlap: +cfg.chicken_overlap, handling: +cfg.handling, min: +cfg.chicken_min, max: cfg.chicken_max ? +cfg.chicken_max : null, trigger: +(cfg.chicken_trigger ?? 50) }
+      : { cook: +cfg.fries_cook, hold: +cfg.fries_hold, overlap: +cfg.fries_overlap, handling: +cfg.handling, min: +cfg.fries_min, max: null, trigger: +(cfg.fries_trigger ?? 50) }
     const hourly = kind === 'chicken' ? fc : ff
-    const unit = kind === 'chicken' ? 'pcs' : 'portions'
     const orders = (live?.orders || []).map((o) => ({ t: o.t, n: kind === 'chicken' ? o.pc : o.fr })).filter((o) => o.n > 0)
     const rate0 = (T) => (T < openAt || T >= closeAt) ? 0 : (hourly[hourOf(T)] || 0) / 60
     const lf = liveFactor({ orders, now, rate0, openAt })
@@ -443,60 +447,78 @@ function Station({ ref_, cfg, map }) {
     const evs = events.filter((e) => e.kind === kind)
     const state = replay({ events: evs, orders, now, ...C })
     const nd = nextDrop({ state, now, cfg: C, rate, openAt, closeAt })
-    const ready = state.batches.filter((b) => b.left > 0 && b.ready <= now)
-    const cooking = state.batches.filter((b) => b.ready > now)
-    const inWarmer = ready.reduce((a, b) => a + b.left, 0)
+    return { C, hourly, orders, rate0, rate, lf, evs, state, nd }
+  }
+
+  const panel = (kind) => {
+    const { C, lf, evs, state, nd, rate, hourly } = calc(kind)
+    const unit = kind === 'chicken' ? 'pcs' : 'portions'
+    const lead = (C.cook + C.handling) * MS
+    const active = state.batches.filter((b) => b.left > 0 || b.ready > now)
+    const inWarmer = state.batches.filter((b) => b.left > 0 && b.ready <= now && !b.waiting).reduce((a, b) => a + b.left, 0)
     const toss = state.batches.filter((b) => b.expiredLeft > 0 && now - b.exp < 15 * MS && !seen[b.id])
     const qty = adj[kind] ?? nd.qty ?? 0
     const due = nd.at != null ? nd.at - now : null
+    const fcNext = demand(rate, now, now + C.hold * MS)
     const alerts = []
     if (state.owed > 0) alerts.push({ c: 'bad', t: `Orders are waiting for ${Math.ceil(state.owed)} ${unit}. Drop now.` })
-    else if (nd.why === 'short') alerts.push({ c: 'bad', t: `Selling faster than planned: the warmer runs out at ${clockMs(nd.runOut)}. Drop ${due <= 30e3 ? 'now' : 'at ' + clockMs(nd.at)}.` })
-    else if (nd.why === 'late' && nd.qty > 0) alerts.push({ c: 'warn', t: 'The drop is late. Drop now.' })
+    else if (nd.why === 'short') alerts.push({ c: 'bad', t: `Selling faster than planned: the warmer runs out at ${clockMs(nd.runOut)}.` })
     if (nd.expiring >= 2) alerts.push({ c: 'warn', t: `Selling slower than planned: about ${nd.expiring} ${unit} will expire before the next batch is ready.` })
-    for (const b of toss) alerts.push({ c: 'bad', t: `Throw away ${b.expiredLeft} ${unit} from the ${clockMs(b.drop)} batch (expired).`, done: () => setSeen({ ...seen, [b.id]: true }) })
+    for (const b of toss) alerts.push({ c: 'bad', t: `Throw away ${b.expiredLeft} ${unit} from batch ${b.slot} (expired).`, done: () => setSeen({ ...seen, [b.id]: true }) })
     const status = alerts.some((a) => a.c === 'bad') ? 'bad' : alerts.length ? 'warn' : 'ok'
     const pct = lf.ratio ? Math.round((lf.ratio - 1) * 100) : null
+    const reason = { sold: `Batch ${nd.oldest?.slot || ''} is ${nd.soldPct ?? C.trigger}% sold (replace at ${C.trigger}%)`, time: `Batch ${nd.oldest?.slot || 'in the warmer'} will have ${C.overlap}% of its life left`,
+      late: 'The drop is late', short: 'The warmer runs out before the next batch', open: 'First drop of the day' }[nd.why] || ''
     return (
       <div className={'stpanel ' + status} key={kind}>
         <div className="sthead">
           <h3>{kind === 'chicken' ? 'Chicken' : 'Fries'}</h3>
-          <span className="muted small">Cook {C.cook} min · hold {C.hold} min · {C.overlap}% overlap</span>
+          <span className="muted small">Cook {C.cook} · hold {C.hold} min · replace at {C.trigger}% sold</span>
           {pct != null && <span className={'tag ' + (Math.abs(pct) < 10 ? 'ok' : pct > 0 ? 'bad' : 'warn')}>{pct > 0 ? '+' : ''}{pct}% vs forecast</span>}
         </div>
-        <div className="stnums">
-          <div><b>{Math.round(inWarmer)}</b><small>in the warmer</small></div>
-          <div><b>{Math.round(cooking.reduce((a, b) => a + b.qty, 0))}</b><small>cooking</small></div>
+
+        <div className="stfc">
+          <div><span>Forecast · next {C.hold} min</span><b>{Math.round(fcNext)} {unit}</b></div>
+          <div><span>This hour</span><b>{Math.round((hourly[hourOf(now)] || 0) * lf.factor)}</b></div>
+          <div><span>In the warmer</span><b>{Math.round(inWarmer)}</b></div>
         </div>
         {alerts.map((a, i) => <div key={i} className={'stalert ' + a.c}><span>{a.t}</span>{a.done && <button onClick={a.done}>Done</button>}</div>)}
 
-        <div className="stnext">
-          {now < openAt - 60 * MS ? <p className="muted">Opens at {clockMs(openAt)}. First drop at {clockMs(openAt - (C.cook + C.handling) * MS)}.</p>
+        <div className={'stnext' + (due != null && due <= 30e3 && !nd.done && nd.qty > 0 ? ' now' : '')}>
+          {now < openAt - lead - 30 * MS ? <p className="muted">Opens at {clockMs(openAt)}. First drop at {clockMs(openAt - lead)}.</p>
             : nd.done ? <p className="muted">No more drops today. Closes at {clockMs(closeAt)}.</p>
             : <>
-              <div className="stwhen"><span>Next drop</span><b>{due <= 30e3 ? 'NOW' : clockMs(nd.at)}</b>{due > 30e3 && <small>in {mmss(due)}</small>}</div>
+              {nd.qty > 0
+                ? <><div className="stwhen"><span>Next drop</span><b>{due <= 30e3 ? 'NOW' : clockMs(nd.at)}</b>{due > 30e3 && <small>in {mmss(due)}</small>}</div>
+                  <p className="muted small" style={{ margin: 0 }}>{reason}</p></>
+                : <div className="stwhen"><span>Next drop</span><b>Not needed yet</b></div>}
               <div className="stqty">
                 <button onClick={() => setAdj({ ...adj, [kind]: Math.max(0, qty - 1) })} aria-label="One less">−</button>
                 <div><b>{qty}</b><small>{unit}{nd.baskets > 1 ? ` · ${nd.baskets} baskets` : ''}</small></div>
                 <button onClick={() => setAdj({ ...adj, [kind]: qty + 1 })} aria-label="One more">+</button>
               </div>
               {qty === 0 && nd.qty === 0 && <p className="muted small">The warmer covers it. Skip this drop.</p>}
-              <button className="primary stdrop" disabled={qty <= 0} onClick={() => record(kind, 'drop', qty)}>Dropped {qty}</button>
+              <button className="primary stdrop" disabled={qty <= 0} onClick={() => record(kind, 'drop', qty)}>Drop {qty} {unit}</button>
             </>}
         </div>
 
-        <div className="stbatches">
-          {[...cooking, ...ready].sort((a, b) => b.drop - a.drop).map((b) => {
-            const isCooking = b.ready > now
-            const life = isCooking ? (now - b.drop) / (b.ready - b.drop) : (b.exp - now) / (b.exp - b.ready)
+        <div className="stslots">
+          {active.sort((a, b) => a.drop - b.drop).map((b) => {
+            const cooking = now < b.cooked && !b.confirmed, waiting = !b.confirmed && !b.counted && now >= b.cooked && !b.auto
+            const soldP = Math.round(100 * (1 - b.left / b.qty))
+            const life = (b.exp - now) / (b.exp - b.ready)
             return (
-              <div key={b.id} className={'stbatch' + (isCooking ? ' cooking' : life < 0.25 ? ' old' : '')}>
-                <div><b>{isCooking ? 'Cooking' : `${Math.round(b.left)} of ${b.qty}`}</b><span className="muted small">{b.counted ? 'counted' : 'dropped'} {clockMs(b.drop)}</span></div>
-                <div className="stbar"><i style={{ width: Math.max(0, Math.min(1, life)) * 100 + '%' }} /></div>
-                <div className="sttime">{isCooking ? `ready in ${mmss(b.ready - now)}` : `expires in ${mmss(b.exp - now)}`}</div>
+              <div key={b.id} className={'stslot' + (cooking ? ' cooking' : waiting ? ' waiting' : life < 0.25 ? ' old' : '')}>
+                <div className="slotname">{b.slot}</div>
+                <div className="slotbody">
+                  {cooking ? <><b>Cooking · {b.qty} {unit}</b><div className="stbar"><i style={{ width: (100 * (now - b.drop)) / (b.cooked - b.drop) + '%' }} /></div><div className="row" style={{ justifyContent: 'space-between' }}><span className="sttime">done in {mmss(b.cooked - now)}</span><button onClick={() => record(kind, 'ready', 0, b.id)}>Cooked</button></div></>
+                    : waiting ? <><b>Done! {b.qty} {unit} to the warmer</b><button className="primary" onClick={() => record(kind, 'ready', 0, b.id)}>Cooked</button></>
+                    : <><b>{Math.round(b.left)} of {b.qty} {unit} <span className="muted small">· {soldP}% sold{b.auto ? ' · not confirmed' : ''}{b.counted ? ' · counted' : ''}</span></b>
+                      <div className="stbar"><i style={{ width: Math.max(0, Math.min(1, life)) * 100 + '%' }} /></div><span className="sttime">expires in {mmss(b.exp - now)}</span></>}
+                </div>
               </div>)
           })}
-          {!cooking.length && !ready.length && <p className="muted small">Nothing in the warmer.</p>}
+          {!active.length && <p className="muted small">Nothing in the fryer or the warmer.</p>}
         </div>
 
         <div className="stactions">
@@ -509,19 +531,54 @@ function Station({ ref_, cfg, map }) {
     )
   }
 
+  // forecast vs what Toast is selling today, hour by hour
+  const accuracy = () => {
+    if (!live?.orders) return null
+    const nowH = hourOf(now)
+    const hours = []; for (let h = Math.floor(openMin / 60); h <= Math.min(nowH, 23) && h < Math.ceil(closeMin / 60); h++) hours.push(h)
+    const act = { pc: {}, fr: {} }
+    for (const o of live.orders) { const h = hourOf(o.t); act.pc[h] = (act.pc[h] || 0) + o.pc; act.fr[h] = (act.fr[h] || 0) + o.fr }
+    const frac = (h) => h === nowH ? Math.max(0.01, ((now - d0) / 3600e3) - h) : 1   // the hour in progress: only the part gone by
+    let fTot = 0, aTot = 0, err = 0
+    const rowsA = hours.map((h) => {
+      const f = (fc[h] || 0) * frac(h), a = act.pc[h] || 0
+      fTot += f; aTot += a; err += Math.abs(a - f)
+      return { h, f, a, ff: (ff[h] || 0) * frac(h), af: act.fr[h] || 0 }
+    })
+    const acc = fTot > 0 ? Math.max(0, Math.round(100 * (1 - err / Math.max(fTot, aTot)))) : null
+    return (
+      <div className="plcard">
+        <div className="plcardhead"><div><h3>Forecast vs Toast today</h3><span className="muted small">Chicken pieces and fry portions per hour; the current hour counts only the minutes gone by</span></div>
+          {acc != null && <span className={'tag ' + (acc >= 85 ? 'ok' : acc >= 70 ? 'warn' : 'bad')} style={{ marginLeft: 'auto', fontSize: 14 }}>Accuracy {acc}%</span>}</div>
+        <div className="scroll"><table className="grid pltable">
+          <thead><tr><th className="left">Hour</th><th>Chicken forecast</th><th>Toast</th><th>Diff</th><th>Fries forecast</th><th>Toast</th></tr></thead>
+          <tbody>{rowsA.map((r) => {
+            const d = r.f > 0 ? Math.round((100 * (r.a - r.f)) / r.f) : null
+            return <tr key={r.h}><td className="left"><b>{hourLabel(r.h)}</b>{r.h === nowH && <span className="muted small"> so far</span>}</td><td>{Math.round(r.f)}</td><td><b>{Math.round(r.a)}</b></td>
+              <td className={d == null ? 'muted' : Math.abs(d) < 10 ? 'above' : 'below'}>{d == null ? '—' : (d > 0 ? '+' : '') + d + '%'}</td><td>{Math.round(r.ff)}</td><td><b>{Math.round(r.af)}</b></td></tr>
+          })}
+            <tr className="hourrow"><td className="left">Total</td><td>{Math.round(fTot)}</td><td>{Math.round(aTot)}</td><td>{fTot ? (aTot >= fTot ? '+' : '') + Math.round((100 * (aTot - fTot)) / fTot) + '%' : '—'}</td><td colSpan="2"></td></tr>
+          </tbody>
+        </table></div>
+      </div>)
+  }
+
   return (
     <section className="station">
       <div className="row stbar0">
-        <h2>Fry Station</h2><span className="tag beta">Test</span>
+        <h2>Fry Station</h2>
         <select value={st.code} onChange={(e) => setStore(e.target.value)}>{linked.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select>
+        <div className="stseg"><button className={practice ? 'on' : ''} onClick={() => setPractice(true)}>Practice</button><button className={!practice ? 'on' : ''} onClick={() => setPractice(false)}>Live</button></div>
         <span className="stclock">{clockMs(now)}</span>
         <span className="muted small">{live ? (live.err ? <span className="errtext">Toast: {live.err}</span> : <>Toast {clockMs(live.at)} · {live.total} orders</>) : 'Reading Toast…'} <button className="link" onClick={loadLive}>Refresh</button></span>
       </div>
+      {practice && <p className="notice small">Practice: real Toast orders from {st.name}, your taps are kept apart from the store's.</p>}
       {m && <p className="error">{m.err}</p>}
-      {noMap && <p className="notice">Set the chicken pieces and fry portions per item first. <a href="#fryplanner/settings">Settings</a></p>}
-      {live?.unmapped?.length > 0 && !noMap && <p className="notice small">Sold today without pieces or fries set: {live.unmapped.join(', ')}. <a href="#fryplanner/settings">Settings</a></p>}
-      {rows && !P.recent.some((x) => have.has(x.d)) && <p className="notice small">No sales history for this weekday yet, so there is no forecast. Bring the days in the Plan tab.</p>}
+      {noMap && <p className="notice">Set the tenders and fries per item first. <a href="#fryplanner/settings">Settings</a></p>}
+      {noHist && <p className="notice">No sales history for {DAY_NAMES[dayKey(date)]}s yet, so there is no forecast. <a href="#fryplanner">Plan → Bring them now</a></p>}
+      {live?.unmapped?.length > 0 && !noMap && <p className="notice small">Sold today without tenders or fries set: {live.unmapped.join(', ')}. <a href="#fryplanner/settings">Settings</a></p>}
       <div className="stgrid">{panel('chicken')}{panel('fries')}</div>
+      {accuracy()}
 
       {pad && (
         <div className="dlgwrap" onMouseDown={(e) => e.target === e.currentTarget && setPad(null)}>
