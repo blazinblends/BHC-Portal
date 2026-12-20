@@ -157,7 +157,7 @@ async function syncDate(token: string, admin: any, date: string) {
       const row: any = { store_code: s.code, business_date: date, synced_at: new Date().toISOString() };
       const notes: string[] = [];
       const orders: any[] = [];
-      try { Object.assign(row, await salesFor(token, s.toast_guid, bd, orders)) } catch (e) { notes.push((e as Error).message) }
+      try { Object.assign(row, await salesFor(token, s.toast_guid, bd, orders)) } catch (e) { const msg = (e as Error).message; notes.push(msg); if (/no permission|not included/.test(msg)) row.items_synced = true }
       try { Object.assign(row, await laborFor(token, s.toast_guid, bd)) } catch (e) { notes.push((e as Error).message) }
       // ticket times: Toast's kitchen export when the plan has it, otherwise estimated from the orders
       try { Object.assign(row, await ticketsFor(token, s.toast_guid, bd)); row.ticket_source = "kitchen" } catch { /* not in plan */ }
@@ -211,6 +211,7 @@ Deno.serve(async (req) => {
       const need: string[] = [];
       const push = (d: string) => { if (d < todayCT && !need.includes(d)) need.push(d) };
       push(addDays(todayCT, -1));
+      for (let w = 1; w <= 4; w++) push(addDays(todayCT, -7 * w));   // today's forecast first
       for (let i = 0; i <= 7; i++) { const d = addDays(todayCT, i); for (let w = 1; w <= 4; w++) push(addDays(d, -7 * w)) }
       for (let i = 0; i <= 7; i++) { const ly = addDays(todayCT, i - 364); push(ly); for (let w = 1; w <= 4; w++) push(addDays(ly, -7 * w)) }
       const { data: stores } = await admin.from("stores").select("code").not("toast_guid", "is", null);
@@ -218,9 +219,12 @@ Deno.serve(async (req) => {
       const done = (d: string) => {
         const rows = (have || []).filter((r: any) => r.business_date === d);
         const closed = Date.parse(addDays(d, 1) + "T10:00:00Z");   // 4 AM Chicago the next morning (CST)
-        return (stores || []).every((s: any) => rows.some((r: any) => r.store_code === s.code && (r.items_synced || r.notes) && Date.parse(r.synced_at) >= closed));
+        return (stores || []).every((s: any) => rows.some((r: any) => r.store_code === s.code && r.items_synced && Date.parse(r.synced_at) >= closed));
       };
-      const todo = need.filter((d) => !done(d)).slice(0, 3);
+      // days that just failed go last, so one bad day never blocks the rest
+      const recent = (d: string) => (have || []).some((r: any) => r.business_date === d && Date.now() - Date.parse(r.synced_at) < 30 * 60e3);
+      const pending = need.filter((d) => !done(d));
+      const todo = [...pending.filter((d) => !recent(d)), ...pending.filter(recent)].slice(0, 3);
       if (!todo.length) return json({ ok: true, todo: 0 });
       const token = await toastToken();
       const out: any[] = [];
