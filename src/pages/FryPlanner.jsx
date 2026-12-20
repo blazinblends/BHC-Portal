@@ -249,13 +249,10 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
   const [m, setM] = useState(null)
   const [busy, setBusy] = useState('')
   useEffect(() => { (async () => {
-    const from = addDays(today(), -35), agg = {}
-    for (let page = 0; page < 40; page++) {
-      const { data, error } = await sb.from('toast_item_hours').select('item_name,is_modifier,qty').gte('business_date', from).range(page * 1000, page * 1000 + 999)
-      if (error) break
-      for (const r of data) { const k = r.item_name; agg[k] ||= { name: k, qty: 0, mod: r.is_modifier }; agg[k].qty += Number(r.qty) }
-      if (data.length < 1000) break
-    }
+    const { data, error } = await sb.rpc('fry_item_totals', { p_from: addDays(today(), -35) })
+    if (error) { setM({ err: error.message }); setSold([]); return }
+    const agg = {}
+    for (const r of data) agg[r.item_name] = { name: r.item_name, qty: Number(r.qty), mod: r.is_modifier }
     const list = Object.values(agg).sort((a, b) => b.qty - a.qty)
     setSold(list)
     const sug = {}
