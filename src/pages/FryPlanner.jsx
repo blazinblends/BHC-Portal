@@ -636,6 +636,8 @@ function Accuracy({ ref_, cfg, map }) {
   const { rows, have } = useHistory(st, P)
   const [live, setLive] = useState(null)
   const [now, setNow] = useState(Date.now())
+  const [labels, setLabels] = useState(() => { try { return localStorage.getItem('fryAccLabels') !== '0' } catch { return true } })
+  useEffect(() => { try { localStorage.setItem('fryAccLabels', labels ? '1' : '0') } catch { /* */ } }, [labels])
   const [group, setGroup] = useState(() => { try { const v = localStorage.getItem('fryAccGroup'); return v === '0' || v === '8' ? Number(v) : 4 } catch { return 4 } })
   useEffect(() => { try { if (st) localStorage.setItem('fryStore', st.code); localStorage.setItem('fryAccGroup', String(group)) } catch { /* */ } }, [st?.code, group])
   const load = async () => {
@@ -697,6 +699,7 @@ function Accuracy({ ref_, cfg, map }) {
         <label>Store<select value={st.code} onChange={(e) => setStore(e.target.value)}>{linked.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>
         <label>Day<input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} /></label>
         <label>Show<select value={group} onChange={(e) => setGroup(Number(e.target.value))}><option value={4}>Every hour</option><option value={8}>Every 2 hours</option><option value={0}>Per batch</option></select></label>
+        <label className="chk" style={{ alignSelf: 'flex-end', paddingBottom: 10 }}><input type="checkbox" checked={labels} onChange={(e) => setLabels(e.target.checked)} /> Numbers on bars</label>
         <span className="muted small" style={{ alignSelf: 'flex-end', paddingBottom: 10 }}>{longDate(date)} · chicken · <button className="link" onClick={load}>Refresh</button></span>
       </div></div>
       <p className="muted small">The day replayed minute by minute with the real Toast orders, as if the cook dropped exactly what the station asked, when it asked, and tapped Cooked on time. At each minute the system only knows the forecast and the orders in so far.{result?.partial ? ' Today: up to now.' : ''}</p>
@@ -710,7 +713,7 @@ function Accuracy({ ref_, cfg, map }) {
           <div className="plstat"><span>Thrown away</span><b className={made && thrown / made > 0.05 ? 'bad' : ''}>{thrown}</b><small>{made ? ((100 * thrown) / made).toFixed(1) : 0}% of produced</small></div>
           <div className="plstat"><span>Short</span><b className={short > 0 ? 'bad' : ''}>{short}</b><small>pcs waited · {result.emptyMin} min with orders waiting · {sold ? (100 - (100 * short) / sold).toFixed(1) : 100}% served at once</small></div>
         </div>
-        {group ? <AccChart G={grouped} step={stepLabel} /> : <BatchChart PB={PB} />}
+        {group ? <AccChart G={grouped} step={stepLabel} labels={labels} /> : <BatchChart PB={PB} labels={labels} />}
         {group ? (
         <div className="plcard">
           <div className="plcardhead"><div><h3>Every {stepLabel}</h3><span className="muted small">15-min accuracy (stricter): adjusted {acc('adj') ?? '—'}% · original {acc('fc') ?? '—'}%</span></div></div>
@@ -740,7 +743,7 @@ function Accuracy({ ref_, cfg, map }) {
   )
 }
 
-function BatchChart({ PB }) {
+function BatchChart({ PB, labels }) {
   const ref = useRef(null)
   const firstPlanned = PB.findIndex((b) => b.planned)
   useEffect(() => { const el = ref.current; if (el && firstPlanned > 0) el.scrollLeft = Math.max(0, firstPlanned * 34 - el.clientWidth + 120) }, [PB.length])
@@ -762,6 +765,7 @@ function BatchChart({ PB }) {
             {nowX && <rect x={nowX} y={pt} width={W - pr - nowX} height={H - pt - pb} className="futurebg" />}
             {PB.map((b, i) => <rect key={'s' + i} x={x(i) - bw} y={y(val(b))} width={bw} height={y(0) - y(val(b))} className={b.planned ? 'b-sold planned' : 'b-sold'} rx="2"><title>{clockMs(b.from)}: {b.planned ? 'expected' : 'sold'} {Math.round(val(b))}</title></rect>)}
             {PB.map((b, i) => <rect key={'m' + i} x={x(i) + 1} y={y(b.qty)} width={bw} height={y(0) - y(b.qty)} className={b.planned ? 'b-made planned' : 'b-made'} rx="2"><title>{clockMs(b.from)}: cooked {b.qty}</title></rect>)}
+            {labels && PB.map((b, i) => <g key={'v' + i} className="barval"><text x={x(i) - bw / 2} y={y(val(b)) - 4} textAnchor="middle">{Math.round(val(b))}</text><text x={x(i) + 1 + bw / 2} y={y(b.qty) - 4} textAnchor="middle" className="vm">{b.qty}</text></g>)}
             {nowX && <g><line x1={nowX} x2={nowX} y1={pt} y2={H - pb} className="nowl" /><text x={nowX + 4} y={pt + 10} className="axl nowt">now</text></g>}
             {PB.map((b, i) => i % 3 === 0 && <text key={'t' + i} x={x(i)} y={H - 10} textAnchor="middle" className="axl">{clockMs(b.from).replace(':00', '')}</text>)}
           </svg>
@@ -772,7 +776,7 @@ function BatchChart({ PB }) {
   )
 }
 
-function AccChart({ G, step }) {
+function AccChart({ G, step, labels }) {
   if (!G.length) return null
   const n = G.length
   const W = 1000, H = 300, pl = 40, pr = 10, pt = 14, pb = 30
@@ -797,6 +801,9 @@ function AccChart({ G, step }) {
           {G.map((b, i) => b.past > 0 && <rect key={'s' + i} x={x(i) - bw} y={y(b.sold)} width={bw} height={y(0) - y(b.sold)} className="b-sold" rx="2"><title>{clockMs(b.t)} sold {Math.round(b.sold)}</title></rect>)}
           {G.map((b, i) => b.made > 0 && <rect key={'m' + i} x={x(i) + 1} y={y(b.made)} width={bw} height={y(0) - y(b.made)} className="b-made" rx="2"><title>{clockMs(b.t)} cooked for this time {Math.round(b.made)}</title></rect>)}
           {G.map((b, i) => b.madeF > 0.5 && <rect key={'f' + i} x={x(i) + 1} y={y(b.made + b.madeF)} width={bw} height={y(b.made) - y(b.made + b.madeF)} className="b-made planned" rx="2"><title>{clockMs(b.t)} planned {Math.round(b.madeF)}</title></rect>)}
+          {labels && G.map((b, i) => <g key={'v' + i} className="barval">
+            {b.past > 0 && <text x={x(i) - bw / 2} y={y(b.sold) - 4} textAnchor="middle">{Math.round(b.sold)}</text>}
+            {b.made + b.madeF > 0.5 && <text x={x(i) + 1 + bw / 2} y={y(b.made + b.madeF) - 4} textAnchor="middle" className="vm">{Math.round(b.made + b.madeF)}</text>}</g>)}
           <path d={pts(idx, 'fc')} className="l-fc" />
           {done.length > 0 && <path d={pts(done, 'adj')} className="l-adj" />}
           {nowX && rest.length > 1 && <path d={pts(rest, 'adj')} className="l-adj future" />}

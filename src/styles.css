@@ -866,3 +866,7 @@ button.stdrop { font-size: 22px; padding: 16px; border-radius: 14px; font-weight
 .hscroll { overflow-x: auto; } .hscroll svg { height: 300px; }
 .b-sold.planned { fill: #e2ded8; } .b-made.planned { fill: #f4a3a3; } .k-planned { background: #f4a3a3; }
 tr.plannedrow td { color: var(--muted); }
+.barval text { font-size: 11px; font-weight: 800; fill: #6b665f; font-variant-numeric: tabular-nums; stroke: #fff; stroke-width: 3px; paint-order: stroke; stroke-linejoin: round; }
+.barval text.vm { fill: var(--red-d); }
+label.chk { flex-direction: row !important; align-items: center; gap: 6px; font-weight: 700; white-space: nowrap; }
+label.chk input { width: auto; margin: 0; }
