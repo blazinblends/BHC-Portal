@@ -185,7 +185,7 @@ function Plan({ ref_, cfg, map }) {
       </div></div>
 
       {busy ? <p className="notice">{busy}</p> : missing.length > 0 && (
-        <p className="notice">The plan uses {P.all.length} past days; {missing.length} not brought from Toast yet. <button className="link" onClick={async () => { setM(null); await bring(missing, setBusy, setM); load() }}>Bring them now</button> <span className="muted small">(about {Math.ceil(missing.length * 0.3)} min)</span></p>)}
+        <p className="notice">The plan uses {P.all.length} past days; {missing.length} not brought from Toast yet. They come in automatically within the hour. <button className="link" onClick={async () => { setM(null); await bring(missing, setBusy, setM); load() }}>Bring them now</button> <span className="muted small">(about {Math.ceil(missing.length * 0.3)} min)</span></p>)}
       {(m || err) && <p className={m?.ok ? 'ok' : 'error'}>{m?.err || m?.ok || err}</p>}
       {topUnmapped.length > 0 && !noData && <p className="notice small">Items sold without pieces or fries set: {topUnmapped.map(([n]) => n).join(', ')}{Object.keys(unmapped).length > 5 ? '…' : ''}. <a href="#fryplanner/settings">Set them in Settings</a></p>}
 
@@ -575,7 +575,7 @@ function Station({ ref_, cfg, map }) {
       {practice && <p className="notice small">Practice: real Toast orders from {st.name}, your taps are kept apart from the store's.</p>}
       {m && <p className="error">{m.err}</p>}
       {noMap && <p className="notice">Set the tenders and fries per item first. <a href="#fryplanner/settings">Settings</a></p>}
-      {noHist && <p className="notice">No sales history for {DAY_NAMES[dayKey(date)]}s yet, so there is no forecast. <a href="#fryplanner">Plan → Bring them now</a></p>}
+      {noHist && <p className="notice">No sales history for {DAY_NAMES[dayKey(date)]}s yet, so there is no forecast. It is being brought from Toast automatically; check again in a few minutes.</p>}
       {live?.unmapped?.length > 0 && !noMap && <p className="notice small">Sold today without tenders or fries set: {live.unmapped.join(', ')}. <a href="#fryplanner/settings">Settings</a></p>}
       <div className="stgrid">{panel('chicken')}{panel('fries')}</div>
       {accuracy()}

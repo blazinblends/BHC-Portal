@@ -3,6 +3,7 @@
 //   { action: "sync", date: "YYYY-MM-DD" }  → sales, labor and ticket time per linked store, saved in toast_daily
 //   { action: "hours" }                     → opening hours from each store's Toast schedule
 //   { action: "live", store, date }         → today's orders as chicken pieces / fry portions (Fry Station)
+//   { action: "catchup" } + x-cron-key      → the automatic job: closed days and the history the forecasts need
 // Secrets: TOAST_CLIENT_ID, TOAST_CLIENT_SECRET (optional TOAST_API_HOST, default ws-api.toasttab.com)
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 
@@ -145,15 +146,87 @@ async function ticketsFor(token: string, guid: string, bd: string) {
   return { tickets: n, ticket_avg_sec: n ? Math.round(sum / n) : null };
 }
 
+
+// one business day for every linked store: sales, labor, ticket times and item sales per hour
+const addDays = (d: string, n: number) => { const x = new Date(d + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10) };
+async function syncDate(token: string, admin: any, date: string) {
+    const bd = date.replaceAll("-", "");
+    const { data: stores } = await admin.from("stores").select("code,name,toast_guid").not("toast_guid", "is", null);
+    const rows = [];
+    for (const s of stores || []) {
+      const row: any = { store_code: s.code, business_date: date, synced_at: new Date().toISOString() };
+      const notes: string[] = [];
+      const orders: any[] = [];
+      try { Object.assign(row, await salesFor(token, s.toast_guid, bd, orders)) } catch (e) { notes.push((e as Error).message) }
+      try { Object.assign(row, await laborFor(token, s.toast_guid, bd)) } catch (e) { notes.push((e as Error).message) }
+      // ticket times: Toast's kitchen export when the plan has it, otherwise estimated from the orders
+      try { Object.assign(row, await ticketsFor(token, s.toast_guid, bd)); row.ticket_source = "kitchen" } catch { /* not in plan */ }
+      if (orders.length) {
+        const din = await diningOptions(token, s.toast_guid).catch(() => new Map());
+        const t = ticketsFromOrders(orders, din, s.code, date);
+        await admin.from("toast_tickets").delete().eq("store_code", s.code).eq("business_date", date);
+        if (t.length) { const { error } = await admin.from("toast_tickets").upsert(t); if (error) notes.push("tickets: " + error.message) }
+        const ih = itemHours(orders, s.code, date);
+        await admin.from("toast_item_hours").delete().eq("store_code", s.code).eq("business_date", date);
+        for (let i = 0; i < ih.length; i += 500) { const { error } = await admin.from("toast_item_hours").insert(ih.slice(i, i + 500)); if (error) { notes.push("items: " + error.message); break } }
+        row.items_synced = true;
+        if (row.ticket_source !== "kitchen") {
+          row.tickets = t.length; row.ticket_avg_sec = t.length ? Math.round(t.reduce((a, x) => a + x.seconds, 0) / t.length) : null
+          row.ticket_source = t.length ? "orders" : null
+          if (!t.length) notes.push("no ticket times (items never marked ready on the KDS)")
+        }
+      }
+      if (!orders.length && !notes.length) row.items_synced = true;
+      row.notes = notes.join(" · ") || null;
+      rows.push(row);
+    }
+    if (rows.length) { const { error } = await admin.from("toast_daily").upsert(rows); if (error) throw error }
+    return { rows, linked: (stores || []).length };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   try {
     const url = Deno.env.get("SUPABASE_URL")!;
-    const asUser = createClient(url, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: req.headers.get("Authorization") || "" } } });
-    const { data: master } = await asUser.rpc("is_master");
-    if (master !== true) return json({ error: "Only the master account can use the Toast connection." }, 403);
+    const cronKey = req.headers.get("x-cron-key");
+    let cron = false;
+    if (cronKey) {
+      const admin0 = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+      const { data: k } = await admin0.from("cron_keys").select("name").eq("key", cronKey).maybeSingle();
+      cron = !!k;
+    }
+    if (!cron) {
+      const asUser = createClient(url, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: req.headers.get("Authorization") || "" } } });
+      const { data: master } = await asUser.rpc("is_master");
+      if (master !== true) return json({ error: "Only the master account can use the Toast connection." }, 403);
+    }
     if (!Deno.env.get("TOAST_CLIENT_ID") || !Deno.env.get("TOAST_CLIENT_SECRET")) return json({ error: "The Toast secrets are not set in Supabase (TOAST_CLIENT_ID, TOAST_CLIENT_SECRET)." }, 400);
     const { action, date, store } = await req.json().catch(() => ({}));
+    if (cron && action !== "catchup") return json({ error: "Not allowed." }, 403);
+    if (action === "catchup") {
+      // the automatic job (every few minutes): brings each closed day once, after 4 AM the next morning,
+      // and the past days the forecasts of the coming week use; a few days per run
+      const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+      const todayCT = new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
+      const need: string[] = [];
+      const push = (d: string) => { if (d < todayCT && !need.includes(d)) need.push(d) };
+      push(addDays(todayCT, -1));
+      for (let i = 0; i <= 7; i++) { const d = addDays(todayCT, i); for (let w = 1; w <= 4; w++) push(addDays(d, -7 * w)) }
+      for (let i = 0; i <= 7; i++) { const ly = addDays(todayCT, i - 364); push(ly); for (let w = 1; w <= 4; w++) push(addDays(ly, -7 * w)) }
+      const { data: stores } = await admin.from("stores").select("code").not("toast_guid", "is", null);
+      const { data: have } = await admin.from("toast_daily").select("store_code,business_date,items_synced,synced_at").in("business_date", need);
+      const done = (d: string) => {
+        const rows = (have || []).filter((r: any) => r.business_date === d);
+        const closed = Date.parse(addDays(d, 1) + "T10:00:00Z");   // 4 AM Chicago the next morning (CST)
+        return (stores || []).every((s: any) => rows.some((r: any) => r.store_code === s.code && (r.items_synced || r.notes) && Date.parse(r.synced_at) >= closed));
+      };
+      const todo = need.filter((d) => !done(d)).slice(0, 3);
+      if (!todo.length) return json({ ok: true, todo: 0 });
+      const token = await toastToken();
+      const out: any[] = [];
+      for (const d of todo) { try { await syncDate(token, admin, d); out.push(d) } catch (e) { out.push(d + ": " + (e as Error).message); break } }
+      return json({ ok: true, synced: out, left: need.filter((d) => !done(d)).length - out.length });
+    }
     const token = await toastToken();
 
     if (action === "restaurants") {
@@ -230,39 +303,8 @@ Deno.serve(async (req) => {
 
     if (action === "sync") {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date || "")) return json({ error: "Choose a date." }, 400);
-      const bd = date.replaceAll("-", "");
       const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-      const { data: stores } = await admin.from("stores").select("code,name,toast_guid").not("toast_guid", "is", null);
-      const rows = [];
-      for (const s of stores || []) {
-        const row: any = { store_code: s.code, business_date: date, synced_at: new Date().toISOString() };
-        const notes: string[] = [];
-        const orders: any[] = [];
-        try { Object.assign(row, await salesFor(token, s.toast_guid, bd, orders)) } catch (e) { notes.push((e as Error).message) }
-        try { Object.assign(row, await laborFor(token, s.toast_guid, bd)) } catch (e) { notes.push((e as Error).message) }
-        // ticket times: Toast's kitchen export when the plan has it, otherwise estimated from the orders
-        try { Object.assign(row, await ticketsFor(token, s.toast_guid, bd)); row.ticket_source = "kitchen" } catch { /* not in plan */ }
-        if (orders.length) {
-          const din = await diningOptions(token, s.toast_guid).catch(() => new Map());
-          const t = ticketsFromOrders(orders, din, s.code, date);
-          await admin.from("toast_tickets").delete().eq("store_code", s.code).eq("business_date", date);
-          if (t.length) { const { error } = await admin.from("toast_tickets").upsert(t); if (error) notes.push("tickets: " + error.message) }
-          const ih = itemHours(orders, s.code, date);
-          await admin.from("toast_item_hours").delete().eq("store_code", s.code).eq("business_date", date);
-          for (let i = 0; i < ih.length; i += 500) { const { error } = await admin.from("toast_item_hours").insert(ih.slice(i, i + 500)); if (error) { notes.push("items: " + error.message); break } }
-          row.items_synced = true;
-          if (row.ticket_source !== "kitchen") {
-            row.tickets = t.length; row.ticket_avg_sec = t.length ? Math.round(t.reduce((a, x) => a + x.seconds, 0) / t.length) : null
-            row.ticket_source = t.length ? "orders" : null
-            if (!t.length) notes.push("no ticket times (items never marked ready on the KDS)")
-          }
-        }
-        if (!orders.length && !notes.length) row.items_synced = true;
-        row.notes = notes.join(" · ") || null;
-        rows.push(row);
-      }
-      if (rows.length) { const { error } = await admin.from("toast_daily").upsert(rows); if (error) throw error }
-      return json({ rows, linked: (stores || []).length });
+      return json(await syncDate(token, admin, date));
     }
     return json({ error: "Unknown action." }, 400);
   } catch (e) {
