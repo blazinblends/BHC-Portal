@@ -147,6 +147,40 @@ async function ticketsFor(token: string, guid: string, bd: string) {
 }
 
 
+
+// each order's items (and add-ons) with the minute it came in; orders placed ahead count ~10 min before they are due
+function orderLines(orders: any[], store: string, date: string) {
+  const out = new Map<string, any>();
+  for (const o of orders) {
+    if (o.voided || o.deleted) continue;
+    let t = Infinity;
+    const lines: [string, boolean, number][] = [];
+    const walk = (mods: any[], mult: number) => { for (const m of mods || []) { if (m.voided || m.deleted) continue; const q = Number(m.quantity || 1) * mult; const n = (m.displayName || m.item?.name || "").trim(); if (n) lines.push([n, true, q]); walk(m.modifiers, q) } };
+    for (const c of o.checks || []) {
+      if (c.voided || c.deleted) continue;
+      for (const x of c.selections || []) {
+        if (x.voided || x.deleted) continue;
+        const q = Number(x.quantity || 1), n = (x.displayName || x.item?.name || "").trim();
+        if (n) lines.push([n, false, q]); walk(x.modifiers, q);
+        const ct = Date.parse(x.createdDate || o.openedDate); if (!isNaN(ct)) t = Math.min(t, ct);
+      }
+    }
+    if (!isFinite(t) || !lines.length) continue;
+    const due = Date.parse(o.promisedDate || o.estimatedFulfillmentDate || "");
+    if (!isNaN(due) && due - 10 * 60e3 > t + 15 * 60e3) t = due - 10 * 60e3;
+    for (const [n, mod, q] of lines) {
+      const k = o.guid + "|" + n + "|" + mod;
+      const r = out.get(k); if (r) r.qty += q; else out.set(k, { store_code: store, business_date: date, order_guid: o.guid, t: new Date(t).toISOString(), item_name: n, is_modifier: mod, qty: q });
+    }
+  }
+  return [...out.values()];
+}
+async function saveOrderLines(admin: any, store: string, date: string, orders: any[]) {
+  const rows = orderLines(orders, store, date);
+  await admin.from("toast_order_lines").delete().eq("store_code", store).eq("business_date", date);
+  for (let i = 0; i < rows.length; i += 500) { const { error } = await admin.from("toast_order_lines").insert(rows.slice(i, i + 500)); if (error) throw error }
+}
+
 // one business day for every linked store: sales, labor, ticket times and item sales per hour
 const addDays = (d: string, n: number) => { const x = new Date(d + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10) };
 async function syncDate(token: string, admin: any, date: string) {
@@ -170,6 +204,7 @@ async function syncDate(token: string, admin: any, date: string) {
         await admin.from("toast_item_hours").delete().eq("store_code", s.code).eq("business_date", date);
         for (let i = 0; i < ih.length; i += 500) { const { error } = await admin.from("toast_item_hours").insert(ih.slice(i, i + 500)); if (error) { notes.push("items: " + error.message); break } }
         row.items_synced = true;
+        try { await saveOrderLines(admin, s.code, date, orders); row.orders_synced = true } catch (e) { notes.push("orders: " + (e as Error).message) }
         if (row.ticket_source !== "kitchen") {
           row.tickets = t.length; row.ticket_avg_sec = t.length ? Math.round(t.reduce((a, x) => a + x.seconds, 0) / t.length) : null
           row.ticket_source = t.length ? "orders" : null
@@ -202,7 +237,24 @@ Deno.serve(async (req) => {
     }
     if (!Deno.env.get("TOAST_CLIENT_ID") || !Deno.env.get("TOAST_CLIENT_SECRET")) return json({ error: "The Toast secrets are not set in Supabase (TOAST_CLIENT_ID, TOAST_CLIENT_SECRET)." }, 400);
     const { action, date, store } = await req.json().catch(() => ({}));
-    if (cron && action !== "catchup") return json({ error: "Not allowed." }, 403);
+    if (cron && action !== "catchup" && action !== "orders_backfill") return json({ error: "Not allowed." }, 403);
+    if (action === "orders_backfill") {
+      // one store's past days, order by order (for testing settings); a few days per call
+      const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+      const { data: s } = await admin.from("stores").select("code,toast_guid").eq("code", store).maybeSingle();
+      if (!s?.toast_guid) return json({ error: "Store not linked." }, 400);
+      const { data: days } = await admin.from("toast_daily").select("business_date").eq("store_code", store).eq("orders_synced", false).eq("items_synced", true)
+        .gte("business_date", date || "2000-01-01").order("business_date", { ascending: false }).limit(5);
+      const token = await toastToken(); const done: string[] = [];
+      for (const d of days || []) {
+        const orders: any[] = [];
+        await salesFor(token, s.toast_guid, d.business_date.replaceAll("-", ""), orders);
+        await saveOrderLines(admin, store, d.business_date, orders);
+        await admin.from("toast_daily").update({ orders_synced: true }).eq("store_code", store).eq("business_date", d.business_date);
+        done.push(d.business_date);
+      }
+      return json({ ok: true, done });
+    }
     if (action === "catchup") {
       // the automatic job (every few minutes): brings each closed day once, after 6 AM the next morning,
       // and the past days the forecasts of the coming week use; a few days per run
