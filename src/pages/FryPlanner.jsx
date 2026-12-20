@@ -636,7 +636,7 @@ function Accuracy({ ref_, cfg, map }) {
   const { rows, have } = useHistory(st, P)
   const [live, setLive] = useState(null)
   const [now, setNow] = useState(Date.now())
-  const [group, setGroup] = useState(() => { try { return Number(localStorage.getItem('fryAccGroup')) || 4 } catch { return 4 } })
+  const [group, setGroup] = useState(() => { try { const v = localStorage.getItem('fryAccGroup'); return v === '0' || v === '8' ? Number(v) : 4 } catch { return 4 } })
   useEffect(() => { try { if (st) localStorage.setItem('fryStore', st.code); localStorage.setItem('fryAccGroup', String(group)) } catch { /* */ } }, [st?.code, group])
   const load = async () => {
     if (!st) return
@@ -657,7 +657,7 @@ function Accuracy({ ref_, cfg, map }) {
     const hourOf = (T) => Math.floor((T - d0) / 3600e3) % 24
     const rate0 = (T) => (T < openAt || T >= d0 + closeMin * MS) ? 0 : (fc[hourOf(T)] || 0) / 60
     const orders = live.orders.map((o) => ({ t: o.t, n: o.pc })).filter((o) => o.n > 0)
-    const r = simulateDay({ orders, cfg: chickenCfg(cfg), rate0, openAt, closeAt })
+    const r = simulateDay({ orders, cfg: chickenCfg(cfg), rate0, openAt, closeAt, partial: date === today() })
     // the rest of the day (today): the forecast, and the forecast adjusted to how the day is going
     const fullClose = d0 + closeMin * MS, future = []
     for (let t = openAt + r.buckets.length * 15 * MS; t < fullClose; t += 15 * MS) {
@@ -681,14 +681,22 @@ function Accuracy({ ref_, cfg, map }) {
   if (result?.buckets) {
     const all = [...B, ...(result.future || [])]
     const first = all.length ? all[0].t : 0
-    for (const b of all) {
+    if (group) for (const b of all) {
       const k = Math.floor((b.t - first) / (group * 15 * MS))
       grouped[k] ||= { t: first + k * group * 15 * MS, sold: 0, fc: 0, adj: 0, made: 0, warmer: 0, waiting: 0, past: 0, n: 0 }
       const g = grouped[k]; g.n++; g.fc += b.fc; g.adj += b.adj
       if (!b.future) { g.past++; g.sold += b.sold; g.made += b.made; g.warmer = b.warmer; g.waiting = Math.max(g.waiting, b.waiting) }
     }
   }
-  const stepLabel = group === 1 ? '15 minutes' : group === 4 ? 'hour' : '2 hours'
+  const stepLabel = group === 4 ? 'hour' : group === 8 ? '2 hours' : 'batch'
+  const PB = result?.perBatch || []
+  // a batch's ideal size, looking back: what was dropped, minus what of it was thrown away, plus what was short in its turn
+  // (batches still in the warmer today are not judged yet)
+  for (const b of PB) b.ideal = b.live ? null : Math.max(0, b.qty - b.thrown + b.short)
+  const judged = PB.filter((b) => !b.live)
+  const pbIdeal = judged.reduce((a, b) => a + b.ideal, 0)
+  const pbAcc = pbIdeal ? Math.max(0, Math.round(100 * (1 - judged.reduce((a, b) => a + Math.abs(b.qty - b.ideal), 0) / pbIdeal))) : null
+  const WHY = { time: 'time', sold: 'sold %', short: 'running out', late: 'late', open: 'opening' }
   const short = result ? Math.round(result.end.short) : 0
   return (
     <section>
@@ -696,7 +704,7 @@ function Accuracy({ ref_, cfg, map }) {
       <div className="ofilters"><div className="ofields">
         <label>Store<select value={st.code} onChange={(e) => setStore(e.target.value)}>{linked.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>
         <label>Day<input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} /></label>
-        <label>Show<select value={group} onChange={(e) => setGroup(Number(e.target.value))}><option value={1}>Every 15 min</option><option value={4}>Every hour</option><option value={8}>Every 2 hours</option></select></label>
+        <label>Show<select value={group} onChange={(e) => setGroup(Number(e.target.value))}><option value={4}>Every hour</option><option value={8}>Every 2 hours</option><option value={0}>Per batch</option></select></label>
         <span className="muted small" style={{ alignSelf: 'flex-end', paddingBottom: 10 }}>{longDate(date)} · chicken · <button className="link" onClick={load}>Refresh</button></span>
       </div></div>
       <p className="muted small">The day replayed minute by minute with the real Toast orders, as if the cook dropped exactly what the station asked, when it asked, and tapped Cooked on time. At each minute the system only knows the forecast and the orders in so far.{result?.partial ? ' Today: up to now.' : ''}</p>
@@ -704,13 +712,14 @@ function Accuracy({ ref_, cfg, map }) {
       {noHist && <p className="notice">No sales history for {DAY_NAMES[dayKey(date)]}s yet; it is being brought from Toast automatically.</p>}
       {!result ? <p className="muted">{live?.err ? '' : 'Loading the day from Toast…'}</p> : result.notOpen ? <p className="muted">The store opens at {clockMs(result.openAt)}.</p> : <>
         <div className="plstats">
-          <div className="plstat main"><span>Forecast accuracy</span><b>{hourly('adj') ?? '—'}%</b><small>adjusted · original {hourly('fc') ?? '—'}% (per hour)</small></div>
+          <div className="plstat main"><span>Forecast accuracy</span><b>{hourly('adj') ?? '—'}%</b><small>adjusted · original {hourly('fc') ?? '—'}% (per hour) · per batch {pbAcc ?? '—'}%</small></div>
           <div className="plstat"><span>Sold</span><b>{Math.round(sold)}</b><small>pcs · forecast {Math.round(fcT)} · adjusted {Math.round(adjT)}</small></div>
           <div className="plstat"><span>Produced</span><b>{made}</b><small>{result.drops.length} drops · gap {made - Math.round(sold) >= 0 ? '+' : ''}{made - Math.round(sold)} pcs</small></div>
           <div className="plstat"><span>Thrown away</span><b className={made && thrown / made > 0.05 ? 'bad' : ''}>{thrown}</b><small>{made ? ((100 * thrown) / made).toFixed(1) : 0}% of produced</small></div>
           <div className="plstat"><span>Short</span><b className={short > 0 ? 'bad' : ''}>{short}</b><small>pcs waited · {result.emptyMin} min with orders waiting · {sold ? (100 - (100 * short) / sold).toFixed(1) : 100}% served at once</small></div>
         </div>
-        <AccChart G={grouped} step={stepLabel} />
+        {group ? <AccChart G={grouped} step={stepLabel} /> : <BatchChart PB={PB} />}
+        {group ? (
         <div className="plcard">
           <div className="plcardhead"><div><h3>Every {stepLabel}</h3><span className="muted small">15-min accuracy (stricter): adjusted {acc('adj') ?? '—'}% · original {acc('fc') ?? '—'}%</span></div></div>
           <div className="scroll"><table className="grid pltable">
@@ -720,8 +729,46 @@ function Accuracy({ ref_, cfg, map }) {
                 <td className={Math.abs(g) <= Math.max(2, b.adj * 0.15) ? 'above' : 'below'}>{g > 0 ? '+' : ''}{g}</td><td>{b.made || ''}</td><td>{Math.round(b.warmer)}{b.waiting > 0.5 ? <span className="errtext small"> · {Math.ceil(b.waiting)} waiting</span> : ''}</td></tr>) })}</tbody>
           </table></div>
         </div>
+        ) : (
+        <div className="plcard">
+          <div className="plcardhead"><div><h3>Per batch</h3><span className="muted small">Ideal size, looking back = produced − thrown away from it + short in its turn. Accuracy per batch {pbAcc ?? '—'}%</span></div></div>
+          <div className="scroll"><table className="grid pltable">
+            <thead><tr><th className="left">Batch</th><th className="left">Dropped</th><th className="left">Why</th><th>Produced</th><th>Ideal</th><th>Gap</th><th>Thrown away</th><th>Short</th><th>Sold in its turn</th></tr></thead>
+            <tbody>{PB.map((b, i) => { const g = b.live ? null : Math.round(b.qty - b.ideal); return (
+              <tr key={i}><td className="left"><b>{b.slot}</b></td><td className="left">{clockMs(b.drop)}</td><td className="left muted">{WHY[b.why] || '—'}</td><td><b>{b.qty}</b></td>
+                <td>{b.live ? <span className="muted small">{Math.round(b.left)} in the warmer</span> : Math.round(b.ideal)}</td>
+                <td className={g == null ? 'muted' : g === 0 ? 'above' : 'below'}>{g == null ? '—' : (g > 0 ? '+' : '') + g}</td>
+                <td className={b.thrown ? 'below' : 'muted'}>{Math.round(b.thrown) || '—'}</td><td className={b.short > 0.5 ? 'below' : 'muted'}>{b.short > 0.5 ? Math.round(b.short) : '—'}</td>
+                <td className="muted">{Math.round(b.sold)}{b.open && result.partial ? ' so far' : ''}</td></tr>) })}</tbody>
+          </table></div>
+        </div>
+        )}
       </>}
     </section>
+  )
+}
+
+function BatchChart({ PB }) {
+  if (!PB.length) return <p className="muted">No batches yet.</p>
+  const n = PB.length, W = 1000, H = 300, pl = 40, pr = 10, pt = 14, pb = 30
+  const max = Math.max(5, ...PB.map((b) => Math.max(b.qty, b.ideal || 0))) * 1.1
+  const x = (i) => pl + ((W - pl - pr) * (i + 0.5)) / n, bw = Math.max(2, ((W - pl - pr) / n) * 0.36)
+  const y = (v) => pt + (H - pt - pb) * (1 - v / max)
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(max * f))
+  const every = Math.max(1, Math.round(n / 12))
+  return (
+    <div className="plcard">
+      <div className="plcardhead"><div><h3>Each batch: produced vs ideal</h3><span className="muted small">Chicken pieces. Ideal, looking back = produced − thrown away from it + short in its turn</span></div></div>
+      <div className="accchart">
+        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Each batch: pieces produced and pieces sold during its turn, with the adjusted forecast">
+          {ticks.map((t) => <g key={t}><line x1={pl} x2={W - pr} y1={y(t)} y2={y(t)} className="gridl" /><text x={pl - 6} y={y(t) + 4} textAnchor="end" className="axl">{t}</text></g>)}
+          {PB.map((b, i) => !b.live && <rect key={'s' + i} x={x(i) - bw} y={y(b.ideal)} width={bw} height={y(0) - y(b.ideal)} className="b-sold" rx="2"><title>Batch {b.slot} {clockMs(b.drop)}: ideal {Math.round(b.ideal)}</title></rect>)}
+          {PB.map((b, i) => <rect key={'m' + i} x={x(i) + 1} y={y(b.qty)} width={bw} height={y(0) - y(b.qty)} className="b-made" rx="2"><title>Batch {b.slot} {clockMs(b.drop)}: produced {b.qty}</title></rect>)}
+          {PB.map((b, i) => i % every === 0 && <text key={'t' + i} x={x(i)} y={H - 10} textAnchor="middle" className="axl">{clockMs(b.drop).replace(':00', '')}</text>)}
+        </svg>
+        <div className="acclegend"><span><i className="k-sold" />Ideal (looking back)</span><span><i className="k-made" />Produced</span></div>
+      </div>
+    </div>
   )
 }
 

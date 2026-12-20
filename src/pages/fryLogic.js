@@ -155,7 +155,7 @@ export function demand(rate, from, to) { let s = 0; for (let T = from; T < to; T
 
 // Accuracy test: replay a whole day as if the cook did exactly what the station asked, when it asked.
 // Uses only what was known at each minute (the forecast and the orders in so far).
-export function simulateDay({ orders, cfg, rate0, openAt, closeAt, step = 15 }) {
+export function simulateDay({ orders, cfg, rate0, openAt, closeAt, step = 15, partial = false }) {
   const lead = (cfg.cook + cfg.handling) * MIN
   const events = []
   let id = 1
@@ -165,6 +165,7 @@ export function simulateDay({ orders, cfg, rate0, openAt, closeAt, step = 15 }) 
   for (let i = 0; i < nb; i++) buckets.push({ t: openAt + i * step * MIN, sold: 0, fc: 0, adj: 0, made: 0, warmer: 0, waiting: 0 })
   for (const o of orders) { const i = bucketOf(o.t); if (i >= 0 && i < nb) buckets[i].sold += o.n }
   let emptyMin = 0, factorLog = []
+  const whys = {}, factors = {}, shortAt = []
   for (let T = openAt - lead; T < closeAt; T += MIN) {
     const seen = orders.filter((o) => o.t <= T)
     const lf = liveFactor({ orders: seen, now: T, rate0, openAt })
@@ -174,8 +175,10 @@ export function simulateDay({ orders, cfg, rate0, openAt, closeAt, step = 15 }) 
     if (!nd.done && nd.qty > 0 && nd.at <= T) {
       const d = id++
       events.push({ id: d, type: 'drop', t: T, qty: nd.qty }, { id: id++, type: 'ready', ref: d, t: T + cfg.cook * MIN })
+      whys[d] = nd.why; factors[d] = lf.factor
       const i = bucketOf(T); if (i >= 0 && i < nb) buckets[i].made += nd.qty; else if (i < 0) buckets[0].made += nd.qty
     }
+    shortAt.push([T, state.short])
     const i = bucketOf(T)
     if (i >= 0 && i < nb) {
       buckets[i].fc += rate0(T); buckets[i].adj += rate(T)
@@ -185,6 +188,17 @@ export function simulateDay({ orders, cfg, rate0, openAt, closeAt, step = 15 }) 
       if ((T - openAt) % (step * MIN) === 0) factorLog.push(lf.factor)
     }
   }
-  const end = replay({ events, orders, now: closeAt + cfg.hold * MIN * 2, ...cfg })
-  return { buckets, end, emptyMin, factor: factorLog.length ? factorLog[factorLog.length - 1] : 1, drops: events.filter((e) => e.type === 'drop').map((e) => ({ t: e.t, qty: e.qty })) }
+  // a finished day: what is left at closing is thrown away; today so far: what is still in the warmer is not
+  const end = replay({ events, orders, now: partial ? closeAt : closeAt + cfg.hold * MIN * 2, ...cfg })
+  // each batch's turn: from when it reaches the warmer until the next one does
+  const shortBy = (T) => { let v = 0; for (const [t, x] of shortAt) { if (t > T) break; v = x } return v }
+  const real = end.batches.filter((b) => !b.counted).sort((a, b) => a.drop - b.drop)
+  const perBatch = real.map((b, i) => {
+    const from = b.ready, to = Math.min(real[i + 1]?.ready ?? closeAt, closeAt)
+    let sold = 0; for (const o of orders) if (o.t >= from && o.t < to) sold += o.n
+    let fc = 0; for (let T = from; T < to; T += MIN) fc += rate0(T)
+    return { slot: b.slot, drop: b.drop, from, to, qty: b.qty, sold, fc, adj: fc * (factors[b.id] ?? 1), thrown: b.expiredLeft || 0,
+      short: Math.max(0, shortBy(to) - shortBy(from)), why: whys[b.id], open: to >= closeAt && !real[i + 1], live: partial && b.exp > closeAt, left: b.left }
+  })
+  return { perBatch, buckets, end, emptyMin, factor: factorLog.length ? factorLog[factorLog.length - 1] : 1, drops: events.filter((e) => e.type === 'drop').map((e) => ({ t: e.t, qty: e.qty })) }
 }
