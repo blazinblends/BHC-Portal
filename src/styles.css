@@ -862,3 +862,4 @@ button.stdrop { font-size: 22px; padding: 16px; border-radius: 14px; font-weight
 .stmoves summary { cursor: pointer; font-weight: 800; font-size: 13px; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
 .stmoves .mv { display: grid; grid-template-columns: 70px 1fr auto; gap: 8px; padding: 4px 2px; border-bottom: 1px solid #f0ede9; font-size: 14px; }
 .stmoves .mv b { font-variant-numeric: tabular-nums; } .mv.in b { color: #1864ab; } .mv.out b { color: var(--red-d); } .mv.move b { color: var(--green); }
+.itemoff { align-self: flex-start; font-size: 12px; padding: 3px 10px; border-radius: 8px; color: var(--muted); border-color: var(--line); font-weight: 700; }

@@ -311,7 +311,9 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
         <div><span>Tenders</span><div className="mini"><button onClick={() => step(x.name, 'pieces', -1)}>−</button><b>{num(x.name, 'pieces')}</b><button onClick={() => step(x.name, 'pieces', 1)}>+</button></div></div>
         <div><span>Fries</span><div className="mini"><button onClick={() => step(x.name, 'fries', -1)}>−</button><b>{num(x.name, 'fries')}</b><button onClick={() => step(x.name, 'fries', 1)}>+</button></div></div>
       </div>
-      {(num(x.name, 'pieces') > 0 || num(x.name, 'fries') > 0 || !map[x.name]) && <button className="link small" onClick={() => setEdit({ ...edit, [x.name]: { pieces: 0, fries: 0 } })}>Not counted</button>}
+      {num(x.name, 'pieces') > 0 || num(x.name, 'fries') > 0
+        ? <button className="itemoff" onClick={() => setEdit({ ...edit, [x.name]: { pieces: 0, fries: 0 } })}>Don't count</button>
+        : map[x.name] && !edit[x.name] && <span className="muted small">Use + to count it</span>}
     </div>)
   const stores = ref_.stores.filter((s) => s.toast_guid && s.active)
   return (
@@ -345,9 +347,11 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
           <div className="row" style={{ justifyContent: 'flex-start' }}><label className="searchbox"><Icon name="search" size={18} /><input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search items" /></label></div>
           {!sold ? <p className="muted">Loading…</p> : !sold.length ? <p className="muted">No items yet. Bring some days from Toast in the Plan tab first.</p> : <>
             {suggested > 0 && <p className="notice small">{suggested} item{suggested > 1 ? 's' : ''} filled in from the menu numbers (#1–#6, single tender, single slider, fries). Check them and save.</p>}
-            {groups.check.length > 0 && <><h4 className="itemgroup">New items to check <button className="link small" onClick={() => setEdit({ ...edit, ...Object.fromEntries(groups.check.map((x) => [x.name, { pieces: 0, fries: 0 }])) })}>Mark all as not counted</button></h4><div className="itemcards">{groups.check.map(card)}</div></>}
             <h4 className="itemgroup">Counted</h4>
             {groups.counted.length ? <div className="itemcards">{groups.counted.map(card)}</div> : <p className="muted small">None yet.</p>}
+            {groups.check.length > 0 && <details className="itemsoff"><summary>New items, not counted until you set them ({groups.check.length})</summary>
+              <p className="muted small">Items sold in Toast that you haven't set yet. <button className="link small" onClick={() => setEdit({ ...edit, ...Object.fromEntries(groups.check.map((x) => [x.name, { pieces: 0, fries: 0 }])) })}>Move all to Not counted</button></p>
+              <div className="itemcards">{groups.check.map(card)}</div></details>}
             <details className="itemsoff"><summary>Not counted ({groups.off.length})</summary><div className="itemcards">{groups.off.map(card)}</div></details>
           </>}
         </div>
