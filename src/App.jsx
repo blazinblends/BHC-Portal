@@ -4,6 +4,7 @@ import React, { useEffect, useState, useCallback } from 'react'
 import { sb, loadRef } from './lib.js'
 import Login, { NewPassword } from './pages/Login.jsx'
 import ToastLab from './pages/ToastLab.jsx'
+import FryPlanner from './pages/FryPlanner.jsx'
 import NewOrder from './pages/NewOrder.jsx'
 import MyOrders from './pages/MyOrders.jsx'
 import Orders from './pages/Board.jsx'
@@ -85,6 +86,7 @@ export default function App() {
     : page === 'stores' && me.is_ws_admin ? 'stores'
     : page === 'integrations' && me.is_ws_admin ? 'integrations'
     : page === 'toastlab' && me.is_ws_admin ? 'toastlab'
+    : page === 'fryplanner' && me.is_ws_admin ? 'fryplanner'
     : page === 'eval' && ws.mine.includes('evaluations') ? 'evaluations'
     : canProd && (page === 'prod' || tabs.some((t) => t[0] === page)) ? 'production' : 'home'
   const current = tabs.find((t) => t[0] === page) ? page : tabs[0]?.[0]
@@ -113,7 +115,7 @@ export default function App() {
           <a href="#home" className="brandlink" aria-label="Go to desktop"><img src="/logo.png" alt="BHC" /></a>
           <div>
             <div className="b1">BLAZIN' HOT CHICKEN</div>
-            <div className="b2">{view === 'production' ? 'Production & Logistics' : view === 'evaluations' ? 'Evaluations' : view === 'workspace' ? 'Workspace · Users & Permissions' : view === 'stores' ? 'Workspace · Stores' : view === 'integrations' ? 'Workspace · Integrations' : view === 'toastlab' ? 'Toast Lab' : 'Workspace'}</div>
+            <div className="b2">{view === 'production' ? 'Production & Logistics' : view === 'evaluations' ? 'Evaluations' : view === 'workspace' ? 'Workspace · Users & Permissions' : view === 'stores' ? 'Workspace · Stores' : view === 'integrations' ? 'Workspace · Integrations' : view === 'toastlab' ? 'Toast Lab' : view === 'fryplanner' ? 'Fry Planner' : 'Workspace'}</div>
           </div>
         </div>
         <div className="topright">
@@ -128,6 +130,7 @@ export default function App() {
       {view === 'stores' && <main><Stores ref_={ref} reloadRef={reloadRef} /></main>}
       {view === 'integrations' && <main><Integrations ref_={ref} reloadRef={reloadRef} /></main>}
       {view === 'toastlab' && <main><ToastLab ref_={ref} /></main>}
+      {view === 'fryplanner' && <FryPlanner ref_={ref} reloadRef={reloadRef} route={hash.split('/').slice(1)} />}
       {view === 'evaluations' && <Evaluations me={me} ref_={ref} route={hash.split('/').slice(1)} />}
       {view === 'production' && <>
         <nav className="tabs">

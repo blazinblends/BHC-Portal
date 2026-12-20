@@ -60,6 +60,12 @@ export function Desktop({ me, ws }) {
             <span className="tilename">Toast Lab <span className="tag beta">Test</span></span>
             <span className="tiledesc">Ticket times from Toast, by store and by hour. Only you can see this while we build it.</span>
           </a>)}
+        {me.is_ws_admin && (
+          <a className="tile labtile" href="#fryplanner">
+            <span className="tileicon"><Icon name="clipboard" size={38} /></span>
+            <span className="tilename">Fry Planner <span className="tag beta">Test</span></span>
+            <span className="tiledesc">How much chicken and fries to drop, and when, from Toast sales. Only you can see this for now.</span>
+          </a>)}
       </div>
     </section>
   )

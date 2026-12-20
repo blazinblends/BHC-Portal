@@ -56,6 +56,40 @@ function ticketsFromOrders(list: any[], din: Map<string, string>, store: string,
   return out;
 }
 
+// items sold per hour (store time), with modifiers, for the Fry Planner
+const hourCT = (iso: string) => Number(new Date(iso).toLocaleString("en-US", { timeZone: "America/Chicago", hour: "numeric", hour12: false })) % 24;
+function itemHours(list: any[], store: string, date: string) {
+  const agg = new Map<string, any>();
+  const add = (hour: number, name: string, mod: boolean, qty: number) => {
+    if (!name || !qty || isNaN(hour)) return;
+    const k = `${hour}|${mod ? 1 : 0}|${name}`;
+    const cur = agg.get(k) || { store_code: store, business_date: date, hour, item_name: name, is_modifier: mod, qty: 0 };
+    cur.qty += qty; agg.set(k, cur);
+  };
+  const walk = (mods: any[], hour: number, mult: number) => {
+    for (const m of mods || []) {
+      if (m.voided || m.deleted) continue;
+      const q = Number(m.quantity || 1) * mult;
+      add(hour, (m.displayName || m.item?.name || "").trim(), true, q);
+      walk(m.modifiers, hour, q);
+    }
+  };
+  for (const o of list) {
+    if (o.voided || o.deleted) continue;
+    for (const c of o.checks || []) {
+      if (c.voided || c.deleted) continue;
+      for (const x of c.selections || []) {
+        if (x.voided || x.deleted) continue;
+        const hour = hourCT(x.createdDate || o.openedDate);
+        const q = Number(x.quantity || 1);
+        add(hour, (x.displayName || x.item?.name || "").trim(), false, q);
+        walk(x.modifiers, hour, q);
+      }
+    }
+  }
+  return [...agg.values()].map((r) => ({ ...r, qty: Math.round(r.qty * 100) / 100 }));
+}
+
 async function salesFor(token: string, guid: string, bd: string, keep?: any[]) {
   let net = 0, orders = 0;
   for (let page = 1; page < 60; page++) {
@@ -127,6 +161,32 @@ Deno.serve(async (req) => {
       return json({ restaurants: list });
     }
 
+    if (action === "hours") {
+      // opening hours per weekday from each linked store's Toast schedule
+      const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+      const { data: stores } = await admin.from("stores").select("code,toast_guid").not("toast_guid", "is", null);
+      const out: any[] = [];
+      const t5 = (v: any) => typeof v === "string" ? v.slice(0, 5) : null;
+      for (const s of stores || []) {
+        const r = await tget(token, `/restaurants/v1/restaurants/${s.toast_guid}`, s.toast_guid);
+        if (r.status !== 200) { out.push({ store_code: s.code, error: why(r.status) }); continue }
+        const sch = r.body?.schedules || {};
+        const days = sch.daySchedules || {}, week = sch.weekSchedule || {};
+        const hours: any = {};
+        for (const [k, full] of [["mon", "monday"], ["tue", "tuesday"], ["wed", "wednesday"], ["thu", "thursday"], ["fri", "friday"], ["sat", "saturday"], ["sun", "sunday"]]) {
+          const d = days[week[full]];
+          if (!d) continue;
+          const svc = (d.services || []).map((x: any) => x.hours || {}).filter((h: any) => h.startTime && h.endTime);
+          const open = t5(d.openTime) || (svc.length ? t5(svc.map((h: any) => h.startTime).sort()[0]) : null);
+          const close = t5(d.closeTime) || (svc.length ? t5(svc.map((h: any) => h.endTime).sort().slice(-1)[0]) : null);
+          if (open && close) hours[k] = { open, close };
+        }
+        if (Object.keys(hours).length) { await admin.from("stores").update({ hours }).eq("code", s.code); out.push({ store_code: s.code, hours }) }
+        else out.push({ store_code: s.code, error: "Toast has no schedule for this store" });
+      }
+      return json({ stores: out });
+    }
+
     if (action === "sync") {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date || "")) return json({ error: "Choose a date." }, 400);
       const bd = date.replaceAll("-", "");
@@ -146,12 +206,17 @@ Deno.serve(async (req) => {
           const t = ticketsFromOrders(orders, din, s.code, date);
           await admin.from("toast_tickets").delete().eq("store_code", s.code).eq("business_date", date);
           if (t.length) { const { error } = await admin.from("toast_tickets").upsert(t); if (error) notes.push("tickets: " + error.message) }
+          const ih = itemHours(orders, s.code, date);
+          await admin.from("toast_item_hours").delete().eq("store_code", s.code).eq("business_date", date);
+          for (let i = 0; i < ih.length; i += 500) { const { error } = await admin.from("toast_item_hours").insert(ih.slice(i, i + 500)); if (error) { notes.push("items: " + error.message); break } }
+          row.items_synced = true;
           if (row.ticket_source !== "kitchen") {
             row.tickets = t.length; row.ticket_avg_sec = t.length ? Math.round(t.reduce((a, x) => a + x.seconds, 0) / t.length) : null
             row.ticket_source = t.length ? "orders" : null
             if (!t.length) notes.push("no ticket times (items never marked ready on the KDS)")
           }
         }
+        if (!orders.length && !notes.length) row.items_synced = true;
         row.notes = notes.join(" · ") || null;
         rows.push(row);
       }

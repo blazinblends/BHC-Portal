@@ -758,3 +758,11 @@ button.primary:disabled { background: #d9d3c7; border-color: #d9d3c7; color: #ff
 .tag.beta { background: #e7f1fb; color: #1864ab; font-size: 11px; vertical-align: middle; } .labtile { border-style: dashed; }
 .hourbar { display: block; height: 10px; border-radius: 99px; background: #ced4da; min-width: 4px; }
 .hourbar.ok { background: var(--green); } .hourbar.even { background: var(--yellow); } .hourbar.bad { background: var(--red); }
+/* Fry Planner */
+.frygrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.frygrid .plcard { margin: 12px 0; }
+@media (max-width: 860px) { .frygrid { grid-template-columns: 1fr; } }
+.droptable .hourrow td { background: #fafafa; font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); text-align: left; }
+.unitin { display: flex; align-items: center; gap: 6px; } .unitin input { flex: 1; min-width: 0; } .unitin i { font-style: normal; color: var(--muted); font-size: 13px; }
+.pltable tr.unset td:first-child { border-left: 3px solid var(--yellow); }
+.hourcell { white-space: nowrap; } .hourcell input { width: 92px; min-height: 32px; font-size: 12px; padding: 2px 4px; display: block; margin: 2px auto; }
