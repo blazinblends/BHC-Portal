@@ -55,10 +55,10 @@ export function Desktop({ me, ws }) {
           </a>
         ))}
         {me.is_ws_admin && (
-          <a className="tile labtile" href="#integrations">
+          <a className="tile labtile" href="#toastlab">
             <span className="tileicon"><Icon name="refresh" size={38} /></span>
             <span className="tilename">Toast Lab <span className="tag beta">Test</span></span>
-            <span className="tiledesc">Sales, labor and ticket times from Toast. Only you can see this while we build it.</span>
+            <span className="tiledesc">Ticket times from Toast, by store and by hour. Only you can see this while we build it.</span>
           </a>)}
       </div>
     </section>

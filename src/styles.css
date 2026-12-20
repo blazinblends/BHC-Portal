@@ -756,3 +756,5 @@ button.primary:disabled { background: #d9d3c7; border-color: #d9d3c7; color: #ff
 .storelink a { color: var(--red); font-weight: 600; }
 @media (max-width: 900px) { .storerow { grid-template-columns: 44px minmax(0, 1fr) auto; } .storerow .pmods .pemail { white-space: normal; overflow-wrap: anywhere; } }
 .tag.beta { background: #e7f1fb; color: #1864ab; font-size: 11px; vertical-align: middle; } .labtile { border-style: dashed; }
+.hourbar { display: block; height: 10px; border-radius: 99px; background: #ced4da; min-width: 4px; }
+.hourbar.ok { background: var(--green); } .hourbar.even { background: var(--yellow); } .hourbar.bad { background: var(--red); }

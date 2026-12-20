@@ -30,12 +30,39 @@ async function tget(token: string, path: string, guid?: string) {
 }
 const why = (s: number) => s === 401 ? "not signed in" : s === 403 ? "no permission (scope or location)" : s === 204 ? "not included in your Toast plan" : s === 429 ? "rate limit, try again in a minute" : "error " + s;
 
-async function salesFor(token: string, guid: string, bd: string) {
+const dinCache = new Map<string, Map<string, string>>();
+async function diningOptions(token: string, guid: string) {
+  if (dinCache.has(guid)) return dinCache.get(guid)!;
+  const m = new Map<string, string>();
+  const r = await tget(token, "/config/v2/diningOptions", guid);
+  if (r.status === 200 && Array.isArray(r.body)) for (const d of r.body) m.set(d.guid, d.name || d.behavior || "");
+  dinCache.set(guid, m); return m;
+}
+// estimated ticket time per order: first item created (sent) → last item marked READY on the KDS
+function ticketsFromOrders(list: any[], din: Map<string, string>, store: string, date: string) {
+  const out: any[] = [];
+  for (const o of list) {
+    if (o.voided || o.deleted) continue;
+    const sels = (o.checks || []).filter((c: any) => !c.voided && !c.deleted).flatMap((c: any) => c.selections || []).filter((x: any) => !x.voided && !x.deleted && x.fulfillmentStatus);
+    if (!sels.length || sels.some((x: any) => x.fulfillmentStatus !== "READY")) continue;
+    const start = Math.min(...sels.map((x: any) => Date.parse(x.createdDate)).filter((v: number) => !isNaN(v)));
+    const ready = Math.max(...sels.map((x: any) => Date.parse(x.modifiedDate)).filter((v: number) => !isNaN(v)));
+    if (!isFinite(start) || !isFinite(ready) || ready <= start) continue;
+    const sec = Math.round((ready - start) / 1000);
+    if (sec > 3600) continue;   // left open on the screen: not a real ticket time
+    out.push({ store_code: store, business_date: date, order_guid: o.guid, opened_at: o.openedDate || null, started_at: new Date(start).toISOString(),
+      ready_at: new Date(ready).toISOString(), seconds: sec, items: sels.length, dining_option: din.get(o.diningOption?.guid) || null, source: o.source || null });
+  }
+  return out;
+}
+
+async function salesFor(token: string, guid: string, bd: string, keep?: any[]) {
   let net = 0, orders = 0;
   for (let page = 1; page < 60; page++) {
     const r = await tget(token, `/orders/v2/ordersBulk?businessDate=${bd}&pageSize=100&page=${page}`, guid);
     if (r.status !== 200) throw new Error("orders: " + why(r.status));
     const list = Array.isArray(r.body) ? r.body : [];
+    if (keep) keep.push(...list);
     for (const o of list) {
       if (o.voided || o.deleted) continue;
       let counted = false;
@@ -109,8 +136,21 @@ Deno.serve(async (req) => {
       for (const s of stores || []) {
         const row: any = { store_code: s.code, business_date: date, synced_at: new Date().toISOString() };
         const notes: string[] = [];
-        for (const [k, fn] of [["sales", salesFor], ["labor", laborFor], ["tickets", ticketsFor]] as const) {
-          try { Object.assign(row, await fn(token, s.toast_guid, bd)) } catch (e) { notes.push((e as Error).message) }
+        const orders: any[] = [];
+        try { Object.assign(row, await salesFor(token, s.toast_guid, bd, orders)) } catch (e) { notes.push((e as Error).message) }
+        try { Object.assign(row, await laborFor(token, s.toast_guid, bd)) } catch (e) { notes.push((e as Error).message) }
+        // ticket times: Toast's kitchen export when the plan has it, otherwise estimated from the orders
+        try { Object.assign(row, await ticketsFor(token, s.toast_guid, bd)); row.ticket_source = "kitchen" } catch { /* not in plan */ }
+        if (orders.length) {
+          const din = await diningOptions(token, s.toast_guid).catch(() => new Map());
+          const t = ticketsFromOrders(orders, din, s.code, date);
+          await admin.from("toast_tickets").delete().eq("store_code", s.code).eq("business_date", date);
+          if (t.length) { const { error } = await admin.from("toast_tickets").upsert(t); if (error) notes.push("tickets: " + error.message) }
+          if (row.ticket_source !== "kitchen") {
+            row.tickets = t.length; row.ticket_avg_sec = t.length ? Math.round(t.reduce((a, x) => a + x.seconds, 0) / t.length) : null
+            row.ticket_source = t.length ? "orders" : null
+            if (!t.length) notes.push("no ticket times (items never marked ready on the KDS)")
+          }
         }
         row.notes = notes.join(" · ") || null;
         rows.push(row);
