@@ -1,6 +1,8 @@
 // toast-sync: reads Toast (read-only) for the master account.
 //   { action: "restaurants" }              → Toast locations this API access can read
 //   { action: "sync", date: "YYYY-MM-DD" }  → sales, labor and ticket time per linked store, saved in toast_daily
+//   { action: "hours" }                     → opening hours from each store's Toast schedule
+//   { action: "live", store, date }         → today's orders as chicken pieces / fry portions (Fry Station)
 // Secrets: TOAST_CLIENT_ID, TOAST_CLIENT_SECRET (optional TOAST_API_HOST, default ws-api.toasttab.com)
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 
@@ -151,7 +153,7 @@ Deno.serve(async (req) => {
     const { data: master } = await asUser.rpc("is_master");
     if (master !== true) return json({ error: "Only the master account can use the Toast connection." }, 403);
     if (!Deno.env.get("TOAST_CLIENT_ID") || !Deno.env.get("TOAST_CLIENT_SECRET")) return json({ error: "The Toast secrets are not set in Supabase (TOAST_CLIENT_ID, TOAST_CLIENT_SECRET)." }, 400);
-    const { action, date } = await req.json().catch(() => ({}));
+    const { action, date, store } = await req.json().catch(() => ({}));
     const token = await toastToken();
 
     if (action === "restaurants") {
@@ -185,6 +187,45 @@ Deno.serve(async (req) => {
         else out.push({ store_code: s.code, error: "Toast has no schedule for this store" });
       }
       return json({ stores: out });
+    }
+
+    if (action === "live") {
+      // today's orders for one store, as chicken pieces and fry portions per order, for the Fry Station
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date || "")) return json({ error: "Choose a date." }, 400);
+      const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+      const { data: s } = await admin.from("stores").select("code,toast_guid").eq("code", store).maybeSingle();
+      if (!s?.toast_guid) return json({ error: "This store is not linked to Toast." }, 400);
+      const { data: items } = await admin.from("fry_items").select("item_name,pieces,fries");
+      const map = new Map((items || []).map((x: any) => [x.item_name, x]));
+      const list: any[] = [];
+      await salesFor(token, s.toast_guid, date.replaceAll("-", ""), list);
+      const out: any[] = [], unmapped = new Map<string, number>();
+      for (const o of list) {
+        if (o.voided || o.deleted) continue;
+        let pc = 0, fr = 0, t = Infinity;
+        const add = (name: string, q: number) => {
+          const it: any = map.get((name || "").trim());
+          if (!it) { if (name) unmapped.set(name.trim(), (unmapped.get(name.trim()) || 0) + q); return }
+          pc += q * Number(it.pieces || 0); fr += q * Number(it.fries || 0);
+        };
+        const walk = (mods: any[], mult: number) => { for (const m of mods || []) { if (m.voided || m.deleted) continue; const q = Number(m.quantity || 1) * mult; add(m.displayName || m.item?.name, q); walk(m.modifiers, q) } };
+        for (const c of o.checks || []) {
+          if (c.voided || c.deleted) continue;
+          for (const x of c.selections || []) {
+            if (x.voided || x.deleted) continue;
+            const q = Number(x.quantity || 1);
+            add(x.displayName || x.item?.name, q); walk(x.modifiers, q);
+            const ct = Date.parse(x.createdDate || o.openedDate); if (!isNaN(ct)) t = Math.min(t, ct);
+          }
+        }
+        if (!isFinite(t)) continue;
+        // orders placed ahead for later: the chicken leaves the warmer about 10 min before they are due
+        const due = Date.parse(o.promisedDate || o.estimatedFulfillmentDate || "");
+        if (!isNaN(due) && due - 10 * 60e3 > t + 15 * 60e3) t = due - 10 * 60e3;
+        if (pc > 0 || fr > 0) out.push({ t, pc: Math.round(pc * 100) / 100, fr: Math.round(fr * 100) / 100 });
+      }
+      const top = [...unmapped.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([n]) => n);
+      return json({ orders: out.sort((a, b) => a.t - b.t), total: list.length, unmapped: top, at: Date.now() });
     }
 
     if (action === "sync") {

@@ -1,6 +1,7 @@
 // Fry Planner (master only, test): how much chicken and fries to drop, and when, per store and hour
 import React, { useEffect, useMemo, useState } from 'react'
 import { sb, check } from '../lib.js'
+import { replay, nextDrop, liveFactor } from './fryLogic.js'
 import Icon from '../Icon.jsx'
 
 const TZ = 'America/Chicago'
@@ -39,8 +40,70 @@ function drops(perHour, openMin, closeMin, cook, hold, overlap, handling, min, m
   return { list: out, cadence }
 }
 
+// sales history of the comparable days for one store (Toast items per hour)
+function useHistory(st, P) {
+  const [rows, setRows] = useState(null)
+  const [have, setHave] = useState(new Set())
+  const [err, setErr] = useState('')
+  const load = async () => {
+    if (!st) return
+    setRows(null)
+    const all = []
+    for (let page = 0; page < 30; page++) {
+      const { data, error } = await sb.from('toast_item_hours').select('business_date,hour,item_name,qty').eq('store_code', st.code).in('business_date', P.all).range(page * 1000, page * 1000 + 999)
+      if (error) { setErr(error.message); break }
+      all.push(...data); if (data.length < 1000) break
+    }
+    const { data: d } = await sb.from('toast_daily').select('business_date').eq('store_code', st.code).eq('items_synced', true).in('business_date', P.all)
+    setHave(new Set((d || []).map((x) => x.business_date))); setRows(all)
+  }
+  useEffect(() => { load() }, [st?.code, P.all.join()])
+  return { rows, have, load, err }
+}
+
+// forecast per hour (pieces and fry portions): last 4 same weekdays weighted 4-3-2-1, plus 20% last year scaled by trend
+function buildForecast(rows, have, P, map) {
+  const per = {}, unmapped = {}
+  for (const r of rows || []) {
+    const it = map[r.item_name]
+    if (!it) { unmapped[r.item_name] = (unmapped[r.item_name] || 0) + Number(r.qty); continue }
+    const k = r.business_date
+    per[k] ||= { pc: {}, fr: {} }
+    per[k].pc[r.hour] = (per[k].pc[r.hour] || 0) + Number(r.qty) * Number(it.pieces || 0)
+    per[k].fr[r.hour] = (per[k].fr[r.hour] || 0) + Number(r.qty) * Number(it.fries || 0)
+  }
+  const sum = (o) => Object.values(o || {}).reduce((a, b) => a + b, 0)
+  const forecast = (kind) => {
+    const rec = P.recent.filter((x) => have.has(x.d))
+    const wsum = rec.reduce((a, x) => a + x.w, 0)
+    const out = {}
+    for (let h = 0; h < 24; h++) out[h] = wsum ? rec.reduce((a, x) => a + x.w * (per[x.d]?.[kind]?.[h] || 0), 0) / wsum : 0
+    if (have.has(P.ly)) {
+      const base = P.lyBase.filter((d) => have.has(d))
+      const nowAvg = rec.length ? rec.reduce((a, x) => a + sum(per[x.d]?.[kind]), 0) / rec.length : 0
+      const thenAvg = base.length ? base.reduce((a, d) => a + sum(per[d]?.[kind]), 0) / base.length : 0
+      const trend = thenAvg ? nowAvg / thenAvg : 1
+      for (let h = 0; h < 24; h++) out[h] = 0.8 * out[h] + 0.2 * (per[P.ly]?.[kind]?.[h] || 0) * trend
+    }
+    return out
+  }
+  return { fc: forecast('pc'), ff: forecast('fr'), per, unmapped, sum }
+}
+
+// opening hours: the store's schedule, or the hours it sold the same weekday recently
+function openHours(st, date, fc) {
+  const hrs = st.hours?.[dayKey(date)]
+  let openMin = toMin(hrs?.open), closeMin = toMin(hrs?.close), hoursFrom = 'store schedule'
+  if (openMin == null || closeMin == null) {
+    const sold = Object.keys(fc).map(Number).filter((h) => fc[h] > 0.3)
+    openMin = sold.length ? Math.min(...sold) * 60 : 11 * 60; closeMin = sold.length ? (Math.max(...sold) + 1) * 60 : 22 * 60; hoursFrom = 'recent sales'
+  }
+  if (closeMin <= openMin) closeMin += 24 * 60
+  return { openMin, closeMin, hoursFrom }
+}
+
 export default function FryPlanner({ ref_, reloadRef, route }) {
-  const tab = route[0] === 'settings' ? 'settings' : 'plan'
+  const tab = route[0] === 'settings' ? 'settings' : route[0] === 'station' ? 'station' : 'plan'
   const [cfg, setCfg] = useState(null)
   const [items, setItems] = useState(null)
   const reloadCfg = async () => {
@@ -51,12 +114,14 @@ export default function FryPlanner({ ref_, reloadRef, route }) {
   return (
     <>
       <nav className="tabs">
+        <a href="#fryplanner/station" className={tab === 'station' ? 'on' : ''}>Station</a>
         <a href="#fryplanner" className={tab === 'plan' ? 'on' : ''}>Plan</a>
         <a href="#fryplanner/settings" className={'tabgear' + (tab === 'settings' ? ' on' : '')} title="Settings"><Icon name="settings" size={20} /> <span>Settings</span></a>
       </nav>
       <main>
         {!cfg || !items ? <p className="muted">Loading…</p>
           : tab === 'plan' ? <Plan ref_={ref_} cfg={cfg} map={items} />
+          : tab === 'station' ? <Station ref_={ref_} cfg={cfg} map={items} />
           : <Settings ref_={ref_} reloadRef={reloadRef} cfg={cfg} map={items} onSaved={reloadCfg} />}
       </main>
     </>
@@ -76,68 +141,21 @@ function Plan({ ref_, cfg, map }) {
   const linked = ref_.stores.filter((s) => s.toast_guid && s.active)
   const [store, setStore] = useState(() => { try { return localStorage.getItem('fryStore') || '' } catch { return '' } })
   const [date, setDate] = useState(addDays(today(), 1))
-  const [rows, setRows] = useState(null)
-  const [have, setHave] = useState(new Set())
   const [busy, setBusy] = useState('')
   const [m, setM] = useState(null)
   const st = linked.find((s) => s.code === store) || linked[0]
   const P = useMemo(() => plan(date), [date])
 
-  const load = async () => {
-    if (!st) return
-    setRows(null)
-    const all = []
-    for (let page = 0; page < 30; page++) {
-      const { data, error } = await sb.from('toast_item_hours').select('business_date,hour,item_name,qty').eq('store_code', st.code).in('business_date', P.all).range(page * 1000, page * 1000 + 999)
-      if (error) { setM({ err: error.message }); break }
-      all.push(...data); if (data.length < 1000) break
-    }
-    const { data: d } = await sb.from('toast_daily').select('business_date').eq('items_synced', true).in('business_date', P.all)
-    setHave(new Set((d || []).map((x) => x.business_date))); setRows(all)
-  }
-  useEffect(() => { load() }, [st?.code, date])
+  const { rows, have, load, err } = useHistory(st, P)
   useEffect(() => { try { if (st) localStorage.setItem('fryStore', st.code) } catch { /* */ } }, [st?.code])
 
   if (!linked.length) return <p className="notice">Link the stores to Toast first (menu → Integrations).</p>
   const yesterday = addDays(today(), -1)
   const missing = P.all.filter((d) => d <= yesterday && !have.has(d))
 
-  // pieces and fries per date and hour
-  const per = {}, unmapped = {}
-  for (const r of rows || []) {
-    const it = map[r.item_name]
-    if (!it) { unmapped[r.item_name] = (unmapped[r.item_name] || 0) + Number(r.qty); continue }
-    const k = r.business_date
-    per[k] ||= { pc: {}, fr: {} }
-    per[k].pc[r.hour] = (per[k].pc[r.hour] || 0) + Number(r.qty) * Number(it.pieces || 0)
-    per[k].fr[r.hour] = (per[k].fr[r.hour] || 0) + Number(r.qty) * Number(it.fries || 0)
-  }
-  const sum = (o) => Object.values(o || {}).reduce((a, b) => a + b, 0)
-  const forecast = (kind) => {
-    const rec = P.recent.filter((x) => have.has(x.d))
-    const wsum = rec.reduce((a, x) => a + x.w, 0)
-    const out = {}
-    for (let h = 0; h < 24; h++) out[h] = wsum ? rec.reduce((a, x) => a + x.w * (per[x.d]?.[kind]?.[h] || 0), 0) / wsum : 0
-    if (have.has(P.ly)) {   // last year, scaled by how the store sells now vs then
-      const base = P.lyBase.filter((d) => have.has(d))
-      const nowAvg = rec.length ? rec.reduce((a, x) => a + sum(per[x.d]?.[kind]), 0) / rec.length : 0
-      const thenAvg = base.length ? base.reduce((a, d) => a + sum(per[d]?.[kind]), 0) / base.length : 0
-      const trend = thenAvg ? nowAvg / thenAvg : 1
-      for (let h = 0; h < 24; h++) out[h] = 0.8 * out[h] + 0.2 * (per[P.ly]?.[kind]?.[h] || 0) * trend
-    }
-    return out
-  }
-  const fc = forecast('pc'), ff = forecast('fr')
+  const { fc, ff, per, unmapped, sum } = buildForecast(rows, have, P, map)
   const lastWeek = per[P.recent[0].d]
-
-  // opening hours: the store's schedule, or the hours it sold the same weekday recently
-  const hrs = st.hours?.[dayKey(date)]
-  let openMin = toMin(hrs?.open), closeMin = toMin(hrs?.close), hoursFrom = 'store schedule'
-  if (openMin == null || closeMin == null) {
-    const sold = Object.keys(fc).map(Number).filter((h) => fc[h] > 0.3)
-    openMin = sold.length ? Math.min(...sold) * 60 : 11 * 60; closeMin = sold.length ? (Math.max(...sold) + 1) * 60 : 22 * 60; hoursFrom = 'recent sales'
-  }
-  if (closeMin <= openMin) closeMin += 24 * 60
+  const { openMin, closeMin, hoursFrom } = openHours(st, date, fc)
   const chick = drops(fc, openMin, closeMin, +cfg.chicken_cook, +cfg.chicken_hold, +cfg.chicken_overlap, +cfg.handling, +cfg.chicken_min, cfg.chicken_max ? +cfg.chicken_max : null)
   const fryD = drops(ff, openMin, closeMin, +cfg.fries_cook, +cfg.fries_hold, +cfg.fries_overlap, +cfg.handling, +cfg.fries_min, null)
   const hours = []; for (let h = Math.floor(openMin / 60); h < Math.ceil(closeMin / 60); h++) hours.push(h % 24)
@@ -157,7 +175,7 @@ function Plan({ ref_, cfg, map }) {
 
       {busy ? <p className="notice">{busy}</p> : missing.length > 0 && (
         <p className="notice">The plan uses {P.all.length} past days; {missing.length} not brought from Toast yet. <button className="link" onClick={async () => { setM(null); await bring(missing, setBusy, setM); load() }}>Bring them now</button> <span className="muted small">(about {Math.ceil(missing.length * 0.3)} min)</span></p>)}
-      {m && <p className={m.err ? 'error' : 'ok'}>{m.err || m.ok}</p>}
+      {(m || err) && <p className={m?.ok ? 'ok' : 'error'}>{m?.err || m?.ok || err}</p>}
       {topUnmapped.length > 0 && !noData && <p className="notice small">Items sold without pieces or fries set: {topUnmapped.map(([n]) => n).join(', ')}{Object.keys(unmapped).length > 5 ? '…' : ''}. <a href="#fryplanner/settings">Set them in Settings</a></p>}
 
       {!rows ? <p className="muted">Loading…</p> : noData ? <p className="muted">No sales history for this store and weekday yet. Bring the days above.</p> : <>
@@ -321,6 +339,176 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
                 </td>))}</tr>))}</tbody>
         </table></div>
       </div>
+    </section>
+  )
+}
+
+// ---------- Fry Station: the screen at the fryer ----------
+const MS = 60e3
+const mmss = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }
+const clockMs = (t) => new Date(t).toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' })
+// midnight of a store day (America/Chicago) in ms
+const dayStartMs = (d) => { const h = Number(new Date(d + 'T12:00:00Z').toLocaleString('en-US', { timeZone: TZ, hour: 'numeric', hour12: false })); return Date.parse(d + 'T00:00:00Z') + (12 - h) * 3600e3 }
+
+function Station({ ref_, cfg, map }) {
+  const linked = ref_.stores.filter((s) => s.toast_guid && s.active)
+  const [store, setStore] = useState(() => { try { return localStorage.getItem('fryStore') || '' } catch { return '' } })
+  const st = linked.find((s) => s.code === store) || linked[0]
+  const date = today()
+  const P = useMemo(() => plan(date), [date])
+  const { rows, have } = useHistory(st, P)
+  const [events, setEvents] = useState([])
+  const [live, setLive] = useState(null)
+  const [now, setNow] = useState(Date.now())
+  const [m, setM] = useState(null)
+  const [pad, setPad] = useState(null)        // { kind, type, qty }
+  const [adj, setAdj] = useState({})          // cook's own size for the next drop
+  const [seen, setSeen] = useState({})        // expired batches already thrown away
+
+  useEffect(() => { try { if (st) localStorage.setItem('fryStore', st.code) } catch { /* */ } }, [st?.code])
+  useEffect(() => { const i = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(i) }, [])
+  const loadEvents = async () => {
+    if (!st) return
+    const { data, error } = await sb.from('fry_events').select('*').eq('store_code', st.code).eq('business_date', date).order('at')
+    if (error) return setM({ err: error.message })
+    setEvents(data.map((e) => ({ id: e.id, kind: e.kind, type: e.type, qty: Number(e.qty), t: Date.parse(e.at), by: e.by_email })))
+  }
+  const loadLive = async () => {
+    if (!st) return
+    const { data, error } = await sb.functions.invoke('toast-sync', { body: { action: 'live', store: st.code, date } })
+    if (error || data?.error) { let msg = data?.error || error.message; try { msg = (await error.context.json()).error || msg } catch { /* */ } return setLive((l) => ({ ...(l || { orders: [] }), err: msg })) }
+    setLive({ ...data, err: '' })
+  }
+  useEffect(() => { setEvents([]); setLive(null); loadEvents(); loadLive()
+    const a = setInterval(loadEvents, 15000), b = setInterval(loadLive, 120000)
+    return () => { clearInterval(a); clearInterval(b) } }, [st?.code])
+
+  if (!linked.length) return <p className="notice">Link the stores to Toast first (menu → Integrations).</p>
+  const { fc, ff } = buildForecast(rows, have, P, map)
+  const { openMin, closeMin } = openHours(st, date, fc)
+  const d0 = dayStartMs(date), openAt = d0 + openMin * MS, closeAt = d0 + closeMin * MS
+  const hourOf = (T) => Math.floor((T - d0) / 3600e3) % 24
+  const noMap = !Object.values(map).some((x) => Number(x.pieces) > 0)
+
+  async function record(kind, type, qty) {
+    try {
+      check(await sb.from('fry_events').insert({ store_code: st.code, business_date: date, kind, type, qty }))
+      if (type === 'drop') setAdj({ ...adj, [kind]: null })
+      setPad(null); loadEvents()
+    } catch (e) { setM({ err: e.message }) }
+  }
+  async function undo(kind) {
+    const last = [...events].reverse().find((e) => e.kind === kind)
+    if (!last) return
+    try { check(await sb.from('fry_events').delete().eq('id', last.id)); loadEvents() } catch (e) { setM({ err: e.message }) }
+  }
+
+  const panel = (kind) => {
+    const C = kind === 'chicken'
+      ? { cook: +cfg.chicken_cook, hold: +cfg.chicken_hold, overlap: +cfg.chicken_overlap, handling: +cfg.handling, min: +cfg.chicken_min, max: cfg.chicken_max ? +cfg.chicken_max : null }
+      : { cook: +cfg.fries_cook, hold: +cfg.fries_hold, overlap: +cfg.fries_overlap, handling: +cfg.handling, min: +cfg.fries_min, max: null }
+    const hourly = kind === 'chicken' ? fc : ff
+    const unit = kind === 'chicken' ? 'pcs' : 'portions'
+    const orders = (live?.orders || []).map((o) => ({ t: o.t, n: kind === 'chicken' ? o.pc : o.fr })).filter((o) => o.n > 0)
+    const rate0 = (T) => (T < openAt || T >= closeAt) ? 0 : (hourly[hourOf(T)] || 0) / 60
+    const lf = liveFactor({ orders, now, rate0, openAt })
+    const rate = (T) => rate0(T) * lf.factor
+    const evs = events.filter((e) => e.kind === kind)
+    const state = replay({ events: evs, orders, now, ...C })
+    const nd = nextDrop({ state, now, cfg: C, rate, openAt, closeAt })
+    const ready = state.batches.filter((b) => b.left > 0 && b.ready <= now)
+    const cooking = state.batches.filter((b) => b.ready > now)
+    const inWarmer = ready.reduce((a, b) => a + b.left, 0)
+    const toss = state.batches.filter((b) => b.expiredLeft > 0 && now - b.exp < 15 * MS && !seen[b.id])
+    const qty = adj[kind] ?? nd.qty ?? 0
+    const due = nd.at != null ? nd.at - now : null
+    const alerts = []
+    if (state.owed > 0) alerts.push({ c: 'bad', t: `Orders are waiting for ${Math.ceil(state.owed)} ${unit}. Drop now.` })
+    else if (nd.why === 'short') alerts.push({ c: 'bad', t: `Selling faster than planned: the warmer runs out at ${clockMs(nd.runOut)}. Drop ${due <= 30e3 ? 'now' : 'at ' + clockMs(nd.at)}.` })
+    else if (nd.why === 'late' && nd.qty > 0) alerts.push({ c: 'warn', t: 'The drop is late. Drop now.' })
+    if (nd.expiring >= 2) alerts.push({ c: 'warn', t: `Selling slower than planned: about ${nd.expiring} ${unit} will expire before the next batch is ready.` })
+    for (const b of toss) alerts.push({ c: 'bad', t: `Throw away ${b.expiredLeft} ${unit} from the ${clockMs(b.drop)} batch (expired).`, done: () => setSeen({ ...seen, [b.id]: true }) })
+    const status = alerts.some((a) => a.c === 'bad') ? 'bad' : alerts.length ? 'warn' : 'ok'
+    const pct = lf.ratio ? Math.round((lf.ratio - 1) * 100) : null
+    return (
+      <div className={'stpanel ' + status} key={kind}>
+        <div className="sthead">
+          <h3>{kind === 'chicken' ? 'Chicken' : 'Fries'}</h3>
+          <span className="muted small">Cook {C.cook} min · hold {C.hold} min · {C.overlap}% overlap</span>
+          {pct != null && <span className={'tag ' + (Math.abs(pct) < 10 ? 'ok' : pct > 0 ? 'bad' : 'warn')}>{pct > 0 ? '+' : ''}{pct}% vs forecast</span>}
+        </div>
+        <div className="stnums">
+          <div><b>{Math.round(inWarmer)}</b><small>in the warmer</small></div>
+          <div><b>{Math.round(cooking.reduce((a, b) => a + b.qty, 0))}</b><small>cooking</small></div>
+        </div>
+        {alerts.map((a, i) => <div key={i} className={'stalert ' + a.c}><span>{a.t}</span>{a.done && <button onClick={a.done}>Done</button>}</div>)}
+
+        <div className="stnext">
+          {now < openAt - 60 * MS ? <p className="muted">Opens at {clockMs(openAt)}. First drop at {clockMs(openAt - (C.cook + C.handling) * MS)}.</p>
+            : nd.done ? <p className="muted">No more drops today. Closes at {clockMs(closeAt)}.</p>
+            : <>
+              <div className="stwhen"><span>Next drop</span><b>{due <= 30e3 ? 'NOW' : clockMs(nd.at)}</b>{due > 30e3 && <small>in {mmss(due)}</small>}</div>
+              <div className="stqty">
+                <button onClick={() => setAdj({ ...adj, [kind]: Math.max(0, qty - 1) })} aria-label="One less">−</button>
+                <div><b>{qty}</b><small>{unit}{nd.baskets > 1 ? ` · ${nd.baskets} baskets` : ''}</small></div>
+                <button onClick={() => setAdj({ ...adj, [kind]: qty + 1 })} aria-label="One more">+</button>
+              </div>
+              {qty === 0 && nd.qty === 0 && <p className="muted small">The warmer covers it. Skip this drop.</p>}
+              <button className="primary stdrop" disabled={qty <= 0} onClick={() => record(kind, 'drop', qty)}>Dropped {qty}</button>
+            </>}
+        </div>
+
+        <div className="stbatches">
+          {[...cooking, ...ready].sort((a, b) => b.drop - a.drop).map((b) => {
+            const isCooking = b.ready > now
+            const life = isCooking ? (now - b.drop) / (b.ready - b.drop) : (b.exp - now) / (b.exp - b.ready)
+            return (
+              <div key={b.id} className={'stbatch' + (isCooking ? ' cooking' : life < 0.25 ? ' old' : '')}>
+                <div><b>{isCooking ? 'Cooking' : `${Math.round(b.left)} of ${b.qty}`}</b><span className="muted small">{b.counted ? 'counted' : 'dropped'} {clockMs(b.drop)}</span></div>
+                <div className="stbar"><i style={{ width: Math.max(0, Math.min(1, life)) * 100 + '%' }} /></div>
+                <div className="sttime">{isCooking ? `ready in ${mmss(b.ready - now)}` : `expires in ${mmss(b.exp - now)}`}</div>
+              </div>)
+          })}
+          {!cooking.length && !ready.length && <p className="muted small">Nothing in the warmer.</p>}
+        </div>
+
+        <div className="stactions">
+          <button onClick={() => setPad({ kind, type: 'waste', qty: 1 })}>Waste</button>
+          <button onClick={() => setPad({ kind, type: 'count', qty: Math.round(inWarmer) })}>Count warmer</button>
+          <button onClick={() => undo(kind)} disabled={!evs.length}>Undo last</button>
+        </div>
+        <p className="muted small sttoday">Today: dropped {Math.round(state.dropped)} · sold {Math.round(state.sold)} · thrown away {Math.round(state.expired + state.wasted)} · short {Math.round(state.short)}</p>
+      </div>
+    )
+  }
+
+  return (
+    <section className="station">
+      <div className="row stbar0">
+        <h2>Fry Station</h2><span className="tag beta">Test</span>
+        <select value={st.code} onChange={(e) => setStore(e.target.value)}>{linked.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select>
+        <span className="stclock">{clockMs(now)}</span>
+        <span className="muted small">{live ? (live.err ? <span className="errtext">Toast: {live.err}</span> : <>Toast {clockMs(live.at)} · {live.total} orders</>) : 'Reading Toast…'} <button className="link" onClick={loadLive}>Refresh</button></span>
+      </div>
+      {m && <p className="error">{m.err}</p>}
+      {noMap && <p className="notice">Set the chicken pieces and fry portions per item first. <a href="#fryplanner/settings">Settings</a></p>}
+      {live?.unmapped?.length > 0 && !noMap && <p className="notice small">Sold today without pieces or fries set: {live.unmapped.join(', ')}. <a href="#fryplanner/settings">Settings</a></p>}
+      {rows && !P.recent.some((x) => have.has(x.d)) && <p className="notice small">No sales history for this weekday yet, so there is no forecast. Bring the days in the Plan tab.</p>}
+      <div className="stgrid">{panel('chicken')}{panel('fries')}</div>
+
+      {pad && (
+        <div className="dlgwrap" onMouseDown={(e) => e.target === e.currentTarget && setPad(null)}>
+          <div className="dlg stpad">
+            <h3 className="dlgtitle">{pad.type === 'waste' ? 'Thrown away' : 'Count the warmer'} · {pad.kind === 'chicken' ? 'chicken' : 'fries'}</h3>
+            <p className="muted small">{pad.type === 'waste' ? 'Pieces taken out of the warmer and thrown away.' : 'How many are in the warmer right now. The count replaces what the system has.'}</p>
+            <div className="stqty">
+              <button onClick={() => setPad({ ...pad, qty: Math.max(0, pad.qty - 1) })}>−</button>
+              <input type="number" inputMode="numeric" min="0" value={pad.qty} onChange={(e) => setPad({ ...pad, qty: Math.max(0, Number(e.target.value) || 0) })} />
+              <button onClick={() => setPad({ ...pad, qty: pad.qty + 1 })}>+</button>
+            </div>
+            <div className="dlgbtns"><button onClick={() => setPad(null)}>Cancel</button><button className="primary" onClick={() => record(pad.kind, pad.type, pad.qty)}>Save</button></div>
+          </div>
+        </div>)}
     </section>
   )
 }

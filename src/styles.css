@@ -766,3 +766,48 @@ button.primary:disabled { background: #d9d3c7; border-color: #d9d3c7; color: #ff
 .unitin { display: flex; align-items: center; gap: 6px; } .unitin input { flex: 1; min-width: 0; } .unitin i { font-style: normal; color: var(--muted); font-size: 13px; }
 .pltable tr.unset td:first-child { border-left: 3px solid var(--yellow); }
 .hourcell { white-space: nowrap; } .hourcell input { width: 92px; min-height: 32px; font-size: 12px; padding: 2px 4px; display: block; margin: 2px auto; }
+
+/* ── Fry Station (screen at the fryer; big touch targets) ── */
+.station .stbar0 { justify-content: flex-start; gap: 12px; flex-wrap: wrap; align-items: center; }
+.station .stbar0 h2 { margin: 0; }
+.station .stbar0 select { width: auto; margin: 0; }
+.stclock { font-size: 22px; font-weight: 900; margin-left: auto; }
+.errtext { color: var(--red); font-weight: 700; }
+.stgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; margin-top: 12px; }
+.stpanel { background: #fff; border: 1.5px solid var(--line); border-top: 6px solid var(--green); border-radius: 16px; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+.stpanel.warn { border-top-color: var(--yellow); } .stpanel.bad { border-top-color: var(--red); }
+.sthead { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.sthead h3 { margin: 0; color: var(--ink); font-size: 22px; font-weight: 900; text-transform: uppercase; }
+.sthead .tag { margin-left: auto; font-size: 12px; font-weight: 800; border-radius: 99px; padding: 2px 10px; }
+.tag.ok { background: var(--green-l); color: var(--green); } .tag.warn { background: var(--yellow-l); color: #8a5a00; } .tag.bad { background: #fdecec; color: var(--red-d); }
+.stnums { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.stnums div { background: #f8f6f3; border-radius: 12px; padding: 8px 12px; display: flex; flex-direction: column; }
+.stnums b { font-size: 44px; font-weight: 900; line-height: 1; }
+.stnums small { color: var(--muted); font-weight: 700; font-size: 13px; }
+.stalert { display: flex; gap: 10px; align-items: center; border-radius: 10px; padding: 10px 12px; font-weight: 800; font-size: 15px; }
+.stalert.bad { background: #fdecec; color: var(--red-d); border: 2px solid var(--red); }
+.stalert.warn { background: var(--yellow-l); color: #7a4f00; border: 2px solid var(--yellow); }
+.stalert button { margin-left: auto; }
+.stnext { border: 1.5px solid var(--ink); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
+.stnext p { margin: 0; }
+.stwhen { display: flex; align-items: baseline; gap: 10px; }
+.stwhen span { font-weight: 800; text-transform: uppercase; font-size: 13px; color: var(--muted); }
+.stwhen b { font-size: 30px; font-weight: 900; } .stwhen small { color: var(--muted); font-weight: 700; }
+.stqty { display: flex; align-items: center; justify-content: center; gap: 14px; }
+.stqty button { width: 64px; height: 64px; border-radius: 16px; font-size: 32px; font-weight: 900; padding: 0; }
+.stqty div { display: flex; flex-direction: column; align-items: center; min-width: 110px; }
+.stqty b { font-size: 52px; font-weight: 900; line-height: 1; } .stqty small { color: var(--muted); font-weight: 700; }
+.stqty input { width: 120px; font-size: 40px; font-weight: 900; text-align: center; margin: 0; }
+button.stdrop { font-size: 22px; padding: 16px; border-radius: 14px; font-weight: 900; }
+.stbatches { display: flex; flex-direction: column; gap: 8px; }
+.stbatch { display: grid; grid-template-columns: 1fr 1.2fr auto; gap: 10px; align-items: center; border: 1.5px solid var(--line); border-radius: 12px; padding: 8px 12px; }
+.stbatch > div:first-child { display: flex; flex-direction: column; } .stbatch b { font-size: 18px; }
+.stbar { height: 12px; background: #eee; border-radius: 99px; overflow: hidden; }
+.stbar i { display: block; height: 100%; background: var(--green); border-radius: 99px; }
+.stbatch.cooking .stbar i { background: #2a6fd6; } .stbatch.old .stbar i { background: var(--red); }
+.stbatch.old { border-color: var(--red); }
+.sttime { font-weight: 800; font-variant-numeric: tabular-nums; }
+.stactions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.stactions button { padding: 14px 8px; font-size: 16px; font-weight: 800; border-radius: 12px; }
+.sttoday { margin: 0; }
+.stpad .stqty { margin: 8px 0; }
