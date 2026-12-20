@@ -456,12 +456,24 @@ function Station({ ref_, cfg, map }) {
   }
 
   const panel = (kind) => {
-    const { C, lf, evs, state, nd, rate, hourly } = calc(kind)
+    const { C, lf, evs, state, nd, rate, hourly, orders } = calc(kind)
     const unit = kind === 'chicken' ? 'pcs' : 'portions'
     const lead = (C.cook + C.handling) * MS
     const active = state.batches.filter((b) => b.left > 0 || b.ready > now)
     const inWarmer = state.batches.filter((b) => b.left > 0 && b.ready <= now && !b.waiting).reduce((a, b) => a + b.left, 0)
     const toss = state.batches.filter((b) => b.expiredLeft > 0 && now - b.exp < 15 * MS && !seen[b.id])
+    const inFryer = state.batches.filter((b) => !b.counted && !b.confirmed && !b.auto).reduce((a, b) => a + b.qty, 0)
+    // what went in and out in the last 30 minutes, newest first
+    const since = now - 30 * MS, moves = []
+    for (const b of state.batches) {
+      if (b.counted) continue
+      if (b.drop >= since) moves.push({ t: b.drop, txt: `Batch ${b.slot} into the fryer`, q: '+' + b.qty, c: 'in' })
+      if (b.confirmed && b.ready >= since && b.ready <= now) moves.push({ t: b.ready, txt: `Batch ${b.slot} fryer → warmer`, q: b.qty, c: 'move' })
+      if (b.expiredLeft > 0 && b.exp >= since) moves.push({ t: b.exp, txt: `Batch ${b.slot} expired`, q: '−' + b.expiredLeft, c: 'out' })
+    }
+    for (const e of evs) if (e.t >= since && (e.type === 'waste' || e.type === 'count')) moves.push({ t: e.t, txt: e.type === 'waste' ? 'Thrown away' : 'Warmer counted', q: e.type === 'waste' ? '−' + e.qty : '= ' + e.qty, c: e.type === 'waste' ? 'out' : 'move' })
+    for (const o of orders) if (o.t >= since && o.t <= now) moves.push({ t: o.t, txt: 'Order', q: '−' + Math.round(o.n * 10) / 10, c: 'out' })
+    moves.sort((a, b) => b.t - a.t)
     const qty = adj[kind] ?? nd.qty ?? 0
     const due = nd.at != null ? nd.at - now : null
     const fcNext = demand(rate, now, now + C.hold * MS)
@@ -483,8 +495,9 @@ function Station({ ref_, cfg, map }) {
         </div>
 
         <div className="stfc">
-          <div><span>Forecast · next {C.hold} min</span><b>{Math.round(fcNext)} {unit}</b></div>
+          <div><span>Forecast · next {C.hold} min</span><b>{Math.round(fcNext)}</b></div>
           <div><span>This hour</span><b>{Math.round((hourly[hourOf(now)] || 0) * lf.factor)}</b></div>
+          <div><span>In the fryer</span><b>{Math.round(inFryer)}</b></div>
           <div><span>In the warmer</span><b>{Math.round(inWarmer)}</b></div>
         </div>
         {alerts.map((a, i) => <div key={i} className={'stalert ' + a.c}><span>{a.t}</span>{a.done && <button onClick={a.done}>Done</button>}</div>)}
@@ -528,6 +541,12 @@ function Station({ ref_, cfg, map }) {
           })}
           {!active.length && <p className="muted small">Nothing in the fryer or the warmer.</p>}
         </div>
+
+        <details className="stmoves" open>
+          <summary>In and out · last 30 min</summary>
+          {moves.length ? <div>{moves.slice(0, 10).map((x, i) => <div key={i} className={'mv ' + x.c}><span className="muted">{clockMs(x.t)}</span><span>{x.txt}</span><b>{x.q}</b></div>)}</div>
+            : <p className="muted small">Nothing yet.</p>}
+        </details>
 
         <div className="stactions">
           <button onClick={() => setPad({ kind, type: 'waste', qty: 1 })}>Waste</button>

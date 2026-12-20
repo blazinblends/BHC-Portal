@@ -857,3 +857,8 @@ button.stdrop { font-size: 22px; padding: 16px; border-radius: 14px; font-weight
 .k-sold { background: #b9b3ab; } .k-made { background: var(--red); } .k-fc { border-top: 2px dashed #6b665f; height: 0 !important; } .k-adj { background: #1864ab; height: 3px !important; } .k-warm { background: var(--green); height: 3px !important; }
 .l-adj.future { stroke-dasharray: 2 5; stroke-linecap: round; }
 .futurebg { fill: #faf8f5; } .nowl { stroke: var(--ink); stroke-width: 1.5; } .accchart .nowt { fill: var(--ink); font-weight: 800; }
+.stfc { grid-template-columns: 1.4fr 1fr 1fr 1fr; }
+@media (max-width: 520px) { .stfc { grid-template-columns: 1fr 1fr; } }
+.stmoves summary { cursor: pointer; font-weight: 800; font-size: 13px; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+.stmoves .mv { display: grid; grid-template-columns: 70px 1fr auto; gap: 8px; padding: 4px 2px; border-bottom: 1px solid #f0ede9; font-size: 14px; }
+.stmoves .mv b { font-variant-numeric: tabular-nums; } .mv.in b { color: #1864ab; } .mv.out b { color: var(--red-d); } .mv.move b { color: var(--green); }
