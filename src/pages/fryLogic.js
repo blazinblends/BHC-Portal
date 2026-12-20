@@ -180,5 +180,5 @@ export function simulateDay({ orders, cfg, rate0, openAt, closeAt, step = 15 }) 
     }
   }
   const end = replay({ events, orders, now: closeAt + cfg.hold * MIN * 2, ...cfg })
-  return { buckets, end, emptyMin, drops: events.filter((e) => e.type === 'drop').map((e) => ({ t: e.t, qty: e.qty })) }
+  return { buckets, end, emptyMin, factor: factorLog.length ? factorLog[factorLog.length - 1] : 1, drops: events.filter((e) => e.type === 'drop').map((e) => ({ t: e.t, qty: e.qty })) }
 }

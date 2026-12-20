@@ -636,7 +636,13 @@ function Accuracy({ ref_, cfg, map }) {
     const rate0 = (T) => (T < openAt || T >= d0 + closeMin * MS) ? 0 : (fc[hourOf(T)] || 0) / 60
     const orders = live.orders.map((o) => ({ t: o.t, n: o.pc })).filter((o) => o.n > 0)
     const r = simulateDay({ orders, cfg: chickenCfg(cfg), rate0, openAt, closeAt })
-    return { ...r, openAt, closeAt, partial: date === today() }
+    // the rest of the day (today): the forecast, and the forecast adjusted to how the day is going
+    const fullClose = d0 + closeMin * MS, future = []
+    for (let t = openAt + r.buckets.length * 15 * MS; t < fullClose; t += 15 * MS) {
+      let fcv = 0; for (let T = t; T < Math.min(t + 15 * MS, fullClose); T += MS) fcv += rate0(T)
+      future.push({ t, fc: fcv, adj: fcv * r.factor, future: true })
+    }
+    return { ...r, openAt, closeAt, future, partial: date === today() }
   }, [rows, have, live, cfg, map, st?.code, date, now])
 
   if (!linked.length) return <p className="notice">Link the stores to Toast first (menu → Integrations).</p>
@@ -668,7 +674,7 @@ function Accuracy({ ref_, cfg, map }) {
           <div className="plstat"><span>Thrown away</span><b className={made && thrown / made > 0.05 ? 'bad' : ''}>{thrown}</b><small>{made ? ((100 * thrown) / made).toFixed(1) : 0}% of produced</small></div>
           <div className="plstat"><span>Short</span><b className={short > 0 ? 'bad' : ''}>{short}</b><small>pcs waited · {result.emptyMin} min with orders waiting · {sold ? (100 - (100 * short) / sold).toFixed(1) : 100}% served at once</small></div>
         </div>
-        <AccChart B={B} />
+        <AccChart B={B} F={result.future} />
         <div className="plcard">
           <div className="plcardhead"><div><h3>Every 15 minutes</h3><span className="muted small">15-min accuracy (stricter): adjusted {acc('adj') ?? '—'}% · original {acc('fc') ?? '—'}%</span></div></div>
           <div className="scroll"><table className="grid pltable">
@@ -683,28 +689,33 @@ function Accuracy({ ref_, cfg, map }) {
   )
 }
 
-function AccChart({ B }) {
+function AccChart({ B, F = [] }) {
   if (!B.length) return null
+  const A = [...B, ...F], n = A.length, past = B.length
   const W = 1000, H = 300, pl = 40, pr = 10, pt = 14, pb = 30
-  const max = Math.max(5, ...B.map((b) => Math.max(b.sold, b.fc, b.adj, b.made, b.warmer))) * 1.1
-  const x = (i) => pl + ((W - pl - pr) * (i + 0.5)) / B.length, bw = Math.max(2, ((W - pl - pr) / B.length) * 0.36)
+  const max = Math.max(5, ...A.map((b) => Math.max(b.sold || 0, b.fc, b.adj, b.made || 0, b.warmer || 0))) * 1.1
+  const x = (i) => pl + ((W - pl - pr) * (i + 0.5)) / n, bw = Math.max(2, ((W - pl - pr) / n) * 0.36)
   const y = (v) => pt + (H - pt - pb) * (1 - v / max)
-  const line = (k) => B.map((b, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(b[k]).toFixed(1)}`).join(' ')
+  const path = (list, k, from = 0) => list.map((b, i) => `${i ? 'L' : 'M'}${x(i + from).toFixed(1)},${y(b[k]).toFixed(1)}`).join(' ')
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(max * f))
+  const nowX = F.length ? pl + ((W - pl - pr) * past) / n : null
   return (
     <div className="plcard">
-      <div className="plcardhead"><div><h3>Sales, forecast and production</h3><span className="muted small">Chicken pieces every 15 minutes</span></div></div>
+      <div className="plcardhead"><div><h3>Sales, forecast and production</h3><span className="muted small">Chicken pieces every 15 minutes{F.length ? ' · the bars fill in as the day goes' : ''}</span></div></div>
       <div className="accchart">
         <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Chicken pieces every 15 minutes: sold, forecast, adjusted forecast, produced and in the warmer">
           {ticks.map((t) => <g key={t}><line x1={pl} x2={W - pr} y1={y(t)} y2={y(t)} className="gridl" /><text x={pl - 6} y={y(t) + 4} textAnchor="end" className="axl">{t}</text></g>)}
+          {nowX && <rect x={nowX} y={pt} width={W - pr - nowX} height={H - pt - pb} className="futurebg" />}
           {B.map((b, i) => <rect key={'s' + i} x={x(i) - bw} y={y(b.sold)} width={bw} height={y(0) - y(b.sold)} className="b-sold" rx="2"><title>{clockMs(b.t)} sold {Math.round(b.sold)}</title></rect>)}
           {B.map((b, i) => b.made > 0 && <rect key={'m' + i} x={x(i) + 1} y={y(b.made)} width={bw} height={y(0) - y(b.made)} className="b-made" rx="2"><title>{clockMs(b.t)} produced {b.made}</title></rect>)}
-          <path d={line('warmer')} className="l-warm" />
-          <path d={line('fc')} className="l-fc" />
-          <path d={line('adj')} className="l-adj" />
-          {B.map((b, i) => i % 4 === 0 && <text key={'t' + i} x={x(i)} y={H - 10} textAnchor="middle" className="axl">{clockMs(b.t).replace(':00', '')}</text>)}
+          <path d={path(B, 'warmer')} className="l-warm" />
+          <path d={path(A, 'fc')} className="l-fc" />
+          <path d={path(B, 'adj')} className="l-adj" />
+          {F.length > 0 && <path d={path([B[past - 1], ...F], 'adj', past - 1)} className="l-adj future" />}
+          {nowX && <g><line x1={nowX} x2={nowX} y1={pt} y2={H - pb} className="nowl" /><text x={nowX + 4} y={pt + 10} className="axl nowt">now</text></g>}
+          {A.map((b, i) => i % 4 === 0 && <text key={'t' + i} x={x(i)} y={H - 10} textAnchor="middle" className="axl">{clockMs(b.t).replace(':00', '')}</text>)}
         </svg>
-        <div className="acclegend"><span><i className="k-sold" />Sold (Toast)</span><span><i className="k-made" />Produced</span><span><i className="k-fc" />Forecast</span><span><i className="k-adj" />Adjusted</span><span><i className="k-warm" />In the warmer</span></div>
+        <div className="acclegend"><span><i className="k-sold" />Sold (Toast)</span><span><i className="k-made" />Produced</span><span><i className="k-fc" />Forecast</span><span><i className="k-adj" />Adjusted{F.length ? ' (dotted: rest of the day)' : ''}</span><span><i className="k-warm" />In the warmer</span></div>
       </div>
     </div>
   )

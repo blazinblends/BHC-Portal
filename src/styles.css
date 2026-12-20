@@ -855,3 +855,5 @@ button.stdrop { font-size: 22px; padding: 16px; border-radius: 14px; font-weight
 .acclegend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; font-weight: 700; color: var(--muted); margin-top: 6px; }
 .acclegend i { display: inline-block; width: 14px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: middle; }
 .k-sold { background: #b9b3ab; } .k-made { background: var(--red); } .k-fc { border-top: 2px dashed #6b665f; height: 0 !important; } .k-adj { background: #1864ab; height: 3px !important; } .k-warm { background: var(--green); height: 3px !important; }
+.l-adj.future { stroke-dasharray: 2 5; stroke-linecap: round; }
+.futurebg { fill: #faf8f5; } .nowl { stroke: var(--ink); stroke-width: 1.5; } .accchart .nowt { fill: var(--ink); font-weight: 800; }
