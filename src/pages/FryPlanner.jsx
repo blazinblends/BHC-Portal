@@ -1,5 +1,5 @@
 // Fry Planner (master only, test): how much chicken and fries to drop, and when, per store and hour
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { sb, check } from '../lib.js'
 import { replay, nextDrop, liveFactor, demand, simulateDay } from './fryLogic.js'
 import Icon from '../Icon.jsx'
@@ -657,19 +657,14 @@ function Accuracy({ ref_, cfg, map }) {
     const hourOf = (T) => Math.floor((T - d0) / 3600e3) % 24
     const rate0 = (T) => (T < openAt || T >= d0 + closeMin * MS) ? 0 : (fc[hourOf(T)] || 0) / 60
     const orders = live.orders.map((o) => ({ t: o.t, n: o.pc })).filter((o) => o.n > 0)
-    const r = simulateDay({ orders, cfg: chickenCfg(cfg), rate0, openAt, closeAt, partial: date === today() })
-    // the rest of the day (today): the forecast, and the forecast adjusted to how the day is going
-    const fullClose = d0 + closeMin * MS, future = []
-    for (let t = openAt + r.buckets.length * 15 * MS; t < fullClose; t += 15 * MS) {
-      let fcv = 0; for (let T = t; T < Math.min(t + 15 * MS, fullClose); T += MS) fcv += rate0(T)
-      future.push({ t, fc: fcv, adj: fcv * r.factor, future: true })
-    }
-    return { ...r, openAt, closeAt, future, partial: date === today() }
+    const r = simulateDay({ orders, cfg: chickenCfg(cfg), rate0, openAt, closeAt, endAt: d0 + closeMin * MS, partial: date === today() })
+    return { ...r, openAt, closeAt, partial: date === today() }
   }, [rows, have, live, cfg, map, st?.code, date, now])
 
   if (!linked.length) return <p className="notice">Link the stores to Toast first (menu → Integrations).</p>
   const noHist = rows && !P.recent.some((x) => have.has(x.d))
-  const B = result?.buckets || []
+  const ALL = result?.buckets || []
+  const B = ALL.filter((b) => !b.future)
   const sold = B.reduce((a, b) => a + b.sold, 0), fcT = B.reduce((a, b) => a + b.fc, 0), adjT = B.reduce((a, b) => a + b.adj, 0)
   const made = result?.drops?.reduce((a, d) => a + d.qty, 0) || 0
   const acc = (key) => { const err = B.reduce((a, b) => a + Math.abs(b.sold - b[key]), 0); return sold ? Math.max(0, Math.round(100 * (1 - err / sold))) : null }
@@ -678,24 +673,21 @@ function Accuracy({ ref_, cfg, map }) {
   const thrown = result ? Math.round(result.end.expired + result.end.wasted) : 0
   // 15-minute buckets added up into the chosen step; a step that is partly past shows bars for the part gone by
   const grouped = []
-  if (result?.buckets) {
-    const all = [...B, ...(result.future || [])]
-    const first = all.length ? all[0].t : 0
-    if (group) for (const b of all) {
+  if (group && ALL.length) {
+    const first = ALL[0].t
+    for (const b of ALL) {
       const k = Math.floor((b.t - first) / (group * 15 * MS))
-      grouped[k] ||= { t: first + k * group * 15 * MS, sold: 0, fc: 0, adj: 0, made: 0, warmer: 0, waiting: 0, past: 0, n: 0 }
-      const g = grouped[k]; g.n++; g.fc += b.fc; g.adj += b.adj
-      if (!b.future) { g.past++; g.sold += b.sold; g.made += b.made; g.warmer = b.warmer; g.waiting = Math.max(g.waiting, b.waiting) }
+      grouped[k] ||= { t: first + k * group * 15 * MS, sold: 0, fc: 0, adj: 0, made: 0, madeF: 0, warmer: 0, waiting: 0, past: 0, n: 0 }
+      const g = grouped[k]; g.n++; g.fc += b.fc; g.adj += b.adj; g.made += b.made; g.madeF += b.madeF
+      if (!b.future) { g.past += b.part; g.sold += b.sold; g.warmer = b.warmer; g.waiting = Math.max(g.waiting, b.waiting) }
     }
   }
   const stepLabel = group === 4 ? 'hour' : group === 8 ? '2 hours' : 'batch'
   const PB = result?.perBatch || []
-  // a batch's ideal size, looking back: what was dropped, minus what of it was thrown away, plus what was short in its turn
-  // (batches still in the warmer today are not judged yet)
-  for (const b of PB) b.ideal = b.live ? null : Math.max(0, b.qty - b.thrown + b.short)
-  const judged = PB.filter((b) => !b.live)
-  const pbIdeal = judged.reduce((a, b) => a + b.ideal, 0)
-  const pbAcc = pbIdeal ? Math.max(0, Math.round(100 * (1 - judged.reduce((a, b) => a + Math.abs(b.qty - b.ideal), 0) / pbIdeal))) : null
+  // each batch against what sold during its life in the warmer (from when it came out of the fryer)
+  const judged = PB.filter((b) => !b.planned && !b.live)
+  const pbBase = judged.reduce((a, b) => a + b.qty + b.short, 0)
+  const pbAcc = pbBase ? Math.max(0, Math.round(100 * (1 - judged.reduce((a, b) => a + b.thrown + b.short, 0) / pbBase))) : null
   const WHY = { time: 'time', sold: 'sold %', short: 'running out', late: 'late', open: 'opening' }
   const short = result ? Math.round(result.end.short) : 0
   return (
@@ -723,23 +715,23 @@ function Accuracy({ ref_, cfg, map }) {
         <div className="plcard">
           <div className="plcardhead"><div><h3>Every {stepLabel}</h3><span className="muted small">15-min accuracy (stricter): adjusted {acc('adj') ?? '—'}% · original {acc('fc') ?? '—'}%</span></div></div>
           <div className="scroll"><table className="grid pltable">
-            <thead><tr><th className="left">Time</th><th>Sold</th><th>Forecast</th><th>Adjusted</th><th>Gap</th><th>Produced</th><th>In warmer</th></tr></thead>
-            <tbody>{grouped.filter((b) => b.past).map((b, i) => { const g = Math.round(b.sold - b.adj * (b.past / b.n)); return (
-              <tr key={i}><td className="left"><b>{clockMs(b.t)}</b></td><td><b>{Math.round(b.sold)}</b>{b.past < b.n && <span className="muted small"> so far</span>}</td><td className="muted">{Math.round(b.fc * b.past / b.n)}</td><td>{Math.round(b.adj * b.past / b.n)}</td>
-                <td className={Math.abs(g) <= Math.max(2, b.adj * 0.15) ? 'above' : 'below'}>{g > 0 ? '+' : ''}{g}</td><td>{b.made || ''}</td><td>{Math.round(b.warmer)}{b.waiting > 0.5 ? <span className="errtext small"> · {Math.ceil(b.waiting)} waiting</span> : ''}</td></tr>) })}</tbody>
+            <thead><tr><th className="left">Time</th><th>Sold</th><th>Forecast</th><th>Adjusted</th><th>Cooked for it</th><th>Gap</th><th>In warmer</th></tr></thead>
+            <tbody>{grouped.filter((b) => b.past > 0).map((b, i) => { const mk = b.made * Math.min(1, b.past / b.n) + 0, g = Math.round(b.made - b.sold); return (
+              <tr key={i}><td className="left"><b>{clockMs(b.t)}</b></td><td><b>{Math.round(b.sold)}</b>{b.past < b.n && <span className="muted small"> so far</span>}</td><td className="muted">{Math.round(b.fc * b.past / b.n)}</td><td>{Math.round(b.adj * b.past / b.n)}</td><td><b>{Math.round(b.made)}</b></td>
+                <td className={Math.abs(g) <= Math.max(2, b.sold * 0.15) ? 'above' : 'below'}>{g > 0 ? '+' : ''}{g}</td><td>{Math.round(b.warmer)}{b.waiting > 0.5 ? <span className="errtext small"> · {Math.ceil(b.waiting)} waiting</span> : ''}</td></tr>) })}</tbody>
           </table></div>
         </div>
         ) : (
         <div className="plcard">
-          <div className="plcardhead"><div><h3>Per batch</h3><span className="muted small">Ideal size, looking back = produced − thrown away from it + short in its turn. Accuracy per batch {pbAcc ?? '—'}%</span></div></div>
+          <div className="plcardhead"><div><h3>Per batch</h3><span className="muted small">Each batch's own pieces: how many sold, how many were thrown away, and whether chicken ran short in its time. Accuracy per batch {pbAcc ?? '—'}%</span></div></div>
           <div className="scroll"><table className="grid pltable">
-            <thead><tr><th className="left">Batch</th><th className="left">Dropped</th><th className="left">Why</th><th>Produced</th><th>Ideal</th><th>Gap</th><th>Thrown away</th><th>Short</th><th>Sold in its turn</th></tr></thead>
-            <tbody>{PB.map((b, i) => { const g = b.live ? null : Math.round(b.qty - b.ideal); return (
-              <tr key={i}><td className="left"><b>{b.slot}</b></td><td className="left">{clockMs(b.drop)}</td><td className="left muted">{WHY[b.why] || '—'}</td><td><b>{b.qty}</b></td>
-                <td>{b.live ? <span className="muted small">{Math.round(b.left)} in the warmer</span> : Math.round(b.ideal)}</td>
-                <td className={g == null ? 'muted' : g === 0 ? 'above' : 'below'}>{g == null ? '—' : (g > 0 ? '+' : '') + g}</td>
+            <thead><tr><th className="left">Batch</th><th className="left">In the warmer</th><th className="left">Why</th><th>Cooked</th><th>Sold</th><th>Thrown away</th><th>Short</th><th>Should have been</th></tr></thead>
+            <tbody>{PB.map((b, i) => { const ideal = Math.round(b.qty - b.thrown + b.short), g = ideal - b.qty; return (
+              <tr key={i} className={b.planned ? 'plannedrow' : ''}><td className="left"><b>{b.slot}</b></td><td className="left">{clockMs(b.from)}–{clockMs(b.to)}</td>
+                <td className="left muted">{b.planned ? 'planned' : WHY[b.why] || '—'}</td><td><b>{b.qty}</b></td>
+                <td>{b.planned ? <span className="muted">planned</span> : <>{Math.round(b.sold)}{b.live ? <span className="muted small"> so far · {Math.round(b.left)} in the warmer</span> : ''}</>}</td>
                 <td className={b.thrown ? 'below' : 'muted'}>{Math.round(b.thrown) || '—'}</td><td className={b.short > 0.5 ? 'below' : 'muted'}>{b.short > 0.5 ? Math.round(b.short) : '—'}</td>
-                <td className="muted">{Math.round(b.sold)}{b.open && result.partial ? ' so far' : ''}</td></tr>) })}</tbody>
+                <td className={b.planned || b.live ? 'muted' : g === 0 ? 'above' : 'below'}>{b.planned || b.live ? '—' : g === 0 ? 'right' : ideal + ` (${g > 0 ? '+' : ''}${g})`}</td></tr>) })}</tbody>
           </table></div>
         </div>
         )}
@@ -749,24 +741,32 @@ function Accuracy({ ref_, cfg, map }) {
 }
 
 function BatchChart({ PB }) {
+  const ref = useRef(null)
+  const firstPlanned = PB.findIndex((b) => b.planned)
+  useEffect(() => { const el = ref.current; if (el && firstPlanned > 0) el.scrollLeft = Math.max(0, firstPlanned * 34 - el.clientWidth + 120) }, [PB.length])
   if (!PB.length) return <p className="muted">No batches yet.</p>
-  const n = PB.length, W = 1000, H = 300, pl = 40, pr = 10, pt = 14, pb = 30
-  const max = Math.max(5, ...PB.map((b) => Math.max(b.qty, b.ideal || 0))) * 1.1
+  const n = PB.length, slot = 34, pl = 40, pr = 10, pt = 14, pb = 30, H = 300, W = Math.max(1000, pl + pr + n * slot)
+  const val = (b) => (b.planned ? b.qty : b.live ? b.sold + b.left : b.sold + b.short)
+  const max = Math.max(5, ...PB.map((b) => Math.max(b.qty, val(b)))) * 1.1
   const x = (i) => pl + ((W - pl - pr) * (i + 0.5)) / n, bw = Math.max(2, ((W - pl - pr) / n) * 0.36)
   const y = (v) => pt + (H - pt - pb) * (1 - v / max)
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(max * f))
-  const every = Math.max(1, Math.round(n / 12))
+  const nowX = firstPlanned > 0 ? pl + ((W - pl - pr) * firstPlanned) / n : null
   return (
     <div className="plcard">
-      <div className="plcardhead"><div><h3>Each batch: produced vs ideal</h3><span className="muted small">Chicken pieces. Ideal, looking back = produced − thrown away from it + short in its turn</span></div></div>
+      <div className="plcardhead"><div><h3>Each batch: cooked vs sold</h3><span className="muted small">Chicken pieces; gray = what of that batch sold (plus any chicken short in its time).{nowX ? ' Scroll right for the batches planned for the rest of the day.' : ''}</span></div></div>
       <div className="accchart">
-        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Each batch: pieces produced and pieces sold during its turn, with the adjusted forecast">
-          {ticks.map((t) => <g key={t}><line x1={pl} x2={W - pr} y1={y(t)} y2={y(t)} className="gridl" /><text x={pl - 6} y={y(t) + 4} textAnchor="end" className="axl">{t}</text></g>)}
-          {PB.map((b, i) => !b.live && <rect key={'s' + i} x={x(i) - bw} y={y(b.ideal)} width={bw} height={y(0) - y(b.ideal)} className="b-sold" rx="2"><title>Batch {b.slot} {clockMs(b.drop)}: ideal {Math.round(b.ideal)}</title></rect>)}
-          {PB.map((b, i) => <rect key={'m' + i} x={x(i) + 1} y={y(b.qty)} width={bw} height={y(0) - y(b.qty)} className="b-made" rx="2"><title>Batch {b.slot} {clockMs(b.drop)}: produced {b.qty}</title></rect>)}
-          {PB.map((b, i) => i % every === 0 && <text key={'t' + i} x={x(i)} y={H - 10} textAnchor="middle" className="axl">{clockMs(b.drop).replace(':00', '')}</text>)}
-        </svg>
-        <div className="acclegend"><span><i className="k-sold" />Ideal (looking back)</span><span><i className="k-made" />Produced</span></div>
+        <div className="hscroll" ref={ref}>
+          <svg viewBox={`0 0 ${W} ${H}`} style={{ width: W, maxWidth: 'none' }} role="img" aria-label="Each batch: pieces cooked and pieces sold during its time in the warmer">
+            {ticks.map((t) => <g key={t}><line x1={pl} x2={W - pr} y1={y(t)} y2={y(t)} className="gridl" /><text x={pl - 6} y={y(t) + 4} textAnchor="end" className="axl">{t}</text></g>)}
+            {nowX && <rect x={nowX} y={pt} width={W - pr - nowX} height={H - pt - pb} className="futurebg" />}
+            {PB.map((b, i) => <rect key={'s' + i} x={x(i) - bw} y={y(val(b))} width={bw} height={y(0) - y(val(b))} className={b.planned ? 'b-sold planned' : 'b-sold'} rx="2"><title>{clockMs(b.from)}: {b.planned ? 'expected' : 'sold'} {Math.round(val(b))}</title></rect>)}
+            {PB.map((b, i) => <rect key={'m' + i} x={x(i) + 1} y={y(b.qty)} width={bw} height={y(0) - y(b.qty)} className={b.planned ? 'b-made planned' : 'b-made'} rx="2"><title>{clockMs(b.from)}: cooked {b.qty}</title></rect>)}
+            {nowX && <g><line x1={nowX} x2={nowX} y1={pt} y2={H - pb} className="nowl" /><text x={nowX + 4} y={pt + 10} className="axl nowt">now</text></g>}
+            {PB.map((b, i) => i % 3 === 0 && <text key={'t' + i} x={x(i)} y={H - 10} textAnchor="middle" className="axl">{clockMs(b.from).replace(':00', '')}</text>)}
+          </svg>
+        </div>
+        <div className="acclegend"><span><i className="k-sold" />Sold (+ short)</span><span><i className="k-made" />Cooked</span>{nowX && <span><i className="k-planned" />Planned</span>}</div>
       </div>
     </div>
   )
@@ -776,7 +776,7 @@ function AccChart({ G, step }) {
   if (!G.length) return null
   const n = G.length
   const W = 1000, H = 300, pl = 40, pr = 10, pt = 14, pb = 30
-  const max = Math.max(5, ...G.map((b) => Math.max(b.sold, b.fc, b.adj, b.made))) * 1.1
+  const max = Math.max(5, ...G.map((b) => Math.max(b.sold, b.fc, b.adj, b.made + b.madeF))) * 1.1
   const x = (i) => pl + ((W - pl - pr) * (i + 0.5)) / n, bw = Math.max(2, ((W - pl - pr) / n) * 0.36)
   const y = (v) => pt + (H - pt - pb) * (1 - v / max)
   const pts = (list, k) => list.map(([b, i], j) => `${j ? 'L' : 'M'}${x(i).toFixed(1)},${y(b[k]).toFixed(1)}`).join(' ')
@@ -789,20 +789,21 @@ function AccChart({ G, step }) {
   const every = Math.max(1, Math.round(n / 10))
   return (
     <div className="plcard">
-      <div className="plcardhead"><div><h3>Sales, forecast and production</h3><span className="muted small">Chicken pieces every {step}{nowX ? ' · the bars fill in as the day goes' : ''}</span></div></div>
+      <div className="plcardhead"><div><h3>Sales, forecast and production</h3><span className="muted small">Chicken pieces every {step}. Cooked = the chicken cooked for that time (each batch counts over its life in the warmer){nowX ? '; light red = planned' : ''}</span></div></div>
       <div className="accchart">
         <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Chicken pieces every ${step}: sold, forecast, adjusted forecast and produced`}>
           {ticks.map((t) => <g key={t}><line x1={pl} x2={W - pr} y1={y(t)} y2={y(t)} className="gridl" /><text x={pl - 6} y={y(t) + 4} textAnchor="end" className="axl">{t}</text></g>)}
           {nowX && <rect x={nowX} y={pt} width={W - pr - nowX} height={H - pt - pb} className="futurebg" />}
           {G.map((b, i) => b.past > 0 && <rect key={'s' + i} x={x(i) - bw} y={y(b.sold)} width={bw} height={y(0) - y(b.sold)} className="b-sold" rx="2"><title>{clockMs(b.t)} sold {Math.round(b.sold)}</title></rect>)}
-          {G.map((b, i) => b.made > 0 && <rect key={'m' + i} x={x(i) + 1} y={y(b.made)} width={bw} height={y(0) - y(b.made)} className="b-made" rx="2"><title>{clockMs(b.t)} produced {b.made}</title></rect>)}
+          {G.map((b, i) => b.made > 0 && <rect key={'m' + i} x={x(i) + 1} y={y(b.made)} width={bw} height={y(0) - y(b.made)} className="b-made" rx="2"><title>{clockMs(b.t)} cooked for this time {Math.round(b.made)}</title></rect>)}
+          {G.map((b, i) => b.madeF > 0.5 && <rect key={'f' + i} x={x(i) + 1} y={y(b.made + b.madeF)} width={bw} height={y(b.made) - y(b.made + b.madeF)} className="b-made planned" rx="2"><title>{clockMs(b.t)} planned {Math.round(b.madeF)}</title></rect>)}
           <path d={pts(idx, 'fc')} className="l-fc" />
           {done.length > 0 && <path d={pts(done, 'adj')} className="l-adj" />}
           {nowX && rest.length > 1 && <path d={pts(rest, 'adj')} className="l-adj future" />}
           {nowX && <g><line x1={nowX} x2={nowX} y1={pt} y2={H - pb} className="nowl" /><text x={nowX + 4} y={pt + 10} className="axl nowt">now</text></g>}
           {G.map((b, i) => i % every === 0 && <text key={'t' + i} x={x(i)} y={H - 10} textAnchor="middle" className="axl">{clockMs(b.t).replace(':00', '')}</text>)}
         </svg>
-        <div className="acclegend"><span><i className="k-sold" />Sold (Toast)</span><span><i className="k-made" />Produced</span><span><i className="k-fc" />Forecast</span><span><i className="k-adj" />Adjusted{nowX ? ' (dotted: rest of the day)' : ''}</span></div>
+        <div className="acclegend"><span><i className="k-sold" />Sold (Toast)</span><span><i className="k-made" />Cooked for that time</span>{nowX && <span><i className="k-planned" />Planned</span>}<span><i className="k-fc" />Forecast</span><span><i className="k-adj" />Adjusted{nowX ? ' (dotted: rest of the day)' : ''}</span></div>
       </div>
     </div>
   )

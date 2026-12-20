@@ -155,50 +155,67 @@ export function demand(rate, from, to) { let s = 0; for (let T = from; T < to; T
 
 // Accuracy test: replay a whole day as if the cook did exactly what the station asked, when it asked.
 // Uses only what was known at each minute (the forecast and the orders in so far).
-export function simulateDay({ orders, cfg, rate0, openAt, closeAt, step = 15, partial = false }) {
-  const lead = (cfg.cook + cfg.handling) * MIN
-  const events = []
-  let id = 1
-  const buckets = []
+// Today: after `closeAt` (now) the rest of the day is planned with the forecast, adjusted as of now.
+// Each batch counts for the time it was cooked for: its life in the warmer, from when it comes out of the fryer.
+export function simulateDay({ orders, cfg, rate0, openAt, closeAt, endAt = closeAt, step = 15, partial = false }) {
+  const lead = (cfg.cook + cfg.handling) * MIN, life = (cfg.hold + cfg.handling) * MIN
+  const events = [], synth = []
+  let id = 1, frozen = 1, emptyMin = 0
+  const nb = Math.ceil((endAt - openAt) / (step * MIN))
   const bucketOf = (T) => Math.floor((T - openAt) / (step * MIN))
-  const nb = Math.ceil((closeAt - openAt) / (step * MIN))
-  for (let i = 0; i < nb; i++) buckets.push({ t: openAt + i * step * MIN, sold: 0, fc: 0, adj: 0, made: 0, warmer: 0, waiting: 0 })
-  for (const o of orders) { const i = bucketOf(o.t); if (i >= 0 && i < nb) buckets[i].sold += o.n }
-  let emptyMin = 0, factorLog = []
-  const whys = {}, factors = {}, shortAt = []
-  for (let T = openAt - lead; T < closeAt; T += MIN) {
-    const seen = orders.filter((o) => o.t <= T)
-    const lf = liveFactor({ orders: seen, now: T, rate0, openAt })
+  const buckets = []
+  for (let i = 0; i < nb; i++) { const t = openAt + i * step * MIN; buckets.push({ t, sold: 0, fc: 0, adj: 0, made: 0, madeF: 0, warmer: 0, waiting: 0, future: t >= closeAt, part: Math.max(0, Math.min(1, (closeAt - t) / (step * MIN))) }) }
+  for (const o of orders) { const i = bucketOf(o.t); if (o.t <= closeAt && i >= 0 && i < nb) buckets[i].sold += o.n }
+  const whys = {}, shortAt = []
+  const real = orders.filter((o) => o.t <= closeAt)
+  for (let T = openAt - lead; T < endAt; T += MIN) {
+    const fut = T > closeAt
+    if (fut) synth.push({ t: T, n: rate0(T) * frozen })
+    const seen = fut ? real.concat(synth) : real.filter((o) => o.t <= T)
+    const lf = fut ? { factor: frozen } : liveFactor({ orders: seen, now: T, rate0, openAt })
+    if (!fut) frozen = lf.factor
     const rate = (x) => rate0(x) * lf.factor
     const state = replay({ events, orders: seen, now: T, ...cfg })
-    const nd = nextDrop({ state, now: T, cfg, rate, openAt, closeAt })
+    const nd = nextDrop({ state, now: T, cfg, rate, openAt, closeAt: endAt })
     if (!nd.done && nd.qty > 0 && nd.at <= T) {
       const d = id++
       events.push({ id: d, type: 'drop', t: T, qty: nd.qty }, { id: id++, type: 'ready', ref: d, t: T + cfg.cook * MIN })
-      whys[d] = nd.why; factors[d] = lf.factor
-      const i = bucketOf(T); if (i >= 0 && i < nb) buckets[i].made += nd.qty; else if (i < 0) buckets[0].made += nd.qty
+      whys[d] = nd.why
     }
-    shortAt.push([T, state.short])
     const i = bucketOf(T)
     if (i >= 0 && i < nb) {
       buckets[i].fc += rate0(T); buckets[i].adj += rate(T)
-      const inW = state.batches.filter((b) => b.left > 0 && b.ready <= T).reduce((a, b) => a + b.left, 0)
-      buckets[i].warmer = inW; buckets[i].waiting = Math.max(buckets[i].waiting, state.owed)
-      if (T >= openAt && (state.owed > 0.5)) emptyMin++
-      if ((T - openAt) % (step * MIN) === 0) factorLog.push(lf.factor)
+      if (!fut) {
+        shortAt.push([T, state.short])
+        buckets[i].warmer = state.batches.filter((b) => b.left > 0 && b.ready <= T).reduce((a, b) => a + b.left, 0)
+        buckets[i].waiting = Math.max(buckets[i].waiting, state.owed)
+        if (T >= openAt && state.owed > 0.5) emptyMin++
+      }
     }
   }
-  // a finished day: what is left at closing is thrown away; today so far: what is still in the warmer is not
-  const end = replay({ events, orders, now: partial ? closeAt : closeAt + cfg.hold * MIN * 2, ...cfg })
-  // each batch's turn: from when it reaches the warmer until the next one does
+  // real results: a finished day throws away what is left at closing; today so far keeps what is still in the warmer
+  const end = replay({ events, orders: real, now: partial ? closeAt : endAt + 2 * life, ...cfg })
+  const full = replay({ events, orders: real.concat(synth), now: endAt + 2 * life, ...cfg })
+  const batches = full.batches.filter((b) => !b.counted).sort((a, b) => a.drop - b.drop)
+  // each batch spread over its life: the chicken available to sell in each period
+  for (const b of batches) {
+    const per = b.qty / (life / MIN)
+    for (let T = b.ready; T < b.ready + life; T += MIN) {
+      const i = bucketOf(T); if (i < 0 || i >= nb) continue
+      if (T < closeAt) buckets[i].made += per; else buckets[i].madeF += per
+    }
+  }
   const shortBy = (T) => { let v = 0; for (const [t, x] of shortAt) { if (t > T) break; v = x } return v }
-  const real = end.batches.filter((b) => !b.counted).sort((a, b) => a.drop - b.drop)
-  const perBatch = real.map((b, i) => {
-    const from = b.ready, to = Math.min(real[i + 1]?.ready ?? closeAt, closeAt)
-    let sold = 0; for (const o of orders) if (o.t >= from && o.t < to) sold += o.n
-    let fc = 0; for (let T = from; T < to; T += MIN) fc += rate0(T)
-    return { slot: b.slot, drop: b.drop, from, to, qty: b.qty, sold, fc, adj: fc * (factors[b.id] ?? 1), thrown: b.expiredLeft || 0,
-      short: Math.max(0, shortBy(to) - shortBy(from)), why: whys[b.id], open: to >= closeAt && !real[i + 1], live: partial && b.exp > closeAt, left: b.left }
+  const endB = new Map(end.batches.map((b) => [b.id, b]))
+  const perBatch = batches.map((b) => {
+    const from = b.ready, to = b.ready + life
+    // of its own pieces: sold = cooked − thrown away (− still in the warmer, today); planned ones are expected to sell whole
+    const e = endB.get(b.id), planned = b.drop > closeAt, live = partial && !planned && b.exp > closeAt
+    const thrown = planned ? 0 : e?.expiredLeft || 0, left = live ? e?.left || 0 : 0
+    return { slot: b.slot, drop: b.drop, from, to, qty: b.qty, sold: planned ? b.qty : b.qty - thrown - left, why: whys[b.id], planned, live,
+      thrown, left, short: planned ? 0 : Math.max(0, shortBy(Math.min(to, closeAt)) - shortBy(from)) }
   })
-  return { perBatch, buckets, end, emptyMin, factor: factorLog.length ? factorLog[factorLog.length - 1] : 1, drops: events.filter((e) => e.type === 'drop').map((e) => ({ t: e.t, qty: e.qty })) }
+  const drops = events.filter((e) => e.type === 'drop' && e.t <= closeAt).map((e) => ({ t: e.t, qty: e.qty }))
+  return { buckets, end, emptyMin, factor: frozen, drops, perBatch }
 }
+

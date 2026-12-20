@@ -863,3 +863,6 @@ button.stdrop { font-size: 22px; padding: 16px; border-radius: 14px; font-weight
 .stmoves .mv { display: grid; grid-template-columns: 70px 1fr auto; gap: 8px; padding: 4px 2px; border-bottom: 1px solid #f0ede9; font-size: 14px; }
 .stmoves .mv b { font-variant-numeric: tabular-nums; } .mv.in b { color: #1864ab; } .mv.out b { color: var(--red-d); } .mv.move b { color: var(--green); }
 .itemoff { align-self: flex-start; font-size: 12px; padding: 3px 10px; border-radius: 8px; color: var(--muted); border-color: var(--line); font-weight: 700; }
+.hscroll { overflow-x: auto; } .hscroll svg { height: 300px; }
+.b-sold.planned { fill: #e2ded8; } .b-made.planned { fill: #f4a3a3; } .k-planned { background: #f4a3a3; }
+tr.plannedrow td { color: var(--muted); }
