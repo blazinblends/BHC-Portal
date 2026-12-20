@@ -268,7 +268,7 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
       const num = (v) => v === '' || v == null ? null : Number(v)
       check(await sb.from('fry_settings').upsert({ id: 1, chicken_cook: num(c.chicken_cook), chicken_hold: num(c.chicken_hold), chicken_overlap: num(c.chicken_overlap), chicken_min: num(c.chicken_min), chicken_max: num(c.chicken_max),
         fries_cook: num(c.fries_cook), fries_hold: num(c.fries_hold), fries_overlap: num(c.fries_overlap), fries_min: num(c.fries_min), fries_per_basket: num(c.fries_per_basket), handling: num(c.handling), chicken_trigger: num(c.chicken_trigger) ?? 50, fries_trigger: num(c.fries_trigger) ?? 50,
-        chicken_fryers: num(c.chicken_fryers) ?? 1, chicken_baskets: num(c.chicken_baskets) ?? 2, fries_fryers: num(c.fries_fryers) ?? 1, fries_baskets: num(c.fries_baskets) ?? 2 }))
+        chicken_before: num(c.chicken_before), chicken_fryers: num(c.chicken_fryers) ?? 1, chicken_baskets: num(c.chicken_baskets) ?? 2, fries_fryers: num(c.fries_fryers) ?? 1, fries_baskets: num(c.fries_baskets) ?? 2 }))
       setM({ ok: 'Frying settings saved.' }); onSaved()
     } catch (e) { setM({ err: e.message }) }
   }
@@ -326,7 +326,7 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
           <div className="detailsbody"><div className="detailgrid">
             {field('chicken_cook', 'Cook time', 'min')}{field('chicken_hold', 'Max hold time', 'min')}
             {field('chicken_overlap', 'Overlap', '%')}{field('handling', 'Carry to warmer (added to hold)', 'min')}
-            {field('chicken_trigger', 'Replace when sold', '%')}{field('chicken_min', 'Smallest drop', 'pcs')}{field('chicken_fryers', 'Fryers', '')}{field('chicken_baskets', 'Baskets per fryer', '')}{field('chicken_max', 'Pieces per basket', 'pcs')}
+            {field('chicken_before', 'Replace before it expires', 'min')}{field('chicken_trigger', 'Replace when sold', '%')}{field('chicken_min', 'Smallest drop', 'pcs')}{field('chicken_fryers', 'Fryers', '')}{field('chicken_baskets', 'Baskets per fryer', '')}{field('chicken_max', 'Pieces per basket', 'pcs')}
           </div></div>
         </div>
         <div className="plcard">
@@ -375,7 +375,7 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
 
 // ---------- Fry Station: the screen at the fryer ----------
 const chickenCfg = (cfg) => ({ cook: +cfg.chicken_cook, hold: +cfg.chicken_hold, overlap: +cfg.chicken_overlap, handling: +cfg.handling, min: +cfg.chicken_min,
-  max: cfg.chicken_max ? +cfg.chicken_max : null, trigger: +(cfg.chicken_trigger ?? 50), baskets: cfg.chicken_max ? (+(cfg.chicken_fryers ?? 1)) * (+(cfg.chicken_baskets ?? 2)) : null })
+  max: cfg.chicken_max ? +cfg.chicken_max : null, trigger: +(cfg.chicken_trigger ?? 50), before: cfg.chicken_before ? +cfg.chicken_before : null, baskets: cfg.chicken_max ? (+(cfg.chicken_fryers ?? 1)) * (+(cfg.chicken_baskets ?? 2)) : null })
 const MS = 60e3
 const mmss = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }
 const clockMs = (t) => new Date(t).toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' })
@@ -484,7 +484,7 @@ function Station({ ref_, cfg, map }) {
     for (const b of toss) alerts.push({ c: 'bad', t: `Throw away ${b.expiredLeft} ${unit} from batch ${b.slot} (expired).`, done: () => setSeen({ ...seen, [b.id]: true }) })
     const status = alerts.some((a) => a.c === 'bad') ? 'bad' : alerts.length ? 'warn' : 'ok'
     const pct = lf.ratio ? Math.round((lf.ratio - 1) * 100) : null
-    const reason = { sold: `Batch ${nd.oldest?.slot || ''} is ${nd.soldPct ?? C.trigger}% sold (replace at ${C.trigger}%)`, time: `Batch ${nd.oldest?.slot || 'in the warmer'} will have ${C.overlap}% of its life left`,
+    const reason = { sold: `Batch ${nd.oldest?.slot || ''} is ${nd.soldPct ?? C.trigger}% sold (replace at ${C.trigger}%)`, time: nd.oldest ? `Batch ${nd.oldest.slot} has ${Math.round(C.before || C.cook + C.handling)} min left; the new one is ready as it expires` : 'Second batch for the warmer',
       late: 'The drop is late', short: 'The warmer runs out before the next batch', open: 'First drop of the day' }[nd.why] || ''
     return (
       <div className={'stpanel ' + status} key={kind}>

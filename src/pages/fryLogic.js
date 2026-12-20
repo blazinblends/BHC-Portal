@@ -36,9 +36,9 @@ export function replay({ events, orders, now, cook, hold, handling }) {
       // the warmer clock starts when the cook taps Cooked; carrying it to the warmer is added to the shelf life
       const b = { id: e.id, slot: n++ % 2 ? 'B' : 'A', qty: e.qty, left: e.qty, drop: e.t, cooked, ready, exp: ready + life + handling * MIN,
         confirmed: conf != null, auto: conf == null && now >= cooked + GRACE, waiting: conf == null && now >= cooked && now < cooked + GRACE, by: e.by }
-      // this drop replaces the oldest batch not replaced yet
-      const old = batches.find((x) => !x.replacedBy && !x.counted && (x.left > 0 || x.exp > e.t))
-      if (old) old.replacedBy = e.id
+      // the warmer has two spots (A and B): once both are taken, a new drop replaces the oldest batch
+      const live = batches.filter((x) => !x.replacedBy && !x.counted && x.exp > e.t && (x.left > 0 || x.ready > e.t))
+      if (live.length >= 2) live[0].replacedBy = e.id
       batches.push(b); dropped += e.qty
       owedNow(e.t); for (const x of owedQ) { const k = Math.min(x.n, b.left); x.n -= k; b.left -= k; if (b.left <= 0) break }
     } else if (e.type === 'order') {
@@ -83,15 +83,21 @@ export function forward({ batches, owed, now, until, rate, splitAt, watch }) {
 //  · short: the warmer runs out before then
 // Size: what the forecast (adjusted to today) says will sell while it is the freshest batch, minus what the warmer still covers.
 export function nextDrop({ state, now, cfg, rate, openAt, closeAt }) {
-  const { cook, hold, overlap, handling, min, max, trigger, baskets = null } = cfg
+  const { cook, hold, overlap, handling, min, max, trigger, baskets = null } = cfg   // + cfg.before
   const cadence = Math.max(1, hold * (1 - overlap / 100)) * MIN
   const lead = (cook + handling) * MIN
   const real = state.batches.filter((b) => !b.counted)
   const last = real.reduce((a, b) => Math.max(a, b.drop), 0)
   if (now + lead >= closeAt) return { done: true }
   const cands = []
-  cands.push(last ? { at: last + cadence, why: 'time' } : { at: openAt - lead, why: 'open' })
-  const oldest = real.find((b) => !b.replacedBy && b.left > 0 && b.ready <= now)
+  // time: when the oldest batch has `before` minutes of life left (default: cook + carry time),
+  // so its replacement reaches the warmer as it expires; while only one spot is taken, the second follows on the overlap
+  const before = (cfg.before || cook + handling) * MIN
+  const live = real.filter((b) => !b.replacedBy && b.exp > now && (b.left > 0 || b.ready > now))
+  if (!last) cands.push({ at: openAt - lead, why: 'open' })
+  else if (live.length >= 2) cands.push({ at: live[0].exp - before, why: 'time' })
+  else cands.push({ at: last + cadence, why: 'time' })
+  const oldest = live.find((b) => b.ready <= now)
   let soldPct = null
   if (oldest && trigger) {
     soldPct = Math.round(100 * (1 - oldest.left / oldest.qty))
