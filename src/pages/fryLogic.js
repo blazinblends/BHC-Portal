@@ -83,7 +83,7 @@ export function forward({ batches, owed, now, until, rate, splitAt, watch }) {
 //  · short: the warmer runs out before then
 // Size: what the forecast (adjusted to today) says will sell while it is the freshest batch, minus what the warmer still covers.
 export function nextDrop({ state, now, cfg, rate, openAt, closeAt }) {
-  const { cook, hold, overlap, handling, min, max, trigger } = cfg
+  const { cook, hold, overlap, handling, min, max, trigger, baskets = null } = cfg
   const cadence = Math.max(1, hold * (1 - overlap / 100)) * MIN
   const lead = (cook + handling) * MIN
   const real = state.batches.filter((b) => !b.counted)
@@ -102,18 +102,34 @@ export function nextDrop({ state, now, cfg, rate, openAt, closeAt }) {
     }
   }
   let { at, why } = cands.reduce((a, c) => (c.at < a.at ? c : a))
+  // not two drops back to back: at least a quarter of the hold time apart, unless orders are already waiting
+  const gap = Math.max(3, hold / 4) * MIN
+  if (last && at < last + gap && state.owed < 0.5) at = last + gap
   if (at + lead >= closeAt) return { done: true, soldPct, oldest }
   if (at < now) { at = now; if (why === 'time') why = 'late' }
   const sim = (a) => forward({ batches: state.batches, owed: state.owed, now, until: a + lead + cadence, rate, splitAt: a + lead })
   let f = sim(at)
   if (f.shortBefore >= 0.5 && at > now) {
-    const latest = f.runOut ? f.runOut - lead : now
+    const latest = Math.max(f.runOut ? f.runOut - lead : now, last ? last + gap : now)
     if (latest < at) { at = Math.max(now, latest); why = 'short'; f = sim(at) }
+  }
+  // the fryer: baskets still cooking are busy until done
+  let free = baskets, busyUntil = null
+  if (baskets && max) {
+    const cooking = state.batches.filter((b) => !b.counted && !b.confirmed && b.cooked > now)
+    const used = cooking.reduce((a, b) => a + Math.ceil(b.qty / max), 0)
+    free = Math.max(0, baskets - used)
+    if (!free) { busyUntil = Math.min(...cooking.map((b) => b.cooked)); if (at < busyUntil) at = busyUntil }
   }
   const need = f.shortBefore + f.shortAfter
   let qty = Math.ceil(need - 0.25)
   if (qty > 0) qty = Math.max(qty, min || 0)
-  return { at, ready: at + lead, qty: Math.max(0, qty), why, runOut: f.runOut, expiring: Math.round(f.expiring), baskets: max && qty > max ? Math.ceil(qty / max) : 1, cadence, soldPct, oldest, need }
+  qty = Math.max(0, qty)
+  let capped = false
+  const cap = baskets && max ? (free || baskets) * max : null
+  if (cap && qty > cap) { qty = cap; capped = true }
+  const split = max && qty > 0 ? Array.from({ length: Math.ceil(qty / max) }, (_, i) => Math.min(max, qty - i * max)) : []
+  return { at, ready: at + lead, qty, why, runOut: f.runOut, expiring: Math.round(f.expiring), baskets: split.length || 1, split, capped, busyUntil, cadence, soldPct, oldest, need }
 }
 
 // How today is selling against the forecast: actual / expected over the last hour, damped and capped.
@@ -130,3 +146,39 @@ export function liveFactor({ orders, now, rate0, openAt }) {
 
 // forecast pieces between two times
 export function demand(rate, from, to) { let s = 0; for (let T = from; T < to; T += MIN) s += rate(T); return s }
+
+// Accuracy test: replay a whole day as if the cook did exactly what the station asked, when it asked.
+// Uses only what was known at each minute (the forecast and the orders in so far).
+export function simulateDay({ orders, cfg, rate0, openAt, closeAt, step = 15 }) {
+  const lead = (cfg.cook + cfg.handling) * MIN
+  const events = []
+  let id = 1
+  const buckets = []
+  const bucketOf = (T) => Math.floor((T - openAt) / (step * MIN))
+  const nb = Math.ceil((closeAt - openAt) / (step * MIN))
+  for (let i = 0; i < nb; i++) buckets.push({ t: openAt + i * step * MIN, sold: 0, fc: 0, adj: 0, made: 0, warmer: 0, waiting: 0 })
+  for (const o of orders) { const i = bucketOf(o.t); if (i >= 0 && i < nb) buckets[i].sold += o.n }
+  let emptyMin = 0, factorLog = []
+  for (let T = openAt - lead; T < closeAt; T += MIN) {
+    const seen = orders.filter((o) => o.t <= T)
+    const lf = liveFactor({ orders: seen, now: T, rate0, openAt })
+    const rate = (x) => rate0(x) * lf.factor
+    const state = replay({ events, orders: seen, now: T, ...cfg })
+    const nd = nextDrop({ state, now: T, cfg, rate, openAt, closeAt })
+    if (!nd.done && nd.qty > 0 && nd.at <= T) {
+      const d = id++
+      events.push({ id: d, type: 'drop', t: T, qty: nd.qty }, { id: id++, type: 'ready', ref: d, t: T + cfg.cook * MIN })
+      const i = bucketOf(T); if (i >= 0 && i < nb) buckets[i].made += nd.qty; else if (i < 0) buckets[0].made += nd.qty
+    }
+    const i = bucketOf(T)
+    if (i >= 0 && i < nb) {
+      buckets[i].fc += rate0(T); buckets[i].adj += rate(T)
+      const inW = state.batches.filter((b) => b.left > 0 && b.ready <= T).reduce((a, b) => a + b.left, 0)
+      buckets[i].warmer = inW; buckets[i].waiting = Math.max(buckets[i].waiting, state.owed)
+      if (T >= openAt && (state.owed > 0.5)) emptyMin++
+      if ((T - openAt) % (step * MIN) === 0) factorLog.push(lf.factor)
+    }
+  }
+  const end = replay({ events, orders, now: closeAt + cfg.hold * MIN * 2, ...cfg })
+  return { buckets, end, emptyMin, drops: events.filter((e) => e.type === 'drop').map((e) => ({ t: e.t, qty: e.qty })) }
+}

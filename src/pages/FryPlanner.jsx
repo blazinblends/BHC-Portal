@@ -1,7 +1,7 @@
 // Fry Planner (master only, test): how much chicken and fries to drop, and when, per store and hour
 import React, { useEffect, useMemo, useState } from 'react'
 import { sb, check } from '../lib.js'
-import { replay, nextDrop, liveFactor, demand } from './fryLogic.js'
+import { replay, nextDrop, liveFactor, demand, simulateDay } from './fryLogic.js'
 import Icon from '../Icon.jsx'
 
 const TZ = 'America/Chicago'
@@ -103,7 +103,7 @@ function openHours(st, date, fc) {
 }
 
 export default function FryPlanner({ ref_, reloadRef, route }) {
-  const tab = route[0] === 'settings' ? 'settings' : route[0] === 'station' ? 'station' : 'plan'
+  const tab = route[0] === 'settings' ? 'settings' : route[0] === 'station' ? 'station' : route[0] === 'accuracy' ? 'accuracy' : 'plan'
   const [cfg, setCfg] = useState(null)
   const [items, setItems] = useState(null)
   const reloadCfg = async () => {
@@ -116,12 +116,14 @@ export default function FryPlanner({ ref_, reloadRef, route }) {
       <nav className="tabs">
         <a href="#fryplanner/station" className={tab === 'station' ? 'on' : ''}>Station</a>
         <a href="#fryplanner" className={tab === 'plan' ? 'on' : ''}>Plan</a>
+        <a href="#fryplanner/accuracy" className={tab === 'accuracy' ? 'on' : ''}>Accuracy Test</a>
         <a href="#fryplanner/settings" className={'tabgear' + (tab === 'settings' ? ' on' : '')} title="Settings"><Icon name="settings" size={20} /> <span>Settings</span></a>
       </nav>
       <main>
         {!cfg || !items ? <p className="muted">Loading…</p>
           : tab === 'plan' ? <Plan ref_={ref_} cfg={cfg} map={items} />
           : tab === 'station' ? <Station ref_={ref_} cfg={cfg} map={items} />
+          : tab === 'accuracy' ? <Accuracy ref_={ref_} cfg={cfg} map={items} />
           : <Settings ref_={ref_} reloadRef={reloadRef} cfg={cfg} map={items} onSaved={reloadCfg} />}
       </main>
     </>
@@ -265,7 +267,8 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
     try {
       const num = (v) => v === '' || v == null ? null : Number(v)
       check(await sb.from('fry_settings').upsert({ id: 1, chicken_cook: num(c.chicken_cook), chicken_hold: num(c.chicken_hold), chicken_overlap: num(c.chicken_overlap), chicken_min: num(c.chicken_min), chicken_max: num(c.chicken_max),
-        fries_cook: num(c.fries_cook), fries_hold: num(c.fries_hold), fries_overlap: num(c.fries_overlap), fries_min: num(c.fries_min), fries_per_basket: num(c.fries_per_basket), handling: num(c.handling), chicken_trigger: num(c.chicken_trigger) ?? 50, fries_trigger: num(c.fries_trigger) ?? 50 }))
+        fries_cook: num(c.fries_cook), fries_hold: num(c.fries_hold), fries_overlap: num(c.fries_overlap), fries_min: num(c.fries_min), fries_per_basket: num(c.fries_per_basket), handling: num(c.handling), chicken_trigger: num(c.chicken_trigger) ?? 50, fries_trigger: num(c.fries_trigger) ?? 50,
+        chicken_fryers: num(c.chicken_fryers) ?? 1, chicken_baskets: num(c.chicken_baskets) ?? 2, fries_fryers: num(c.fries_fryers) ?? 1, fries_baskets: num(c.fries_baskets) ?? 2 }))
       setM({ ok: 'Frying settings saved.' }); onSaved()
     } catch (e) { setM({ err: e.message }) }
   }
@@ -323,7 +326,7 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
           <div className="detailsbody"><div className="detailgrid">
             {field('chicken_cook', 'Cook time', 'min')}{field('chicken_hold', 'Max hold time', 'min')}
             {field('chicken_overlap', 'Overlap', '%')}{field('handling', 'Carry to warmer (added to hold)', 'min')}
-            {field('chicken_trigger', 'Replace when sold', '%')}{field('chicken_min', 'Smallest drop', 'pcs')}{field('chicken_max', 'Basket capacity', 'pcs')}
+            {field('chicken_trigger', 'Replace when sold', '%')}{field('chicken_min', 'Smallest drop', 'pcs')}{field('chicken_fryers', 'Fryers', '')}{field('chicken_baskets', 'Baskets per fryer', '')}{field('chicken_max', 'Pieces per basket', 'pcs')}
           </div></div>
         </div>
         <div className="plcard">
@@ -331,7 +334,7 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
           <div className="detailsbody"><div className="detailgrid">
             {field('fries_cook', 'Cook time', 'min')}{field('fries_hold', 'Max hold time', 'min')}
             {field('fries_overlap', 'Overlap', '%')}{field('fries_trigger', 'Replace when sold', '%')}{field('fries_min', 'Smallest drop', 'portions')}
-            {field('fries_per_basket', 'Portions per basket', '')}
+            {field('fries_fryers', 'Fryers', '')}{field('fries_baskets', 'Baskets per fryer', '')}{field('fries_per_basket', 'Portions per basket', '')}
           </div></div>
         </div>
       </div>
@@ -371,6 +374,8 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
 }
 
 // ---------- Fry Station: the screen at the fryer ----------
+const chickenCfg = (cfg) => ({ cook: +cfg.chicken_cook, hold: +cfg.chicken_hold, overlap: +cfg.chicken_overlap, handling: +cfg.handling, min: +cfg.chicken_min,
+  max: cfg.chicken_max ? +cfg.chicken_max : null, trigger: +(cfg.chicken_trigger ?? 50), baskets: cfg.chicken_max ? (+(cfg.chicken_fryers ?? 1)) * (+(cfg.chicken_baskets ?? 2)) : null })
 const MS = 60e3
 const mmss = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }
 const clockMs = (t) => new Date(t).toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' })
@@ -437,7 +442,7 @@ function Station({ ref_, cfg, map }) {
 
   const calc = (kind) => {
     const C = kind === 'chicken'
-      ? { cook: +cfg.chicken_cook, hold: +cfg.chicken_hold, overlap: +cfg.chicken_overlap, handling: +cfg.handling, min: +cfg.chicken_min, max: cfg.chicken_max ? +cfg.chicken_max : null, trigger: +(cfg.chicken_trigger ?? 50) }
+      ? chickenCfg(cfg)
       : { cook: +cfg.fries_cook, hold: +cfg.fries_hold, overlap: +cfg.fries_overlap, handling: +cfg.handling, min: +cfg.fries_min, max: null, trigger: +(cfg.fries_trigger ?? 50) }
     const hourly = kind === 'chicken' ? fc : ff
     const orders = (live?.orders || []).map((o) => ({ t: o.t, n: kind === 'chicken' ? o.pc : o.fr })).filter((o) => o.n > 0)
@@ -494,9 +499,12 @@ function Station({ ref_, cfg, map }) {
                 : <div className="stwhen"><span>Next drop</span><b>Not needed yet</b></div>}
               <div className="stqty">
                 <button onClick={() => setAdj({ ...adj, [kind]: Math.max(0, qty - 1) })} aria-label="One less">−</button>
-                <div><b>{qty}</b><small>{unit}{nd.baskets > 1 ? ` · ${nd.baskets} baskets` : ''}</small></div>
+                <div><b>{qty}</b><small>{unit}</small></div>
                 <button onClick={() => setAdj({ ...adj, [kind]: qty + 1 })} aria-label="One more">+</button>
               </div>
+              {qty > 0 && C.max && <p className="stsplit">{Array.from({ length: Math.ceil(qty / C.max) }, (_, i) => <span key={i}>Basket {i + 1}: <b>{Math.min(C.max, qty - i * C.max)}</b></span>)}</p>}
+              {nd.capped && <p className="muted small" style={{ margin: 0 }}>More than the free baskets hold: the next drop comes sooner.</p>}
+              {nd.busyUntil && <p className="muted small" style={{ margin: 0 }}>Both baskets are cooking; one is free at {clockMs(nd.busyUntil)}.</p>}
               {qty === 0 && nd.qty === 0 && <p className="muted small">The warmer covers it. Skip this drop.</p>}
               <button className="primary stdrop" disabled={qty <= 0} onClick={() => record(kind, 'drop', qty)}>Drop {qty} {unit}</button>
             </>}
@@ -594,5 +602,110 @@ function Station({ ref_, cfg, map }) {
           </div>
         </div>)}
     </section>
+  )
+}
+
+// ---------- Accuracy Test: the day as if the cook did exactly what the station asked ----------
+function Accuracy({ ref_, cfg, map }) {
+  const linked = ref_.stores.filter((s) => s.toast_guid && s.active)
+  const [store, setStore] = useState(() => { try { return localStorage.getItem('fryStore') || '' } catch { return '' } })
+  const [date, setDate] = useState(today())
+  const st = linked.find((s) => s.code === store) || linked[0]
+  const P = useMemo(() => plan(date), [date])
+  const { rows, have } = useHistory(st, P)
+  const [live, setLive] = useState(null)
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => { try { if (st) localStorage.setItem('fryStore', st.code) } catch { /* */ } }, [st?.code])
+  const load = async () => {
+    if (!st) return
+    setLive(null)
+    const { data, error } = await sb.functions.invoke('toast-sync', { body: { action: 'live', store: st.code, date } })
+    if (error || data?.error) { let msg = data?.error || error.message; try { msg = (await error.context.json()).error || msg } catch { /* */ } return setLive({ err: msg }) }
+    setLive(data); setNow(Date.now())
+  }
+  useEffect(() => { load(); if (date !== today()) return; const i = setInterval(load, 300000); return () => clearInterval(i) }, [st?.code, date])
+
+  const result = useMemo(() => {
+    if (!rows || !live?.orders || !st) return null
+    const { fc } = buildForecast(rows, have, P, map)
+    const { openMin, closeMin } = openHours(st, date, fc)
+    const d0 = dayStartMs(date), openAt = d0 + openMin * MS
+    const closeAt = Math.min(d0 + closeMin * MS, date === today() ? now : Infinity)
+    if (closeAt <= openAt) return { notOpen: true, openAt }
+    const hourOf = (T) => Math.floor((T - d0) / 3600e3) % 24
+    const rate0 = (T) => (T < openAt || T >= d0 + closeMin * MS) ? 0 : (fc[hourOf(T)] || 0) / 60
+    const orders = live.orders.map((o) => ({ t: o.t, n: o.pc })).filter((o) => o.n > 0)
+    const r = simulateDay({ orders, cfg: chickenCfg(cfg), rate0, openAt, closeAt })
+    return { ...r, openAt, closeAt, partial: date === today() }
+  }, [rows, have, live, cfg, map, st?.code, date, now])
+
+  if (!linked.length) return <p className="notice">Link the stores to Toast first (menu → Integrations).</p>
+  const noHist = rows && !P.recent.some((x) => have.has(x.d))
+  const B = result?.buckets || []
+  const sold = B.reduce((a, b) => a + b.sold, 0), fcT = B.reduce((a, b) => a + b.fc, 0), adjT = B.reduce((a, b) => a + b.adj, 0)
+  const made = result?.drops?.reduce((a, d) => a + d.qty, 0) || 0
+  const acc = (key) => { const err = B.reduce((a, b) => a + Math.abs(b.sold - b[key]), 0); return sold ? Math.max(0, Math.round(100 * (1 - err / sold))) : null }
+  // per hour is fairer than per 15 min for the accuracy figure
+  const hourly = (key) => { const h = {}; for (const b of B) { const k = Math.floor((b.t - B[0].t) / 3600e3); h[k] ||= { s: 0, v: 0 }; h[k].s += b.sold; h[k].v += b[key] } const v = Object.values(h); const err = v.reduce((a, x) => a + Math.abs(x.s - x.v), 0); return sold ? Math.max(0, Math.round(100 * (1 - err / sold))) : null }
+  const thrown = result ? Math.round(result.end.expired + result.end.wasted) : 0
+  const short = result ? Math.round(result.end.short) : 0
+  return (
+    <section>
+      <div className="row"><h2>Accuracy Test</h2><span className="tag beta">Test</span></div>
+      <div className="ofilters"><div className="ofields">
+        <label>Store<select value={st.code} onChange={(e) => setStore(e.target.value)}>{linked.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>
+        <label>Day<input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} /></label>
+        <span className="muted small" style={{ alignSelf: 'flex-end', paddingBottom: 10 }}>{longDate(date)} · chicken · <button className="link" onClick={load}>Refresh</button></span>
+      </div></div>
+      <p className="muted small">The day replayed minute by minute with the real Toast orders, as if the cook dropped exactly what the station asked, when it asked, and tapped Cooked on time. At each minute the system only knows the forecast and the orders in so far.{result?.partial ? ' Today: up to now.' : ''}</p>
+      {live?.err && <p className="error">Toast: {live.err}</p>}
+      {noHist && <p className="notice">No sales history for {DAY_NAMES[dayKey(date)]}s yet; it is being brought from Toast automatically.</p>}
+      {!result ? <p className="muted">{live?.err ? '' : 'Loading the day from Toast…'}</p> : result.notOpen ? <p className="muted">The store opens at {clockMs(result.openAt)}.</p> : <>
+        <div className="plstats">
+          <div className="plstat main"><span>Forecast accuracy</span><b>{hourly('adj') ?? '—'}%</b><small>adjusted · original {hourly('fc') ?? '—'}% (per hour)</small></div>
+          <div className="plstat"><span>Sold</span><b>{Math.round(sold)}</b><small>pcs · forecast {Math.round(fcT)} · adjusted {Math.round(adjT)}</small></div>
+          <div className="plstat"><span>Produced</span><b>{made}</b><small>{result.drops.length} drops · gap {made - Math.round(sold) >= 0 ? '+' : ''}{made - Math.round(sold)} pcs</small></div>
+          <div className="plstat"><span>Thrown away</span><b className={made && thrown / made > 0.05 ? 'bad' : ''}>{thrown}</b><small>{made ? ((100 * thrown) / made).toFixed(1) : 0}% of produced</small></div>
+          <div className="plstat"><span>Short</span><b className={short > 0 ? 'bad' : ''}>{short}</b><small>pcs waited · {result.emptyMin} min with orders waiting · {sold ? (100 - (100 * short) / sold).toFixed(1) : 100}% served at once</small></div>
+        </div>
+        <AccChart B={B} />
+        <div className="plcard">
+          <div className="plcardhead"><div><h3>Every 15 minutes</h3><span className="muted small">15-min accuracy (stricter): adjusted {acc('adj') ?? '—'}% · original {acc('fc') ?? '—'}%</span></div></div>
+          <div className="scroll"><table className="grid pltable">
+            <thead><tr><th className="left">Time</th><th>Sold</th><th>Forecast</th><th>Adjusted</th><th>Gap</th><th>Produced</th><th>In warmer</th></tr></thead>
+            <tbody>{B.map((b, i) => { const g = Math.round(b.sold - b.adj); return (
+              <tr key={i}><td className="left"><b>{clockMs(b.t)}</b></td><td><b>{Math.round(b.sold)}</b></td><td className="muted">{Math.round(b.fc)}</td><td>{Math.round(b.adj)}</td>
+                <td className={Math.abs(g) <= Math.max(2, b.adj * 0.15) ? 'above' : 'below'}>{g > 0 ? '+' : ''}{g}</td><td>{b.made || ''}</td><td>{Math.round(b.warmer)}{b.waiting > 0.5 ? <span className="errtext small"> · {Math.ceil(b.waiting)} waiting</span> : ''}</td></tr>) })}</tbody>
+          </table></div>
+        </div>
+      </>}
+    </section>
+  )
+}
+
+function AccChart({ B }) {
+  if (!B.length) return null
+  const W = 1000, H = 300, pl = 40, pr = 10, pt = 14, pb = 30
+  const max = Math.max(5, ...B.map((b) => Math.max(b.sold, b.fc, b.adj, b.made, b.warmer))) * 1.1
+  const x = (i) => pl + ((W - pl - pr) * (i + 0.5)) / B.length, bw = Math.max(2, ((W - pl - pr) / B.length) * 0.36)
+  const y = (v) => pt + (H - pt - pb) * (1 - v / max)
+  const line = (k) => B.map((b, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(b[k]).toFixed(1)}`).join(' ')
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(max * f))
+  return (
+    <div className="plcard">
+      <div className="plcardhead"><div><h3>Sales, forecast and production</h3><span className="muted small">Chicken pieces every 15 minutes</span></div></div>
+      <div className="accchart">
+        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Chicken pieces every 15 minutes: sold, forecast, adjusted forecast, produced and in the warmer">
+          {ticks.map((t) => <g key={t}><line x1={pl} x2={W - pr} y1={y(t)} y2={y(t)} className="gridl" /><text x={pl - 6} y={y(t) + 4} textAnchor="end" className="axl">{t}</text></g>)}
+          {B.map((b, i) => <rect key={'s' + i} x={x(i) - bw} y={y(b.sold)} width={bw} height={y(0) - y(b.sold)} className="b-sold" rx="2"><title>{clockMs(b.t)} sold {Math.round(b.sold)}</title></rect>)}
+          {B.map((b, i) => b.made > 0 && <rect key={'m' + i} x={x(i) + 1} y={y(b.made)} width={bw} height={y(0) - y(b.made)} className="b-made" rx="2"><title>{clockMs(b.t)} produced {b.made}</title></rect>)}
+          <path d={line('warmer')} className="l-warm" />
+          <path d={line('fc')} className="l-fc" />
+          <path d={line('adj')} className="l-adj" />
+          {B.map((b, i) => i % 4 === 0 && <text key={'t' + i} x={x(i)} y={H - 10} textAnchor="middle" className="axl">{clockMs(b.t).replace(':00', '')}</text>)}
+        </svg>
+        <div className="acclegend"><span><i className="k-sold" />Sold (Toast)</span><span><i className="k-made" />Produced</span><span><i className="k-fc" />Forecast</span><span><i className="k-adj" />Adjusted</span><span><i className="k-warm" />In the warmer</span></div>
+      </div>
+    </div>
   )
 }

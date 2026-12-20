@@ -843,3 +843,15 @@ button.stdrop { font-size: 22px; padding: 16px; border-radius: 14px; font-weight
 .stslot.old { border-color: var(--red); } .stslot.old .slotname { background: var(--red); } .stslot.old .stbar i { background: var(--red); }
 @keyframes pulse { 50% { box-shadow: 0 0 0 5px rgba(43,138,62,.25); } }
 @media (prefers-reduced-motion: reduce) { .stslot.waiting { animation: none; } }
+.stsplit { display: flex; gap: 8px; justify-content: center; margin: 0; flex-wrap: wrap; }
+.stsplit span { background: #f8f6f3; border-radius: 8px; padding: 4px 10px; font-weight: 700; }
+/* Accuracy Test chart */
+.accchart { padding: 8px 12px 12px; } .accchart svg { width: 100%; height: auto; display: block; }
+.accchart .gridl { stroke: #eee; } .accchart .axl { font-size: 12px; fill: var(--muted); }
+.b-sold { fill: #b9b3ab; } .b-made { fill: var(--red); }
+.l-fc { fill: none; stroke: #6b665f; stroke-width: 2; stroke-dasharray: 6 5; }
+.l-adj { fill: none; stroke: #1864ab; stroke-width: 2.5; }
+.l-warm { fill: none; stroke: var(--green); stroke-width: 2; }
+.acclegend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; font-weight: 700; color: var(--muted); margin-top: 6px; }
+.acclegend i { display: inline-block; width: 14px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: middle; }
+.k-sold { background: #b9b3ab; } .k-made { background: var(--red); } .k-fc { border-top: 2px dashed #6b665f; height: 0 !important; } .k-adj { background: #1864ab; height: 3px !important; } .k-warm { background: var(--green); height: 3px !important; }
