@@ -2,7 +2,7 @@ import { ask } from './dialog.jsx'
 import Icon from './Icon.jsx'
 import React, { useEffect, useState, useCallback } from 'react'
 import { sb, loadRef } from './lib.js'
-import Login from './pages/Login.jsx'
+import Login, { NewPassword } from './pages/Login.jsx'
 import NewOrder from './pages/NewOrder.jsx'
 import MyOrders from './pages/MyOrders.jsx'
 import Orders from './pages/Board.jsx'
@@ -32,11 +32,13 @@ export default function App() {
   const [err, setErr] = useState('')
   const [ws, setWs] = useState(null)
   const [menu, setMenu] = useState(false)
+  // opened from the reset-password e-mail: ask for the new password first
+  const [recovery, setRecovery] = useState(() => /type=recovery/.test(location.hash))
   const hash = useHash()
 
   useEffect(() => {
     sb.auth.getSession().then(({ data }) => setSession(data.session))
-    const { data } = sb.auth.onAuthStateChange((_e, s) => setSession(s))
+    const { data } = sb.auth.onAuthStateChange((e, s) => { if (e === 'PASSWORD_RECOVERY') setRecovery(true); setSession(s) })
     return () => data.subscription.unsubscribe()
   }, [])
 
@@ -58,6 +60,7 @@ export default function App() {
   }, [session, reloadRef])
 
   if (session === undefined) return <div className="center muted">Loading…</div>
+  if (session && recovery) return <NewPassword onDone={() => setRecovery(false)} />
   if (!session) return <Login />
   if (err) return <div className="center"><p className="error">{err}</p><button onClick={() => { location.hash = '#home'; sb.auth.signOut() }}>Sign out</button></div>
   if (!me || !ref || !ws) return <div className="center muted">Loading…</div>
