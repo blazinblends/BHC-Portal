@@ -63,7 +63,8 @@ function useHistory(st, P) {
 }
 
 // forecast per hour (pieces and fry portions): last 4 same weekdays weighted 4-3-2-1, plus 20% last year scaled by trend
-function buildForecast(rows, have, P, map) {
+function buildForecast(rows, have, P, map, cfg = {}) {
+  const W = [cfg.fc_w1 ?? 4, cfg.fc_w2 ?? 3, cfg.fc_w3 ?? 2, cfg.fc_w4 ?? 1].map(Number), LY = Number(cfg.fc_ly ?? 20) / 100
   const per = {}, unmapped = {}
   for (const r of rows || []) {
     const it = map[r.item_name]
@@ -75,16 +76,16 @@ function buildForecast(rows, have, P, map) {
   }
   const sum = (o) => Object.values(o || {}).reduce((a, b) => a + b, 0)
   const forecast = (kind) => {
-    const rec = P.recent.filter((x) => have.has(x.d))
+    const rec = P.recent.map((x, i) => ({ ...x, w: W[i] || 0 })).filter((x) => have.has(x.d) && x.w > 0)
     const wsum = rec.reduce((a, x) => a + x.w, 0)
     const out = {}
     for (let h = 0; h < 24; h++) out[h] = wsum ? rec.reduce((a, x) => a + x.w * (per[x.d]?.[kind]?.[h] || 0), 0) / wsum : 0
-    if (have.has(P.ly)) {
+    if (have.has(P.ly) && LY > 0) {
       const base = P.lyBase.filter((d) => have.has(d))
       const nowAvg = rec.length ? rec.reduce((a, x) => a + sum(per[x.d]?.[kind]), 0) / rec.length : 0
       const thenAvg = base.length ? base.reduce((a, d) => a + sum(per[d]?.[kind]), 0) / base.length : 0
       const trend = thenAvg ? nowAvg / thenAvg : 1
-      for (let h = 0; h < 24; h++) out[h] = 0.8 * out[h] + 0.2 * (per[P.ly]?.[kind]?.[h] || 0) * trend
+      for (let h = 0; h < 24; h++) out[h] = (1 - LY) * out[h] + LY * (per[P.ly]?.[kind]?.[h] || 0) * trend
     }
     return out
   }
@@ -167,7 +168,7 @@ function Plan({ ref_, cfg, map }) {
   const yesterday = addDays(today(), -1)
   const missing = P.all.filter((d) => d <= yesterday && !have.has(d))
 
-  const { fc, ff, per, unmapped, sum } = buildForecast(rows, have, P, map)
+  const { fc, ff, per, unmapped, sum } = buildForecast(rows, have, P, map, cfg)
   const lastWeek = per[P.recent[0].d]
   const { openMin, closeMin, hoursFrom } = openHours(st, date, fc)
   const chick = drops(fc, openMin, closeMin, +cfg.chicken_cook, +cfg.chicken_hold, +cfg.chicken_overlap, +cfg.handling, +cfg.chicken_min, cfg.chicken_max ? +cfg.chicken_max : null)
@@ -264,9 +265,14 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
   async function saveCfg() {
     try {
       const num = (v) => v === '' || v == null ? null : Number(v)
-      check(await sb.from('fry_settings').upsert({ id: 1, chicken_cook: num(c.chicken_cook), chicken_hold: num(c.chicken_hold), chicken_overlap: num(c.chicken_overlap), chicken_min: num(c.chicken_min), chicken_max: num(c.chicken_max),
-        fries_cook: num(c.fries_cook), fries_hold: num(c.fries_hold), fries_overlap: num(c.fries_overlap), fries_min: num(c.fries_min), fries_per_basket: num(c.fries_per_basket), handling: num(c.handling), chicken_trigger: num(c.chicken_trigger) ?? 50, fries_trigger: num(c.fries_trigger) ?? 50,
-        chicken_before: num(c.chicken_before), chicken_fryers: num(c.chicken_fryers) ?? 1, chicken_baskets: num(c.chicken_baskets) ?? 2, fries_fryers: num(c.fries_fryers) ?? 1, fries_baskets: num(c.fries_baskets) ?? 2 }))
+      const keys = ['chicken_cook', 'chicken_hold', 'chicken_overlap', 'chicken_min', 'chicken_max', 'chicken_before', 'chicken_trigger', 'chicken_fryers', 'chicken_baskets',
+        'fries_cook', 'fries_hold', 'fries_overlap', 'fries_min', 'fries_per_basket', 'fries_trigger', 'fries_fryers', 'fries_baskets', 'handling', 'drop_gap', 'confirm_grace',
+        'live_window', 'live_warmup', 'live_up', 'live_down', 'live_floor', 'live_cap', 'live_min_expected', 'fc_w1', 'fc_w2', 'fc_w3', 'fc_w4', 'fc_ly']
+      const req = { chicken_trigger: 50, fries_trigger: 50, chicken_fryers: 1, chicken_baskets: 2, fries_fryers: 1, fries_baskets: 2, confirm_grace: 2, live_window: 60, live_warmup: 20, live_up: 60,
+        live_down: 60, live_floor: 60, live_cap: 160, live_min_expected: 6, fc_w1: 4, fc_w2: 3, fc_w3: 2, fc_w4: 1, fc_ly: 20 }
+      const row = { id: 1, chicken_skip_small: c.chicken_skip_small !== false }
+      for (const k of keys) row[k] = num(c[k]) ?? req[k] ?? null
+      check(await sb.from('fry_settings').upsert(row))
       setM({ ok: 'Frying settings saved.' }); onSaved()
     } catch (e) { setM({ err: e.message }) }
   }
@@ -326,7 +332,7 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
           <div className="detailsbody"><div className="detailgrid">
             {field('chicken_cook', 'Cook time', 'min')}{field('chicken_hold', 'Max hold time', 'min')}
             {field('chicken_overlap', 'Overlap', '%')}{field('handling', 'Carry to warmer (added to hold)', 'min')}
-            {field('chicken_before', 'Replace before it expires', 'min')}{field('chicken_trigger', 'Replace when sold', '%')}{field('chicken_min', 'Smallest drop', 'pcs')}{field('chicken_fryers', 'Fryers', '')}{field('chicken_baskets', 'Baskets per fryer', '')}{field('chicken_max', 'Pieces per basket', 'pcs')}
+            {field('chicken_before', 'Replace before it expires', 'min')}{field('chicken_trigger', 'Replace when sold', '%')}{field('chicken_min', 'Smallest drop', 'pcs')}<label className="chk"><input type="checkbox" checked={c.chicken_skip_small !== false} onChange={(e) => setC({ ...c, chicken_skip_small: e.target.checked })} /> Skip smaller drops (off: round up)</label>{field('chicken_fryers', 'Fryers', '')}{field('chicken_baskets', 'Baskets per fryer', '')}{field('chicken_max', 'Pieces per basket', 'pcs')}
           </div></div>
         </div>
         <div className="plcard">
@@ -336,6 +342,28 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
             {field('fries_overlap', 'Overlap', '%')}{field('fries_trigger', 'Replace when sold', '%')}{field('fries_min', 'Smallest drop', 'portions')}
             {field('fries_fryers', 'Fryers', '')}{field('fries_baskets', 'Baskets per fryer', '')}{field('fries_per_basket', 'Portions per basket', '')}
           </div></div>
+        </div>
+      </div>
+      <div className="frygrid">
+        <div className="plcard">
+          <div className="plcardhead"><div><h3>Live adjustment</h3><span className="muted small">How fast the plan follows today's sales when they run above or below the forecast</span></div></div>
+          <div className="detailsbody"><div className="detailgrid">
+            {field('live_window', 'Looks at the last', 'min of sales')}{field('live_warmup', 'Starts adjusting after opening', 'min')}
+            {field('live_up', 'Selling above: follow', '% of the gap')}{field('live_down', 'Selling below: follow', '% of the gap')}
+            {field('live_floor', 'Lowest', '% of forecast')}{field('live_cap', 'Highest', '% of forecast')}
+            {field('live_min_expected', 'Adjust only once it expected', 'pcs')}
+          </div>
+          <p className="muted small">Example: forecast 100, selling 50 (−50%). Follow 60% → plans 70. Follow 100% → plans 50. Never below the lowest or above the highest.</p></div>
+        </div>
+        <div className="plcard">
+          <div className="plcardhead"><div><h3>Forecast and drops</h3><span className="muted small">The base forecast: the same weekday of the last 4 weeks, plus last year</span></div></div>
+          <div className="detailsbody"><div className="detailgrid">
+            {field('fc_w1', 'Weight · last week', '')}{field('fc_w2', 'Weight · 2 weeks ago', '')}
+            {field('fc_w3', 'Weight · 3 weeks ago', '')}{field('fc_w4', 'Weight · 4 weeks ago', '')}
+            {field('fc_ly', 'Same day last year', '%')}{field('drop_gap', 'Min time between drops', 'min')}
+            {field('confirm_grace', "Cooked not tapped: in the warmer after", 'min')}
+          </div>
+          <p className="muted small">Weights 4-3-2-1 = 40%, 30%, 20%, 10%. 0 leaves a week out. Min time between drops empty = a quarter of the hold time.</p></div>
         </div>
       </div>
       <div className="actions"><button className="primary" onClick={saveCfg}>Save frying settings</button></div>
@@ -376,7 +404,9 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
 }
 
 // ---------- Fry Station: the screen at the fryer ----------
-const chickenCfg = (cfg) => ({ cook: +cfg.chicken_cook, hold: +cfg.chicken_hold, overlap: +cfg.chicken_overlap, handling: +cfg.handling, min: +cfg.chicken_min,
+const liveOf = (cfg) => ({ window: +(cfg.live_window ?? 60), warmup: +(cfg.live_warmup ?? 20), up: +(cfg.live_up ?? 60), down: +(cfg.live_down ?? 60),
+  floor: +(cfg.live_floor ?? 60), cap: +(cfg.live_cap ?? 160), minExpected: +(cfg.live_min_expected ?? 6) })
+const chickenCfg = (cfg) => ({ live: liveOf(cfg), gap: cfg.drop_gap ? +cfg.drop_gap : null, grace: +(cfg.confirm_grace ?? 2), skipSmall: cfg.chicken_skip_small !== false, cook: +cfg.chicken_cook, hold: +cfg.chicken_hold, overlap: +cfg.chicken_overlap, handling: +cfg.handling, min: +cfg.chicken_min,
   max: cfg.chicken_max ? +cfg.chicken_max : null, trigger: +(cfg.chicken_trigger ?? 50), before: cfg.chicken_before ? +cfg.chicken_before : null, baskets: cfg.chicken_max ? (+(cfg.chicken_fryers ?? 1)) * (+(cfg.chicken_baskets ?? 2)) : null })
 const MS = 60e3
 const mmss = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }
@@ -421,7 +451,7 @@ function Station({ ref_, cfg, map }) {
   useEffect(() => { setLive(null); loadLive(); const b = setInterval(loadLive, 120000); return () => clearInterval(b) }, [st?.code])
 
   if (!linked.length) return <p className="notice">Link the stores to Toast first (menu → Integrations).</p>
-  const { fc, ff } = buildForecast(rows, have, P, map)
+  const { fc, ff } = buildForecast(rows, have, P, map, cfg)
   const { openMin, closeMin } = openHours(st, date, fc)
   const d0 = dayStartMs(date), openAt = d0 + openMin * MS, closeAt = d0 + closeMin * MS
   const hourOf = (T) => Math.floor((T - d0) / 3600e3) % 24
@@ -445,11 +475,11 @@ function Station({ ref_, cfg, map }) {
   const calc = (kind) => {
     const C = kind === 'chicken'
       ? chickenCfg(cfg)
-      : { cook: +cfg.fries_cook, hold: +cfg.fries_hold, overlap: +cfg.fries_overlap, handling: +cfg.handling, min: +cfg.fries_min, max: null, trigger: +(cfg.fries_trigger ?? 50) }
+      : { cook: +cfg.fries_cook, hold: +cfg.fries_hold, overlap: +cfg.fries_overlap, handling: +cfg.handling, min: +cfg.fries_min, max: null, trigger: +(cfg.fries_trigger ?? 50), live: liveOf(cfg), gap: cfg.drop_gap ? +cfg.drop_gap : null, grace: +(cfg.confirm_grace ?? 2), skipSmall: true }
     const hourly = kind === 'chicken' ? fc : ff
     const orders = (live?.orders || []).map((o) => ({ t: o.t, n: kind === 'chicken' ? o.pc : o.fr })).filter((o) => o.n > 0)
     const rate0 = (T) => (T < openAt || T >= closeAt) ? 0 : (hourly[hourOf(T)] || 0) / 60
-    const lf = liveFactor({ orders, now, rate0, openAt })
+    const lf = liveFactor({ orders, now, rate0, openAt, live: C.live })
     const rate = (T) => rate0(T) * lf.factor
     const evs = events.filter((e) => e.kind === kind)
     const state = replay({ events: evs, orders, now, ...C })
@@ -520,7 +550,7 @@ function Station({ ref_, cfg, map }) {
               {qty > 0 && C.max && <p className="stsplit">{Array.from({ length: Math.ceil(qty / C.max) }, (_, i) => <span key={i}>Basket {i + 1}: <b>{Math.min(C.max, qty - i * C.max)}</b></span>)}</p>}
               {nd.capped && <p className="muted small" style={{ margin: 0 }}>More than the free baskets hold: the next drop comes sooner.</p>}
               {nd.busyUntil && <p className="muted small" style={{ margin: 0 }}>Both baskets are cooking; one is free at {clockMs(nd.busyUntil)}.</p>}
-              {qty === 0 && nd.qty === 0 && <p className="muted small">The warmer covers it. Skip this drop.</p>}
+              {qty === 0 && nd.qty === 0 && <p className="muted small">{nd.skipped ? `Less than ${C.min} ${unit} needed: skip it for now.` : 'The warmer covers it. Skip this drop.'}</p>}
               <button className="primary stdrop" disabled={qty <= 0} onClick={() => record(kind, 'drop', qty)}>Drop {qty} {unit}</button>
             </>}
         </div>
@@ -651,7 +681,7 @@ function Accuracy({ ref_, cfg, map }) {
 
   const result = useMemo(() => {
     if (!rows || !live?.orders || !st) return null
-    const { fc } = buildForecast(rows, have, P, map)
+    const { fc } = buildForecast(rows, have, P, map, cfg)
     const { openMin, closeMin } = openHours(st, date, fc)
     const d0 = dayStartMs(date), openAt = d0 + openMin * MS
     const closeAt = Math.min(d0 + closeMin * MS, date === today() ? now : Infinity)

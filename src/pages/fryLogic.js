@@ -2,9 +2,9 @@
 // A batch: dropped → cooking → the cook taps Cooked → expires (hold + carrying time after that).
 // Batches alternate between the two warmer spots, A and B.
 const MIN = 60e3
-export const GRACE = 2 * MIN   // not confirmed this long after cooking: counted as in the warmer
 
-export function replay({ events, orders, now, cook, hold, handling }) {
+export function replay({ events, orders, now, cook, hold, handling, grace }) {
+  const GRACE = (grace ?? 2) * MIN
   const lead = (cook + handling) * MIN, life = hold * MIN
   const batches = []
   let sold = 0, expired = 0, wasted = 0, short = 0, dropped = 0, n = 0
@@ -109,7 +109,7 @@ export function nextDrop({ state, now, cfg, rate, openAt, closeAt }) {
   }
   let { at, why } = cands.reduce((a, c) => (c.at < a.at ? c : a))
   // not two drops back to back: at least a quarter of the hold time apart, unless orders are already waiting
-  const gap = Math.max(3, hold / 4) * MIN
+  const gap = (cfg.gap || Math.max(3, hold / 4)) * MIN
   if (last && at < last + gap && state.owed < 0.5) at = last + gap
   if (at + lead >= closeAt) return { done: true, soldPct, oldest }
   if (at < now) { at = now; if (why === 'time') why = 'late' }
@@ -128,26 +128,30 @@ export function nextDrop({ state, now, cfg, rate, openAt, closeAt }) {
     if (!free) { busyUntil = Math.min(...cooking.map((b) => b.cooked)); if (at < busyUntil) at = busyUntil }
   }
   const need = f.shortBefore + f.shortAfter
-  let qty = Math.ceil(need - 0.25)
-  if (qty > 0) qty = Math.max(qty, min || 0)
-  qty = Math.max(0, qty)
+  let qty = Math.max(0, Math.ceil(need - 0.25))
+  // smaller than the smallest drop: skip it (the need grows and a later drop covers it), unless orders are already waiting
+  let skipped = false
+  if (qty > 0 && qty < (min || 0)) { if (state.owed >= 0.5 || cfg.skipSmall === false) qty = min; else { qty = 0; skipped = true } }
   let capped = false
   const cap = baskets && max ? (free || baskets) * max : null
   if (cap && qty > cap) { qty = cap; capped = true }
   const split = max && qty > 0 ? Array.from({ length: Math.ceil(qty / max) }, (_, i) => Math.min(max, qty - i * max)) : []
-  return { at, ready: at + lead, qty, why, runOut: f.runOut, expiring: Math.round(f.expiring), baskets: split.length || 1, split, capped, busyUntil, cadence, soldPct, oldest, need }
+  return { at, ready: at + lead, qty, skipped, why, runOut: f.runOut, expiring: Math.round(f.expiring), baskets: split.length || 1, split, capped, busyUntil, cadence, soldPct, oldest, need }
 }
 
-// How today is selling against the forecast: actual / expected over the last hour, damped and capped.
-export function liveFactor({ orders, now, rate0, openAt }) {
-  const from = Math.max(now - 60 * MIN, openAt)
-  if (now - from < 20 * MIN) return { factor: 1, actual: 0, expected: 0 }
+// How today is selling against the forecast: actual / expected over the last `window` minutes,
+// moved `up`% / `down`% of the way and kept between `floor`% and `cap`% of the forecast.
+export function liveFactor({ orders, now, rate0, openAt, live = {} }) {
+  const { window = 60, warmup = 20, up = 60, down = 60, floor = 60, cap = 160, minExpected = 6 } = live
+  const from = Math.max(now - window * MIN, openAt)
+  if (now - openAt < warmup * MIN || now <= from) return { factor: 1, actual: 0, expected: 0 }
   let actual = 0, expected = 0
   for (const o of orders) if (o.t > from && o.t <= now) actual += o.n
   for (let T = from; T < now; T += MIN) expected += rate0(T)
-  if (expected < 6) return { factor: 1, actual, expected }
+  if (expected < minExpected) return { factor: 1, actual, expected }
   const ratio = actual / expected
-  return { factor: Math.min(1.6, Math.max(0.6, 1 + 0.6 * (ratio - 1))), actual, expected, ratio }
+  const f = 1 + ((ratio >= 1 ? up : down) / 100) * (ratio - 1)
+  return { factor: Math.min(cap / 100, Math.max(floor / 100, f)), actual, expected, ratio }
 }
 
 // forecast pieces between two times
@@ -172,7 +176,7 @@ export function simulateDay({ orders, cfg, rate0, openAt, closeAt, endAt = close
     const fut = T > closeAt
     if (fut) synth.push({ t: T, n: rate0(T) * frozen })
     const seen = fut ? real.concat(synth) : real.filter((o) => o.t <= T)
-    const lf = fut ? { factor: frozen } : liveFactor({ orders: seen, now: T, rate0, openAt })
+    const lf = fut ? { factor: frozen } : liveFactor({ orders: seen, now: T, rate0, openAt, live: cfg.live })
     if (!fut) frozen = lf.factor
     const rate = (x) => rate0(x) * lf.factor
     const state = replay({ events, orders: seen, now: T, ...cfg })
