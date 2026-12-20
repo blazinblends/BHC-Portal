@@ -5,7 +5,8 @@ import { replay, nextDrop, liveFactor, demand, simulateDay } from './fryLogic.js
 import Icon from '../Icon.jsx'
 
 const TZ = 'America/Chicago'
-const today = () => new Date().toLocaleDateString('en-CA', { timeZone: TZ })
+// the business day: until 5 AM it is still the day before (the stores close at 2–4 AM)
+const today = () => new Date(Date.now() - 5 * 3600e3).toLocaleDateString('en-CA', { timeZone: TZ })
 const addDays = (d, n) => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + n); return x.toLocaleDateString('en-CA') }
 const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
 const DAY_NAMES = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' }

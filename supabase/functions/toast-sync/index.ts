@@ -204,7 +204,7 @@ Deno.serve(async (req) => {
     const { action, date, store } = await req.json().catch(() => ({}));
     if (cron && action !== "catchup") return json({ error: "Not allowed." }, 403);
     if (action === "catchup") {
-      // the automatic job (every few minutes): brings each closed day once, after 4 AM the next morning,
+      // the automatic job (every few minutes): brings each closed day once, after 6 AM the next morning,
       // and the past days the forecasts of the coming week use; a few days per run
       const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
       const todayCT = new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
@@ -218,7 +218,7 @@ Deno.serve(async (req) => {
       const { data: have } = await admin.from("toast_daily").select("store_code,business_date,items_synced,synced_at").in("business_date", need);
       const done = (d: string) => {
         const rows = (have || []).filter((r: any) => r.business_date === d);
-        const closed = Date.parse(addDays(d, 1) + "T10:00:00Z");   // 4 AM Chicago the next morning (CST)
+        const closed = Date.parse(addDays(d, 1) + "T12:00:00Z");   // 6 AM Chicago the next morning (CST): the last stores close at 4 AM
         return (stores || []).every((s: any) => rows.some((r: any) => r.store_code === s.code && r.items_synced && Date.parse(r.synced_at) >= closed));
       };
       // days that just failed go last, so one bad day never blocks the rest
