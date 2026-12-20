@@ -50,7 +50,7 @@ function useHistory(st, P) {
     setRows(null)
     const all = []
     for (let page = 0; page < 30; page++) {
-      const { data, error } = await sb.from('toast_item_hours').select('business_date,hour,item_name,qty').eq('store_code', st.code).in('business_date', P.all).range(page * 1000, page * 1000 + 999)
+      const { data, error } = await sb.from('toast_item_hours').select('business_date,hour,item_name,is_modifier,qty').eq('store_code', st.code).in('business_date', P.all).range(page * 1000, page * 1000 + 999)
       if (error) { setErr(error.message); break }
       all.push(...data); if (data.length < 1000) break
     }
@@ -66,7 +66,7 @@ function buildForecast(rows, have, P, map) {
   const per = {}, unmapped = {}
   for (const r of rows || []) {
     const it = map[r.item_name]
-    if (!it) { unmapped[r.item_name] = (unmapped[r.item_name] || 0) + Number(r.qty); continue }
+    if (!it) { if (!r.is_modifier) unmapped[r.item_name] = (unmapped[r.item_name] || 0) + Number(r.qty); continue }
     const k = r.business_date
     per[k] ||= { pc: {}, fr: {} }
     per[k].pc[r.hour] = (per[k].pc[r.hour] || 0) + Number(r.qty) * Number(it.pieces || 0)
@@ -126,6 +126,17 @@ export default function FryPlanner({ ref_, reloadRef, route }) {
       </main>
     </>
   )
+}
+
+// tenders per menu item: #1 2, #2 3, #3 2, #4 2, #5 1, #6 2, single tender 1, single slider 1; fries sold alone 1 portion
+const TENDERS = { 1: 2, 2: 3, 3: 2, 4: 2, 5: 1, 6: 2 }
+function guess(name) {
+  const n = name.toLowerCase().trim()
+  const m = n.match(/^(?:#|no\.?\s*|number\s*|combo\s*#?\s*)([1-6])(?![0-9a-z])/) || n.match(/^([1-6])\s*[-.):]/)
+  if (m) return { pieces: TENDERS[m[1]], fries: 0 }
+  if (/single\s*tender/.test(n) || /single\s*slider/.test(n)) return { pieces: 1, fries: 0 }
+  if (/\bfries\b/.test(n)) return { pieces: 0, fries: 1 }
+  return null
 }
 
 async function bring(datesToBring, setBusy, setM) {
@@ -232,7 +243,6 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
   const [sold, setSold] = useState(null)
   const [edit, setEdit] = useState({})
   const [q, setQ] = useState('')
-  const [onlyNew, setOnlyNew] = useState(false)
   const [m, setM] = useState(null)
   const [busy, setBusy] = useState('')
   useEffect(() => { (async () => {
@@ -243,7 +253,11 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
       for (const r of data) { const k = r.item_name; agg[k] ||= { name: k, qty: 0, mod: r.is_modifier }; agg[k].qty += Number(r.qty) }
       if (data.length < 1000) break
     }
-    setSold(Object.values(agg).sort((a, b) => b.qty - a.qty))
+    const list = Object.values(agg).sort((a, b) => b.qty - a.qty)
+    setSold(list)
+    const sug = {}
+    for (const x of list) { if (map[x.name] || x.mod) continue; const g = guess(x.name); if (g) sug[x.name] = { ...g, auto: true } }
+    if (Object.keys(sug).length) setEdit((e) => ({ ...sug, ...e }))
   })() }, [])
   const val = (n, k) => edit[n]?.[k] ?? map[n]?.[k] ?? ''
   const setVal = (n, k, v) => setEdit({ ...edit, [n]: { ...(edit[n] || {}), [k]: v } })
@@ -277,8 +291,27 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
   }
   const field = (k, label, unit) => <label>{label}<span className="unitin"><input type="number" min="0" step="any" value={c[k] ?? ''} onChange={(e) => setC({ ...c, [k]: e.target.value })} />{unit && <i>{unit}</i>}</span></label>
   const cad = (h, o) => Math.max(1, Number(h) * (1 - Number(o) / 100))
-  const list = (sold || []).filter((x) => (!q || x.name.toLowerCase().includes(q.toLowerCase())) && (!onlyNew || !map[x.name]))
+  const num = (n, k) => Number(val(n, k)) || 0
+  const step = (n, k, d) => setVal(n, k, Math.max(0, num(n, k) + d))
+  const list = (sold || []).filter((x) => (!x.mod || /tender/i.test(x.name)) && (!q || x.name.toLowerCase().includes(q.toLowerCase())))
+  const groups = { check: [], counted: [], off: [] }
+  for (const x of list) {
+    const set = map[x.name] || edit[x.name]
+    if (!set) groups.check.push(x)
+    else if (num(x.name, 'pieces') > 0 || num(x.name, 'fries') > 0) groups.counted.push(x)
+    else groups.off.push(x)
+  }
   const changed = Object.keys(edit).length
+  const suggested = Object.values(edit).filter((v) => v.auto).length
+  const card = (x) => (
+    <div key={x.name} className={'itemcard' + (edit[x.name] ? ' changed' : '')}>
+      <div className="itemname"><b>{x.name}</b><span className="muted small">{x.mod ? 'add-on · ' : ''}{Math.round(x.qty)} sold</span></div>
+      <div className="itemfields">
+        <div><span>Tenders</span><div className="mini"><button onClick={() => step(x.name, 'pieces', -1)}>−</button><b>{num(x.name, 'pieces')}</b><button onClick={() => step(x.name, 'pieces', 1)}>+</button></div></div>
+        <div><span>Fries</span><div className="mini"><button onClick={() => step(x.name, 'fries', -1)}>−</button><b>{num(x.name, 'fries')}</b><button onClick={() => step(x.name, 'fries', 1)}>+</button></div></div>
+      </div>
+      {(num(x.name, 'pieces') > 0 || num(x.name, 'fries') > 0 || !map[x.name]) && <button className="link small" onClick={() => setEdit({ ...edit, [x.name]: { pieces: 0, fries: 0 } })}>Not counted</button>}
+    </div>)
   const stores = ref_.stores.filter((s) => s.toast_guid && s.active)
   return (
     <section>
@@ -305,23 +338,17 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
       <div className="actions"><button className="primary" onClick={saveCfg}>Save frying settings</button></div>
 
       <div className="plcard">
-        <div className="plcardhead"><div><h3>Items</h3><span className="muted small">Chicken pieces and fry portions in one of each item (sold in the last 5 weeks)</span></div>
+        <div className="plcardhead"><div><h3>Items</h3><span className="muted small">Chicken tenders and fry portions in one of each menu item. Spice levels and other add-ons don't count.</span></div>
           {changed > 0 && <button className="primary" style={{ marginLeft: 'auto' }} onClick={saveItems}>Save {changed} item{changed > 1 ? 's' : ''}</button>}</div>
         <div className="detailsbody">
-          <div className="row" style={{ gap: 10, justifyContent: 'flex-start', flexWrap: 'wrap' }}>
-            <label className="searchbox"><Icon name="search" size={18} /><input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search items" /></label>
-            <label className="check"><input type="checkbox" checked={onlyNew} onChange={(e) => setOnlyNew(e.target.checked)} /> Only items not set yet</label>
-          </div>
-          {!sold ? <p className="muted">Loading…</p> : !sold.length ? <p className="muted">No items yet. Bring some days from Toast in the Plan tab first.</p> : (
-          <div className="scroll"><table className="grid pltable">
-            <thead><tr><th className="left">Item</th><th>Sold</th><th>Chicken pieces</th><th>Fry portions</th></tr></thead>
-            <tbody>{list.slice(0, 300).map((x) => (
-              <tr key={x.name} className={map[x.name] || edit[x.name] ? '' : 'unset'}>
-                <td className="left">{x.name}{x.mod && <span className="tag weight">add-on</span>}</td><td className="muted">{Math.round(x.qty)}</td>
-                <td><input className="num sm" type="number" min="0" step="any" value={val(x.name, 'pieces')} placeholder="0" onChange={(e) => setVal(x.name, 'pieces', e.target.value)} /></td>
-                <td><input className="num sm" type="number" min="0" step="any" value={val(x.name, 'fries')} placeholder="0" onChange={(e) => setVal(x.name, 'fries', e.target.value)} /></td>
-              </tr>))}</tbody>
-          </table></div>)}
+          <div className="row" style={{ justifyContent: 'flex-start' }}><label className="searchbox"><Icon name="search" size={18} /><input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search items" /></label></div>
+          {!sold ? <p className="muted">Loading…</p> : !sold.length ? <p className="muted">No items yet. Bring some days from Toast in the Plan tab first.</p> : <>
+            {suggested > 0 && <p className="notice small">{suggested} item{suggested > 1 ? 's' : ''} filled in from the menu numbers (#1–#6, single tender, single slider, fries). Check them and save.</p>}
+            {groups.check.length > 0 && <><h4 className="itemgroup">New items to check <button className="link small" onClick={() => setEdit({ ...edit, ...Object.fromEntries(groups.check.map((x) => [x.name, { pieces: 0, fries: 0 }])) })}>Mark all as not counted</button></h4><div className="itemcards">{groups.check.map(card)}</div></>}
+            <h4 className="itemgroup">Counted</h4>
+            {groups.counted.length ? <div className="itemcards">{groups.counted.map(card)}</div> : <p className="muted small">None yet.</p>}
+            <details className="itemsoff"><summary>Not counted ({groups.off.length})</summary><div className="itemcards">{groups.off.map(card)}</div></details>
+          </>}
         </div>
       </div>
 

@@ -811,3 +811,16 @@ button.stdrop { font-size: 22px; padding: 16px; border-radius: 14px; font-weight
 .stactions button { padding: 14px 8px; font-size: 16px; font-weight: 800; border-radius: 12px; }
 .sttoday { margin: 0; }
 .stpad .stqty { margin: 8px 0; }
+/* Fry Planner item cards */
+.itemgroup { margin: 14px 0 8px; font-size: 13px; font-weight: 900; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); display: flex; gap: 12px; align-items: baseline; }
+.itemcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.itemcard { border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; background: #fff; }
+.itemcard.changed { border-color: var(--yellow); background: #fffdf6; }
+.itemname { display: flex; flex-direction: column; } .itemname b { font-size: 15px; line-height: 1.25; }
+.itemfields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.itemfields > div > span { display: block; font-size: 11px; font-weight: 800; text-transform: uppercase; color: var(--muted); margin-bottom: 3px; }
+.mini { display: flex; align-items: center; gap: 6px; }
+.mini button { width: 34px; height: 34px; padding: 0; border-radius: 9px; font-size: 18px; font-weight: 900; }
+.mini b { min-width: 22px; text-align: center; font-size: 20px; }
+.itemcard .link { align-self: flex-start; padding: 0; font-size: 12px; }
+.itemsoff { margin-top: 14px; } .itemsoff summary { cursor: pointer; font-weight: 800; color: var(--muted); margin-bottom: 8px; }

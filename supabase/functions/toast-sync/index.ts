@@ -203,12 +203,12 @@ Deno.serve(async (req) => {
       for (const o of list) {
         if (o.voided || o.deleted) continue;
         let pc = 0, fr = 0, t = Infinity;
-        const add = (name: string, q: number) => {
+        const add = (name: string, q: number, mod = false) => {
           const it: any = map.get((name || "").trim());
-          if (!it) { if (name) unmapped.set(name.trim(), (unmapped.get(name.trim()) || 0) + q); return }
+          if (!it) { if (name && !mod) unmapped.set(name.trim(), (unmapped.get(name.trim()) || 0) + q); return }
           pc += q * Number(it.pieces || 0); fr += q * Number(it.fries || 0);
         };
-        const walk = (mods: any[], mult: number) => { for (const m of mods || []) { if (m.voided || m.deleted) continue; const q = Number(m.quantity || 1) * mult; add(m.displayName || m.item?.name, q); walk(m.modifiers, q) } };
+        const walk = (mods: any[], mult: number) => { for (const m of mods || []) { if (m.voided || m.deleted) continue; const q = Number(m.quantity || 1) * mult; add(m.displayName || m.item?.name, q, true); walk(m.modifiers, q) } };
         for (const c of o.checks || []) {
           if (c.voided || c.deleted) continue;
           for (const x of c.selections || []) {
