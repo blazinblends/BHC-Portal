@@ -1,0 +1,125 @@
+// toast-sync: reads Toast (read-only) for the master account.
+//   { action: "restaurants" }              → Toast locations this API access can read
+//   { action: "sync", date: "YYYY-MM-DD" }  → sales, labor and ticket time per linked store, saved in toast_daily
+// Secrets: TOAST_CLIENT_ID, TOAST_CLIENT_SECRET (optional TOAST_API_HOST, default ws-api.toasttab.com)
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
+
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...CORS, "Content-Type": "application/json" } });
+const HOST = "https://" + (Deno.env.get("TOAST_API_HOST") || "ws-api.toasttab.com");
+
+async function toastToken(): Promise<string> {
+  const r = await fetch(HOST + "/authentication/v1/authentication/login", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ clientId: Deno.env.get("TOAST_CLIENT_ID"), clientSecret: Deno.env.get("TOAST_CLIENT_SECRET"), userAccessType: "TOAST_MACHINE_CLIENT" }),
+  });
+  const b = await r.json().catch(() => ({}));
+  if (!r.ok || !b?.token?.accessToken) throw new Error(`Toast sign-in failed (${r.status}). Check TOAST_CLIENT_ID and TOAST_CLIENT_SECRET.`);
+  return b.token.accessToken;
+}
+async function tget(token: string, path: string, guid?: string) {
+  const r = await fetch(HOST + path, { headers: { Authorization: "Bearer " + token, Accept: "application/json", ...(guid ? { "Toast-Restaurant-External-ID": guid } : {}) } });
+  if (r.status === 204) return { status: 204, body: null, headers: r.headers };
+  const text = await r.text();
+  let body: any = null; try { body = text ? JSON.parse(text) : null } catch { body = text }
+  return { status: r.status, body, headers: r.headers };
+}
+const why = (s: number) => s === 401 ? "not signed in" : s === 403 ? "no permission (scope or location)" : s === 204 ? "not included in your Toast plan" : s === 429 ? "rate limit, try again in a minute" : "error " + s;
+
+async function salesFor(token: string, guid: string, bd: string) {
+  let net = 0, orders = 0;
+  for (let page = 1; page < 60; page++) {
+    const r = await tget(token, `/orders/v2/ordersBulk?businessDate=${bd}&pageSize=100&page=${page}`, guid);
+    if (r.status !== 200) throw new Error("orders: " + why(r.status));
+    const list = Array.isArray(r.body) ? r.body : [];
+    for (const o of list) {
+      if (o.voided || o.deleted) continue;
+      let counted = false;
+      for (const c of o.checks || []) { if (c.voided || c.deleted) continue; net += Number(c.amount || 0); counted = true }
+      if (counted) orders++;
+    }
+    if (list.length < 100) break;
+  }
+  return { net_sales: Math.round(net * 100) / 100, orders };
+}
+async function laborFor(token: string, guid: string, bd: string) {
+  const r = await tget(token, `/labor/v1/timeEntries?businessDate=${bd}`, guid);
+  if (r.status !== 200) throw new Error("labor: " + why(r.status));
+  let hours = 0, cost = 0;
+  for (const t of Array.isArray(r.body) ? r.body : []) {
+    if (t.deleted) continue;
+    const reg = Number(t.regularHours || 0), ot = Number(t.overtimeHours || 0), w = Number(t.hourlyWage || 0);
+    hours += reg + ot; cost += reg * w + ot * w * 1.5;
+  }
+  return { labor_hours: Math.round(hours * 100) / 100, labor_cost: Math.round(cost * 100) / 100 };
+}
+async function ticketsFor(token: string, guid: string, bd: string) {
+  const items: any[] = [];
+  let pageToken = "";
+  for (let i = 0; i < 50; i++) {
+    const r = await tget(token, `/kitchen/v1/export/itemFulfillments?businessDate=${bd}${pageToken ? "&pageToken=" + encodeURIComponent(pageToken) : ""}`, guid);
+    if (r.status !== 200) throw new Error("kitchen: " + why(r.status));
+    items.push(...(Array.isArray(r.body) ? r.body : r.body?.data || []));
+    pageToken = r.headers.get("Toast-Next-Page-Token") || "";
+    if (!pageToken) break;
+  }
+  // a ticket's time: first fired → last fulfilled; use the expediter level when the ticket has one
+  const byTicket = new Map<string, any[]>();
+  for (const x of items) { if (!x.ticketGuid) continue; (byTicket.get(x.ticketGuid) || byTicket.set(x.ticketGuid, []).get(x.ticketGuid)!).push(x) }
+  let sum = 0, n = 0;
+  for (const list of byTicket.values()) {
+    const level = (x: any) => x.itemFulfillmentLevel ?? x.itemFulfllmentLevel ?? 0;
+    const exp = list.filter((x) => level(x) === 1);
+    const use = exp.length ? exp : list;
+    const fired = Math.min(...use.map((x) => Date.parse(x.ticketFiredAt)).filter((v) => !isNaN(v)));
+    const done = Math.max(...use.map((x) => Date.parse(x.itemFulfilledAt)).filter((v) => !isNaN(v)));
+    if (isFinite(fired) && isFinite(done) && done > fired && done - fired < 3 * 3600e3) { sum += (done - fired) / 1000; n++ }
+  }
+  return { tickets: n, ticket_avg_sec: n ? Math.round(sum / n) : null };
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
+  try {
+    const url = Deno.env.get("SUPABASE_URL")!;
+    const asUser = createClient(url, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: req.headers.get("Authorization") || "" } } });
+    const { data: master } = await asUser.rpc("is_master");
+    if (master !== true) return json({ error: "Only the master account can use the Toast connection." }, 403);
+    if (!Deno.env.get("TOAST_CLIENT_ID") || !Deno.env.get("TOAST_CLIENT_SECRET")) return json({ error: "The Toast secrets are not set in Supabase (TOAST_CLIENT_ID, TOAST_CLIENT_SECRET)." }, 400);
+    const { action, date } = await req.json().catch(() => ({}));
+    const token = await toastToken();
+
+    if (action === "restaurants") {
+      const r = await tget(token, "/partners/v1/restaurants");
+      if (r.status !== 200) return json({ restaurants: [], note: "Toast did not list the locations (" + why(r.status) + "). Paste each location GUID from Toast Web instead." });
+      const list = (Array.isArray(r.body) ? r.body : []).map((x: any) => ({ guid: x.restaurantGuid || x.guid, name: [x.restaurantName, x.locationName].filter(Boolean).join(" · ") }));
+      return json({ restaurants: list });
+    }
+
+    if (action === "sync") {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date || "")) return json({ error: "Choose a date." }, 400);
+      const bd = date.replaceAll("-", "");
+      const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+      const { data: stores } = await admin.from("stores").select("code,name,toast_guid").not("toast_guid", "is", null);
+      const rows = [];
+      for (const s of stores || []) {
+        const row: any = { store_code: s.code, business_date: date, synced_at: new Date().toISOString() };
+        const notes: string[] = [];
+        for (const [k, fn] of [["sales", salesFor], ["labor", laborFor], ["tickets", ticketsFor]] as const) {
+          try { Object.assign(row, await fn(token, s.toast_guid, bd)) } catch (e) { notes.push((e as Error).message) }
+        }
+        row.notes = notes.join(" · ") || null;
+        rows.push(row);
+      }
+      if (rows.length) { const { error } = await admin.from("toast_daily").upsert(rows); if (error) throw error }
+      return json({ rows, linked: (stores || []).length });
+    }
+    return json({ error: "Unknown action." }, 400);
+  } catch (e) {
+    return json({ error: (e as Error).message || String(e) }, 500);
+  }
+});

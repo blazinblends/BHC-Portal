@@ -12,7 +12,7 @@ import Admin from './pages/Admin.jsx'
 import Receipt from './pages/Receipt.jsx'
 import Deliveries from './pages/Deliveries.jsx'
 import Analytics from './pages/Analytics.jsx'
-import { Desktop, Access, Greeting, Stores, Shell, loadWorkspace } from './Workspace.jsx'
+import { Desktop, Access, Greeting, Stores, Shell, Integrations, loadWorkspace } from './Workspace.jsx'
 import Evaluations from './modules/Evaluations.jsx'
 
 function useHash() {
@@ -82,6 +82,7 @@ export default function App() {
   const canProd = ws.mine.includes('production')
   const view = page === 'workspace' && me.is_ws_admin ? 'workspace'
     : page === 'stores' && me.is_ws_admin ? 'stores'
+    : page === 'integrations' && me.is_ws_admin ? 'integrations'
     : page === 'eval' && ws.mine.includes('evaluations') ? 'evaluations'
     : canProd && (page === 'prod' || tabs.some((t) => t[0] === page)) ? 'production' : 'home'
   const current = tabs.find((t) => t[0] === page) ? page : tabs[0]?.[0]
@@ -110,7 +111,7 @@ export default function App() {
           <a href="#home" className="brandlink" aria-label="Go to desktop"><img src="/logo.png" alt="BHC" /></a>
           <div>
             <div className="b1">BLAZIN' HOT CHICKEN</div>
-            <div className="b2">{view === 'production' ? 'Production & Logistics' : view === 'evaluations' ? 'Evaluations' : view === 'workspace' ? 'Workspace · Users & Permissions' : view === 'stores' ? 'Workspace · Stores' : 'Workspace'}</div>
+            <div className="b2">{view === 'production' ? 'Production & Logistics' : view === 'evaluations' ? 'Evaluations' : view === 'workspace' ? 'Workspace · Users & Permissions' : view === 'stores' ? 'Workspace · Stores' : view === 'integrations' ? 'Workspace · Integrations' : 'Workspace'}</div>
           </div>
         </div>
         <div className="topright">
@@ -123,6 +124,7 @@ export default function App() {
       {view === 'home' && <main><Desktop me={me} ws={ws} /></main>}
       {view === 'workspace' && <main><Access ws={ws} reloadWs={reloadWs} ref_={ref} /></main>}
       {view === 'stores' && <main><Stores ref_={ref} reloadRef={reloadRef} /></main>}
+      {view === 'integrations' && <main><Integrations ref_={ref} reloadRef={reloadRef} /></main>}
       {view === 'evaluations' && <Evaluations me={me} ref_={ref} route={hash.split('/').slice(1)} />}
       {view === 'production' && <>
         <nav className="tabs">

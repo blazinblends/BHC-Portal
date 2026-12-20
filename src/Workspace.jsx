@@ -54,6 +54,12 @@ export function Desktop({ me, ws }) {
             {m.description && <span className="tiledesc">{m.description}</span>}
           </a>
         ))}
+        {me.is_ws_admin && (
+          <a className="tile labtile" href="#integrations">
+            <span className="tileicon"><Icon name="refresh" size={38} /></span>
+            <span className="tilename">Toast Lab <span className="tag beta">Test</span></span>
+            <span className="tiledesc">Sales, labor and ticket times from Toast. Only you can see this while we build it.</span>
+          </a>)}
       </div>
     </section>
   )
@@ -77,6 +83,7 @@ function MenuBody({ me, ws, current, onPassword, onClose, side, onCollapse }) {
       <div className="drawerlabel">SETTINGS</div>
       {me.is_ws_admin && <a href="#workspace" onClick={go} className={current === 'workspace' ? 'on' : ''}><Icon name="users" size={18} /> Users &amp; Permissions</a>}
       {me.is_ws_admin && <a href="#stores" onClick={go} className={current === 'stores' ? 'on' : ''}><Icon name="bag" size={18} /> Stores</a>}
+      {me.is_ws_admin && <a href="#integrations" onClick={go} className={current === 'integrations' ? 'on' : ''}><Icon name="refresh" size={18} /> Integrations</a>}
       <button className="drawerbtn" onClick={() => { go(); onPassword() }}><Icon name="lock" size={18} /> Change password</button>
       <div className="drawerfill" />
       <button className="drawerbtn" onClick={() => { location.hash = '#home'; sb.auth.signOut() }}><Icon name="logout" size={18} /> Sign out</button>
@@ -431,6 +438,123 @@ export function Stores({ ref_, reloadRef }) {
           </div>
         </div>
       )}
+    </section>
+  )
+}
+
+/* ── Integrations (master only): Toast ── */
+const money = (n) => n == null ? '—' : '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const mmss = (s) => s == null ? '—' : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`
+const yesterday = () => { const d = new Date(new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }) + 'T12:00:00'); d.setDate(d.getDate() - 1); return d.toLocaleDateString('en-CA') }
+
+export function Integrations({ ref_, reloadRef }) {
+  const [locs, setLocs] = useState(null)       // Toast locations, if Toast lists them
+  const [note, setNote] = useState('')
+  const [links, setLinks] = useState(() => Object.fromEntries(ref_.stores.map((s) => [s.code, s.toast_guid || ''])))
+  const [date, setDate] = useState(yesterday())
+  const [rows, setRows] = useState(null)
+  const [busy, setBusy] = useState('')
+  const [m, setM] = useState(null)
+  const call = async (body) => {
+    const { data, error } = await sb.functions.invoke('toast-sync', { body })
+    if (error) {
+      let msg = error.message
+      try { msg = (await error.context.json()).error || msg } catch { /* not json */ }
+      if (/Failed to send|not found|404/i.test(msg)) msg = 'The Toast connection is not installed on the server yet.'
+      throw new Error(msg)
+    }
+    if (data?.error) throw new Error(data.error)
+    return data
+  }
+  const loadSaved = async (d) => {
+    const { data, error } = await sb.from('toast_daily').select('*').eq('business_date', d)
+    setRows(error ? [] : data)
+  }
+  useEffect(() => { loadSaved(date) }, [date])
+  async function findLocations() {
+    setBusy('locs'); setM(null)
+    try { const r = await call({ action: 'restaurants' }); setLocs(r.restaurants || []); setNote(r.note || '') } catch (e) { setM({ err: e.message }) }
+    setBusy('')
+  }
+  async function saveLinks() {
+    setBusy('links'); setM(null)
+    try {
+      for (const s of ref_.stores) {
+        const g = (links[s.code] || '').trim() || null
+        if ((s.toast_guid || null) !== g) check(await sb.from('stores').update({ toast_guid: g }).eq('code', s.code))
+      }
+      await reloadRef(); setM({ ok: 'Store links saved.' })
+    } catch (e) { setM({ err: e.message }) }
+    setBusy('')
+  }
+  async function sync() {
+    setBusy('sync'); setM(null)
+    try {
+      const r = await call({ action: 'sync', date })
+      setM(r.linked ? { ok: `Synced ${r.linked} ${r.linked === 1 ? 'store' : 'stores'} for ${date}.` } : { err: 'No store is linked to Toast yet. Link them above first.' })
+      await loadSaved(date)
+    } catch (e) { setM({ err: e.message }) }
+    setBusy('')
+  }
+  const linked = ref_.stores.filter((s) => s.toast_guid).length
+  const byStore = Object.fromEntries((rows || []).map((r) => [r.store_code, r]))
+  const tot = (k) => (rows || []).reduce((t, r) => t + Number(r[k] || 0), 0)
+  const shownStores = ref_.stores.filter((s) => s.toast_guid || byStore[s.code])
+  return (
+    <section>
+      <h2>Integrations</h2>
+      <p className="muted">Connections to other systems. Only the master account sees this page.</p>
+      {m && <p className={m.err ? 'error' : 'ok'}>{m.err || m.ok}</p>}
+
+      <div className="plcard">
+        <div className="plcardhead"><div><h3>Toast · store links</h3><span className="muted small">Which Toast location is each store</span></div>
+          <span className={'spill ' + (linked ? 'ok' : 'even')} style={{ marginLeft: 'auto' }}>{linked} of {ref_.stores.length} linked</span></div>
+        <div className="detailsbody">
+          <div className="row" style={{ gap: 10, flexWrap: 'wrap', justifyContent: 'flex-start' }}>
+            <button onClick={findLocations} disabled={busy === 'locs'}>{busy === 'locs' ? 'Asking Toast…' : 'Find Toast locations'}</button>
+            <span className="muted small">{locs ? `${locs.length} location(s) found in Toast` : 'Or paste each location GUID from Toast Web'}</span>
+          </div>
+          {note && <p className="notice small">{note}</p>}
+          <div className="scroll"><table className="grid pltable">
+            <thead><tr><th className="left">Store</th><th className="left">Toast location</th></tr></thead>
+            <tbody>{ref_.stores.map((s) => (
+              <tr key={s.code}>
+                <td className="left"><b>{s.code}</b> · {s.name}</td>
+                <td className="left">{locs && locs.length
+                  ? <select value={links[s.code] || ''} onChange={(e) => setLinks({ ...links, [s.code]: e.target.value })}><option value="">Not linked</option>
+                      {locs.map((l) => <option key={l.guid} value={l.guid}>{l.name || l.guid}</option>)}</select>
+                  : <input value={links[s.code] || ''} placeholder="Toast location GUID" onChange={(e) => setLinks({ ...links, [s.code]: e.target.value })} />}</td>
+              </tr>))}</tbody>
+          </table></div>
+        </div>
+        <div className="plcardfoot"><button className="primary" onClick={saveLinks} disabled={busy === 'links'}>Save links</button></div>
+      </div>
+
+      <div className="plcard">
+        <div className="plcardhead"><div><h3>Toast · daily test</h3><span className="muted small">Bring one business day and compare it with Toast Web</span></div></div>
+        <div className="detailsbody">
+          <div className="row" style={{ gap: 10, alignItems: 'flex-end', flexWrap: 'wrap', justifyContent: 'flex-start' }}>
+            <label style={{ margin: 0, flex: '0 1 200px' }}>Business date<input type="date" value={date} max={yesterday()} onChange={(e) => setDate(e.target.value)} /></label>
+            <button className="primary" onClick={sync} disabled={busy === 'sync' || !linked}>{busy === 'sync' ? 'Syncing…' : 'Sync from Toast'}</button>
+          </div>
+          {!shownStores.length ? <p className="muted">Link at least one store to see its numbers here.</p> : (
+          <div className="scroll"><table className="grid pltable">
+            <thead><tr><th className="left">Store</th><th>Net sales</th><th>Orders</th><th>Avg check</th><th>Labor hours</th><th>Labor cost</th><th>Labor %</th><th>Avg ticket</th><th className="left">Status</th></tr></thead>
+            <tbody>{shownStores.map((s) => { const r = byStore[s.code]; return (
+              <tr key={s.code}>
+                <td className="left"><b>{s.code}</b> · {s.name}</td>
+                <td>{money(r?.net_sales)}</td><td>{r?.orders ?? '—'}</td>
+                <td>{r?.orders ? money(r.net_sales / r.orders) : '—'}</td>
+                <td>{r?.labor_hours ?? '—'}</td><td>{money(r?.labor_cost)}</td>
+                <td>{r?.net_sales && r?.labor_cost != null ? (100 * r.labor_cost / r.net_sales).toFixed(1) + '%' : '—'}</td>
+                <td>{mmss(r?.ticket_avg_sec)}{r?.tickets ? <div className="muted small">{r.tickets} tickets</div> : null}</td>
+                <td className="left small">{r ? (r.notes ? <span className="error">{r.notes}</span> : <span className="muted">Synced {new Date(r.synced_at).toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>) : <span className="muted">Not synced</span>}</td>
+              </tr>) })}</tbody>
+            {rows?.length > 1 && <tfoot><tr className="totals"><td className="left">All stores</td><td>{money(tot('net_sales'))}</td><td>{tot('orders')}</td><td>{tot('orders') ? money(tot('net_sales') / tot('orders')) : '—'}</td><td>{tot('labor_hours').toFixed(2)}</td><td>{money(tot('labor_cost'))}</td><td>{tot('net_sales') ? (100 * tot('labor_cost') / tot('net_sales')).toFixed(1) + '%' : '—'}</td><td></td><td></td></tr></tfoot>}
+          </table></div>)}
+          <p className="muted small">Net sales = check amounts after discounts, before tax and tips. Labor cost = hours × wage (overtime × 1.5). Ticket time needs kitchen screens (KDS) and Toast’s Pro plan.</p>
+        </div>
+      </div>
     </section>
   )
 }
