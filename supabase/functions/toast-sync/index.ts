@@ -222,7 +222,7 @@ async function syncDate(token: string, admin: any, date: string) {
     const { data: stores } = await admin.from("stores").select("code,name,toast_guid").not("toast_guid", "is", null);
     const rows = [];
     for (const s of stores || []) {
-      const row: any = { store_code: s.code, business_date: date, synced_at: new Date().toISOString() };
+      const row: any = { store_code: s.code, business_date: date, synced_at: new Date().toISOString(), items_synced: false, orders_synced: false };   // every row carries the same columns (bulk save)
       const notes: string[] = [];
       const orders: any[] = [];
       try { Object.assign(row, await salesFor(token, s.toast_guid, bd, orders)) } catch (e) { const msg = (e as Error).message; notes.push(msg); if (/no permission|not included/.test(msg)) row.items_synced = true }
