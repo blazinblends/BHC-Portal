@@ -272,6 +272,15 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
         live_down: 60, live_floor: 60, live_cap: 160, live_min_expected: 6, fc_w1: 4, fc_w2: 3, fc_w3: 2, fc_w4: 1, fc_ly: 20 }
       const row = { id: 1, chicken_skip_small: c.chicken_skip_small !== false }
       for (const k of keys) row[k] = num(c[k]) ?? req[k] ?? null
+      // allowed ranges, so a typo can't break the plan (e.g. Highest below 100%)
+      const RANGE = { chicken_cook: [1, 20], chicken_hold: [5, 60], chicken_overlap: [0, 90], chicken_min: [1, 20], chicken_max: [1, 60], chicken_before: [0, 30], chicken_trigger: [10, 100],
+        chicken_fryers: [1, 6], chicken_baskets: [1, 4], fries_cook: [1, 15], fries_hold: [2, 30], fries_overlap: [0, 90], fries_min: [1, 20], fries_trigger: [10, 100], handling: [0, 5],
+        drop_gap: [0, 30], confirm_grace: [0, 10], live_window: [10, 240], live_warmup: [0, 120], live_up: [0, 100], live_down: [0, 100], live_floor: [10, 100], live_cap: [100, 300],
+        live_min_expected: [1, 50], fc_w1: [0, 10], fc_w2: [0, 10], fc_w3: [0, 10], fc_w4: [0, 10], fc_ly: [0, 50] }
+      const bad = []
+      for (const [k, [lo, hi]] of Object.entries(RANGE)) if (row[k] != null && (row[k] < lo || row[k] > hi)) bad.push(`${k.replace(/_/g, ' ')}: ${lo}–${hi}`)
+      if (row.fc_w1 + row.fc_w2 + row.fc_w3 + row.fc_w4 <= 0) bad.push('at least one week needs weight')
+      if (bad.length) throw new Error('Out of range — ' + bad.join(' · '))
       check(await sb.from('fry_settings').upsert(row))
       setM({ ok: 'Frying settings saved.' }); onSaved()
     } catch (e) { setM({ err: e.message }) }
