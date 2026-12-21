@@ -703,6 +703,10 @@ function Accuracy({ ref_, cfg, map }) {
   // per hour is fairer than per 15 min for the accuracy figure
   const hourly = (key) => { const h = {}; for (const b of B) { const k = Math.floor((b.t - B[0].t) / 3600e3); h[k] ||= { s: 0, v: 0 }; h[k].s += b.sold; h[k].v += b[key] } const v = Object.values(h); const err = v.reduce((a, x) => a + Math.abs(x.s - x.v), 0); return sold ? Math.max(0, Math.round(100 * (1 - err / sold))) : null }
   const thrown = result ? Math.round(result.end.expired + result.end.wasted) : 0
+  // service, order by order: served from the warmer at once, or waited for the batch in the fryer
+  const W = result?.waits || [], waited = W.filter((x) => x > 0)
+  const svc = { n: W.length, atOnce: W.length ? +(100 - (100 * waited.length) / W.length).toFixed(1) : null,
+    over2: W.length ? +((100 * W.filter((x) => x > 2 * MS).length) / W.length).toFixed(1) : 0, avg: waited.length ? (waited.reduce((a, b) => a + b, 0) / waited.length / MS).toFixed(1) : '0' }
   // 15-minute buckets added up into the chosen step; a step that is partly past shows bars for the part gone by
   const grouped = []
   if (group && ALL.length) {
@@ -741,7 +745,7 @@ function Accuracy({ ref_, cfg, map }) {
           <div className="plstat"><span>Sold</span><b>{Math.round(sold)}</b><small>pcs · forecast {Math.round(fcT)} · adjusted {Math.round(adjT)}</small></div>
           <div className="plstat"><span>Produced</span><b>{made}</b><small>{result.drops.length} drops · gap {made - Math.round(sold) >= 0 ? '+' : ''}{made - Math.round(sold)} pcs</small></div>
           <div className="plstat"><span>Thrown away</span><b className={made && thrown / made > 0.05 ? 'bad' : ''}>{thrown}</b><small>{made ? ((100 * thrown) / made).toFixed(1) : 0}% of produced</small></div>
-          <div className="plstat"><span>Short</span><b className={short > 0 ? 'bad' : ''}>{short}</b><small>pcs waited · {result.emptyMin} min with orders waiting · {sold ? (100 - (100 * short) / sold).toFixed(1) : 100}% served at once</small></div>
+          <div className="plstat"><span>Served at once</span><b className={svc.atOnce != null && svc.atOnce < 90 ? 'bad' : ''}>{svc.atOnce ?? '—'}%</b><small>of {svc.n} orders · {svc.over2}% waited over 2 min · avg wait {svc.avg} min when waiting</small></div>
         </div>
         {group ? <AccChart G={grouped} step={stepLabel} labels={labels} /> : <BatchChart PB={PB} labels={labels} />}
         {group ? (

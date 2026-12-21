@@ -3,13 +3,14 @@
 // Batches alternate between the two warmer spots, A and B.
 const MIN = 60e3
 
-export function replay({ events, orders, now, cook, hold, handling, grace }) {
+export function replay({ events, orders, now, cook, hold, handling, grace, log, all }) {
   const GRACE = (grace ?? 2) * MIN
   const lead = (cook + handling) * MIN, life = hold * MIN
   const batches = []
   let sold = 0, expired = 0, wasted = 0, short = 0, dropped = 0, n = 0
   const confirm = new Map(events.filter((e) => e.type === 'ready' && e.t <= now).map((e) => [e.ref, e.t]))
-  const start = events.filter((e) => e.type === 'drop' || e.type === 'count').reduce((a, e) => Math.min(a, e.t), Infinity)
+  // (the accuracy test counts every order: `all`; the station counts from its first drop)
+  const start = all ? -Infinity : events.filter((e) => e.type === 'drop' || e.type === 'count').reduce((a, e) => Math.min(a, e.t), Infinity)
   for (const o of orders) if (o.t <= now && o.t < start) sold += o.n
   const tl = [
     ...events.filter((e) => e.t <= now && e.type !== 'ready').map((e) => ({ ...e })),
@@ -44,6 +45,8 @@ export function replay({ events, orders, now, cook, hold, handling, grace }) {
     } else if (e.type === 'order') {
       sold += e.qty
       let rest = take(e.t, e.qty, true)
+      // each order: served from the warmer at once, or how long it waits for the batch in the fryer (max 15 min)
+      if (log) { const nx = batches.filter((b) => b.left > 0 && b.ready > e.t).reduce((m, b) => Math.min(m, b.ready), Infinity); log.push(rest > 0 ? Math.min(isFinite(nx) ? nx - e.t : 15 * MIN, 15 * MIN) : 0) }
       rest = take(e.t, rest, false)
       if (rest > 0) { owedQ.push({ t: e.t, n: rest }); short += rest }
     } else if (e.type === 'waste') {
@@ -198,7 +201,8 @@ export function simulateDay({ orders, cfg, rate0, openAt, closeAt, endAt = close
     }
   }
   // real results: a finished day throws away what is left at closing; today so far keeps what is still in the warmer
-  const end = replay({ events, orders: real, now: partial ? closeAt : endAt + 2 * life, ...cfg })
+  const waits = []
+  const end = replay({ events, orders: real, now: partial ? closeAt : endAt + 2 * life, ...cfg, log: waits, all: true })
   const full = replay({ events, orders: real.concat(synth), now: endAt + 2 * life, ...cfg })
   const batches = full.batches.filter((b) => !b.counted).sort((a, b) => a.drop - b.drop)
   // each batch spread over its life: the chicken available to sell in each period
@@ -220,6 +224,6 @@ export function simulateDay({ orders, cfg, rate0, openAt, closeAt, endAt = close
       thrown, left, short: planned ? 0 : Math.max(0, shortBy(Math.min(to, closeAt)) - shortBy(from)) }
   })
   const drops = events.filter((e) => e.type === 'drop' && e.t <= closeAt).map((e) => ({ t: e.t, qty: e.qty }))
-  return { buckets, end, emptyMin, factor: frozen, drops, perBatch }
+  return { buckets, end, emptyMin, factor: frozen, drops, perBatch, waits }
 }
 
