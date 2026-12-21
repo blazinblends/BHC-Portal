@@ -342,6 +342,17 @@ export function Access({ ws, reloadWs, ref_ }) {
 
 const day = (d) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 // master account: the company's stores, used by every module
+const WEEK = [['mon', 'Mon'], ['tue', 'Tue'], ['wed', 'Wed'], ['thu', 'Thu'], ['fri', 'Fri'], ['sat', 'Sat'], ['sun', 'Sun']]
+const hm = (t) => { if (!t) return ''; const [h, mi] = t.split(':').map(Number); const ap = h >= 12 && h < 24 ? 'PM' : 'AM', hh = h % 12 || 12; return mi ? `${hh}:${String(mi).padStart(2, '0')} ${ap}` : `${hh} ${ap}` }
+const todayHours = (r) => { if (!r.hours) return ''; const k = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][new Date(new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }) + 'T12:00:00').getDay()]; const h = r.hours[k]; return h ? `Today ${hm(h.open)}–${hm(h.close)}` : 'Closed today' }
+// whether a store is linked to Toast and when its details were last brought
+function ToastSync({ r }) {
+  const when = r.toast_synced_at ? new Date(r.toast_synced_at).toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''
+  const st = !r.toast_guid ? 'off' : r.toast_sync_error ? 'bad' : r.toast_synced_at ? 'on' : 'wait'
+  const label = { off: 'Not linked to Toast', bad: 'Toast sync failed', on: 'Synced with Toast', wait: 'Linked · not synced yet' }[st]
+  return <span className={'toastsync ' + st} title={st === 'bad' ? r.toast_sync_error : when ? `Last synced ${when}` : label}><Icon name="refresh" size={13} />{label}</span>
+}
+
 export function Stores({ ref_, reloadRef }) {
   const [rows, setRows] = useState(() => ref_.stores)
   const [managers, setManagers] = useState({})
@@ -349,7 +360,19 @@ export function Stores({ ref_, reloadRef }) {
   const [q, setQ] = useState('')
   const [card, setCard] = useState(null)   // { isNew, code, name, address, email, manager_name, active, sort }
   const [m, setM] = useState(null)
+  const [syncing, setSyncing] = useState('')
   useEffect(() => { setRows(ref_.stores) }, [ref_.stores])
+  async function syncToast(code) {
+    setSyncing(code || 'all'); setM(null)
+    try {
+      const { data, error } = await sb.functions.invoke('toast-sync', { body: { action: 'store_info', store: code || undefined } })
+      if (error) { let msg = error.message; try { msg = (await error.context.json()).error || msg } catch { /* */ } throw new Error(msg) }
+      await reloadRef()
+      const bad = (data.stores || []).filter((x) => x.error)
+      setM(bad.length ? { err: bad.map((x) => `${x.store_code}: ${x.error}`).join(' · ') } : { ok: code ? `${code} synced with Toast.` : `${(data.stores || []).length} stores synced with Toast.` })
+      if (code && card) { const fresh = (data.stores || []).find((x) => x.store_code === code); if (fresh && !fresh.error) setCard((c) => c && { ...c, address: fresh.address ?? c.address }) }
+    } catch (e) { setM({ err: e.message }) } finally { setSyncing('') }
+  }
   useEffect(() => { (async () => {
     const { data } = await sb.from('app_users').select('email,name,store_code,active').not('store_code', 'is', null)
     const g = {}; (data || []).forEach((u) => { if (u.active) (g[u.store_code] ||= []).push(u) }); setManagers(g)
@@ -386,6 +409,7 @@ export function Stores({ ref_, reloadRef }) {
       <p className="muted">The company’s stores. Every module uses this list. Click Edit to change a store’s name, address, e-mail or manager.</p>
       <div className="row listtools">
         <label className="searchbox"><Icon name="search" size={18} /><input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search stores or managers" aria-label="Search stores" /></label>
+        <button onClick={() => syncToast()} disabled={!!syncing}>{syncing === 'all' ? 'Syncing…' : 'Sync with Toast'}</button>
         <button className="primary" onClick={() => { setM(null); setCard({ isNew: true, code: '', name: '', address: '', email: '', manager_name: '', active: true }) }}>+ Add store</button>
       </div>
       {m && <p className={m.err ? 'error' : 'ok'}>{m.err || m.ok}</p>}
@@ -397,7 +421,8 @@ export function Stores({ ref_, reloadRef }) {
             <article key={r.code} className={'prow storerow' + (r.active ? '' : ' inactive')}>
               <span className="avatar storeav">{r.code.replace(/\D/g, '').slice(-3) || r.code.slice(0, 3)}</span>
               <span className="pwho"><b>{r.name}</b><span className="pemail">{r.code}{r.address ? ' · ' + r.address : ''}</span>
-                <span className={'status ' + (r.active ? 'on' : 'off')}><i />{r.active ? 'Active' : 'Inactive'}</span></span>
+                {(r.phone || todayHours(r)) && <span className="pemail">{[r.phone, todayHours(r)].filter(Boolean).join(' · ')}</span>}
+                <span className="storetags"><span className={'status ' + (r.active ? 'on' : 'off')}><i />{r.active ? 'Active' : 'Inactive'}</span><ToastSync r={r} /></span></span>
               <span className="pmods">
                 <span className="pmod"><Icon name="user" size={16} /><span className="pmodname">{r.manager_name || <span className="muted">Unassigned</span>}</span>{r.manager_name && <span className="rolepill r-store">Store Manager</span>}</span>
                 <span className="pemail">{r.email ? r.email + (mg.some((u) => u.email === r.email) ? '' : ' · no portal access yet') : 'No store e-mail yet'}</span>
@@ -427,6 +452,19 @@ export function Stores({ ref_, reloadRef }) {
               <label style={{ flex: '1 1 240px' }}>Store e-mail<input type="email" value={card.email} placeholder="bhc010@blazinhotchicken.com" onChange={(e) => setCard({ ...card, email: e.target.value })} /></label>
             </div>
             {card.isNew && <p className="muted small">The store number can’t be changed once the store is saved.</p>}
+            {!card.isNew && (() => { const r = rows.find((x) => x.code === card.code) || {}; return <>
+              <div className="permsec">From Toast <ToastSync r={r} /></div>
+              {!r.toast_guid ? <p className="muted small">Not linked to Toast yet. Link it in Integrations, then sync.</p> : <>
+                <dl className="toastinfo">
+                  <dt>Name in Toast</dt><dd>{r.toast_name || '—'}</dd>
+                  <dt>Phone</dt><dd>{r.phone || '—'}</dd>
+                  <dt>Time zone</dt><dd>{r.timezone || '—'}</dd>
+                  {r.website && <><dt>Website</dt><dd>{r.website}</dd></>}
+                  <dt>Hours</dt><dd>{r.hours ? <span className="hourlist">{WEEK.filter(([k]) => r.hours[k]).map(([k, n]) => <span key={k}><b>{n}</b> {hm(r.hours[k].open)}–{hm(r.hours[k].close)}</span>)}</span> : '—'}</dd>
+                </dl>
+                <p className="muted small">The address, phone and hours come from Toast. <button className="link" onClick={() => syncToast(card.code)} disabled={!!syncing}>{syncing === card.code ? 'Syncing…' : 'Sync now'}</button></p>
+              </>}
+            </> })()}
             {!card.isNew && <>
               {(hist[card.code] || []).length > 0 && <>
                 <div className="permsec">Manager history</div>

@@ -870,3 +870,12 @@ tr.plannedrow td { color: var(--muted); }
 .barval text.vm { fill: var(--red-d); }
 label.chk { flex-direction: row !important; align-items: center; gap: 6px; font-weight: 700; }
 label.chk input { width: auto; margin: 0; }
+/* Stores: Toast sync */
+.storetags { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.toastsync { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 800; border-radius: 99px; padding: 2px 9px; text-transform: none; letter-spacing: 0; }
+.toastsync.on { background: var(--green-l); color: var(--green); } .toastsync.off { background: #f1efec; color: var(--muted); }
+.toastsync.bad { background: #fdecec; color: var(--red-d); } .toastsync.wait { background: var(--yellow-l); color: #8a5a00; }
+.permsec .toastsync { margin-left: 8px; vertical-align: middle; }
+.toastinfo { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 6px 0; font-size: 14px; }
+.toastinfo dt { color: var(--muted); font-weight: 700; } .toastinfo dd { margin: 0; }
+.hourlist { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 2px 12px; } .hourlist b { display: inline-block; width: 34px; }

@@ -181,6 +181,39 @@ async function saveOrderLines(admin: any, store: string, date: string, orders: a
   for (let i = 0; i < rows.length; i += 500) { const { error } = await admin.from("toast_order_lines").insert(rows.slice(i, i + 500)); if (error) throw error }
 }
 
+
+// one store's details from Toast, saved on the store
+const t5 = (v: any) => typeof v === "string" ? v.slice(0, 5) : null;
+async function storeInfo(token: string, admin: any, s: any) {
+  const r = await tget(token, `/restaurants/v1/restaurants/${s.toast_guid}`, s.toast_guid);
+  if (r.status !== 200) {
+    await admin.from("stores").update({ toast_sync_error: why(r.status) }).eq("code", s.code);
+    return { store_code: s.code, error: why(r.status) };
+  }
+  const g = r.body?.general || {}, loc = r.body?.location || {}, urls = r.body?.urls || {};
+  const sch = r.body?.schedules || {}, days = sch.daySchedules || {}, week = sch.weekSchedule || {};
+  const hours: any = {};
+  for (const [k, full] of [["mon", "monday"], ["tue", "tuesday"], ["wed", "wednesday"], ["thu", "thursday"], ["fri", "friday"], ["sat", "saturday"], ["sun", "sunday"]]) {
+    const d = days[week[full]];
+    if (!d) continue;
+    const svc = (d.services || []).map((x: any) => x.hours || {}).filter((h: any) => h.startTime && h.endTime);
+    const open = t5(d.openTime) || (svc.length ? t5(svc.map((h: any) => h.startTime).sort()[0]) : null);
+    const close = t5(d.closeTime) || (svc.length ? t5(svc.map((h: any) => h.endTime).sort().slice(-1)[0]) : null);
+    if (open && close) hours[k] = { open, close };
+  }
+  const street = [loc.address1, loc.address2].filter(Boolean).join(" ");
+  const cityLine = [loc.city, [loc.stateCode || loc.administrativeArea, loc.zipCode].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+  const address = [street, cityLine].filter(Boolean).join(", ") || null;
+  const row: any = { toast_name: g.locationName || g.name || null, phone: loc.phone || null, timezone: g.timeZone || null,
+    latitude: loc.latitude ?? null, longitude: loc.longitude ?? null, website: urls.website || null,
+    closeout_hour: Number.isFinite(g.closeoutHour) ? g.closeoutHour : null, toast_synced_at: new Date().toISOString(), toast_sync_error: null };
+  if (address) row.address = address;
+  if (Object.keys(hours).length) row.hours = hours;
+  const { error } = await admin.from("stores").update(row).eq("code", s.code);
+  if (error) return { store_code: s.code, error: error.message };
+  return { store_code: s.code, ...row };
+}
+
 // one business day for every linked store: sales, labor, ticket times and item sales per hour
 const addDays = (d: string, n: number) => { const x = new Date(d + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10) };
 async function syncDate(token: string, admin: any, date: string) {
@@ -266,7 +299,10 @@ Deno.serve(async (req) => {
       for (let w = 1; w <= 4; w++) push(addDays(todayCT, -7 * w));   // today's forecast first
       for (let i = 0; i <= 7; i++) { const d = addDays(todayCT, i); for (let w = 1; w <= 4; w++) push(addDays(d, -7 * w)) }
       for (let i = 0; i <= 7; i++) { const ly = addDays(todayCT, i - 364); push(ly); for (let w = 1; w <= 4; w++) push(addDays(ly, -7 * w)) }
-      const { data: stores } = await admin.from("stores").select("code").not("toast_guid", "is", null);
+      const { data: stores } = await admin.from("stores").select("code,toast_guid,toast_synced_at").not("toast_guid", "is", null);
+      // store details (address, hours, phone…) once a day
+      const stale = (stores || []).filter((s: any) => !s.toast_synced_at || Date.now() - Date.parse(s.toast_synced_at) > 20 * 3600e3).slice(0, 3);
+      if (stale.length) { const tk = await toastToken(); for (const s of stale) await storeInfo(tk, admin, s) }
       const { data: have } = await admin.from("toast_daily").select("store_code,business_date,items_synced,synced_at").in("business_date", need);
       const done = (d: string) => {
         const rows = (have || []).filter((r: any) => r.business_date === d);
@@ -292,29 +328,14 @@ Deno.serve(async (req) => {
       return json({ restaurants: list });
     }
 
-    if (action === "hours") {
-      // opening hours per weekday from each linked store's Toast schedule
+    if (action === "hours" || action === "store_info") {
+      // each linked store's details from Toast: name, address, phone, hours, time zone…
       const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-      const { data: stores } = await admin.from("stores").select("code,toast_guid").not("toast_guid", "is", null);
+      let q = admin.from("stores").select("code,toast_guid").not("toast_guid", "is", null);
+      if (store) q = q.eq("code", store);
+      const { data: stores } = await q;
       const out: any[] = [];
-      const t5 = (v: any) => typeof v === "string" ? v.slice(0, 5) : null;
-      for (const s of stores || []) {
-        const r = await tget(token, `/restaurants/v1/restaurants/${s.toast_guid}`, s.toast_guid);
-        if (r.status !== 200) { out.push({ store_code: s.code, error: why(r.status) }); continue }
-        const sch = r.body?.schedules || {};
-        const days = sch.daySchedules || {}, week = sch.weekSchedule || {};
-        const hours: any = {};
-        for (const [k, full] of [["mon", "monday"], ["tue", "tuesday"], ["wed", "wednesday"], ["thu", "thursday"], ["fri", "friday"], ["sat", "saturday"], ["sun", "sunday"]]) {
-          const d = days[week[full]];
-          if (!d) continue;
-          const svc = (d.services || []).map((x: any) => x.hours || {}).filter((h: any) => h.startTime && h.endTime);
-          const open = t5(d.openTime) || (svc.length ? t5(svc.map((h: any) => h.startTime).sort()[0]) : null);
-          const close = t5(d.closeTime) || (svc.length ? t5(svc.map((h: any) => h.endTime).sort().slice(-1)[0]) : null);
-          if (open && close) hours[k] = { open, close };
-        }
-        if (Object.keys(hours).length) { await admin.from("stores").update({ hours }).eq("code", s.code); out.push({ store_code: s.code, hours }) }
-        else out.push({ store_code: s.code, error: "Toast has no schedule for this store" });
-      }
+      for (const s of stores || []) out.push(await storeInfo(token, admin, s));
       return json({ stores: out });
     }
 
