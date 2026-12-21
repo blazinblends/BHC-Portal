@@ -177,6 +177,7 @@ function orderLines(orders: any[], store: string, date: string) {
 }
 async function saveOrderLines(admin: any, store: string, date: string, orders: any[]) {
   const rows = orderLines(orders, store, date);
+  await admin.from("toast_order_days").upsert({ store_code: store, business_date: date, orders: orders.length, synced_at: new Date().toISOString() });
   await admin.from("toast_order_lines").delete().eq("store_code", store).eq("business_date", date);
   for (let i = 0; i < rows.length; i += 500) { const { error } = await admin.from("toast_order_lines").insert(rows.slice(i, i + 500)); if (error) throw error }
 }
@@ -269,8 +270,30 @@ Deno.serve(async (req) => {
       if (master !== true) return json({ error: "Only the master account can use the Toast connection." }, 403);
     }
     if (!Deno.env.get("TOAST_CLIENT_ID") || !Deno.env.get("TOAST_CLIENT_SECRET")) return json({ error: "The Toast secrets are not set in Supabase (TOAST_CLIENT_ID, TOAST_CLIENT_SECRET)." }, 400);
-    const { action, date, store } = await req.json().catch(() => ({}));
-    if (cron && action !== "catchup" && action !== "orders_backfill") return json({ error: "Not allowed." }, 403);
+    const body = await req.json().catch(() => ({}));
+    const { action, date, store } = body;
+    if (cron && !["catchup", "orders_backfill", "orders_history"].includes(action)) return json({ error: "Not allowed." }, 403);
+    if (action === "orders_history") {
+      // one store's orders, order by order, for a range of past days (newest first); a few days per call
+      const toD = body.to, per = Number(body.days) || 8;
+      const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+      const { data: s } = await admin.from("stores").select("code,toast_guid").eq("code", store).maybeSingle();
+      if (!s?.toast_guid) return json({ error: "Store not linked." }, 400);
+      const { data: done } = await admin.from("toast_order_days").select("business_date").eq("store_code", store).gte("business_date", date).lte("business_date", toD);
+      const have = new Set((done || []).map((x: any) => x.business_date));
+      const todo: string[] = [];
+      for (let d = toD; d >= date && todo.length < per; d = addDays(d, -1)) if (!have.has(d)) todo.push(d);
+      if (!todo.length) return json({ ok: true, done: [], left: 0 });
+      const token = await toastToken(); const out: string[] = [];
+      for (const d of todo) {
+        const orders: any[] = [];
+        await salesFor(token, s.toast_guid, d.replaceAll("-", ""), orders);
+        await saveOrderLines(admin, store, d, orders);
+        await admin.from("toast_order_days").upsert({ store_code: store, business_date: d, orders: orders.length, synced_at: new Date().toISOString() });
+        out.push(d + ":" + orders.length);
+      }
+      return json({ ok: true, done: out });
+    }
     if (action === "orders_backfill") {
       // one store's past days, order by order (for testing settings); a few days per call
       const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
