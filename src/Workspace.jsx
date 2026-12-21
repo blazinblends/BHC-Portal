@@ -342,6 +342,7 @@ export function Access({ ws, reloadWs, ref_ }) {
 
 const day = (d) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 // master account: the company's stores, used by every module
+const phoneFmt = (p) => { const d = (p || '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, ''); return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : p || '' }
 const WEEK = [['mon', 'Mon'], ['tue', 'Tue'], ['wed', 'Wed'], ['thu', 'Thu'], ['fri', 'Fri'], ['sat', 'Sat'], ['sun', 'Sun']]
 const hm = (t) => { if (!t) return ''; const [h, mi] = t.split(':').map(Number); const ap = h >= 12 && h < 24 ? 'PM' : 'AM', hh = h % 12 || 12; return mi ? `${hh}:${String(mi).padStart(2, '0')} ${ap}` : `${hh} ${ap}` }
 const todayHours = (r) => { if (!r.hours) return ''; const k = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][new Date(new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }) + 'T12:00:00').getDay()]; const h = r.hours[k]; return h ? `Today ${hm(h.open)}–${hm(h.close)}` : 'Closed today' }
@@ -421,7 +422,7 @@ export function Stores({ ref_, reloadRef }) {
             <article key={r.code} className={'prow storerow' + (r.active ? '' : ' inactive')}>
               <span className="avatar storeav">{r.code.replace(/\D/g, '').slice(-3) || r.code.slice(0, 3)}</span>
               <span className="pwho"><b>{r.name}</b><span className="pemail">{r.code}{r.address ? ' · ' + r.address : ''}</span>
-                {(r.phone || todayHours(r)) && <span className="pemail">{[r.phone, todayHours(r)].filter(Boolean).join(' · ')}</span>}
+                {(r.phone || todayHours(r)) && <span className="pemail">{[phoneFmt(r.phone), todayHours(r)].filter(Boolean).join(' · ')}</span>}
                 <span className="storetags"><span className={'status ' + (r.active ? 'on' : 'off')}><i />{r.active ? 'Active' : 'Inactive'}</span><ToastSync r={r} /></span></span>
               <span className="pmods">
                 <span className="pmod"><Icon name="user" size={16} /><span className="pmodname">{r.manager_name || <span className="muted">Unassigned</span>}</span>{r.manager_name && <span className="rolepill r-store">Store Manager</span>}</span>
@@ -457,7 +458,7 @@ export function Stores({ ref_, reloadRef }) {
               {!r.toast_guid ? <p className="muted small">Not linked to Toast yet. Link it in Integrations, then sync.</p> : <>
                 <dl className="toastinfo">
                   <dt>Name in Toast</dt><dd>{r.toast_name || '—'}</dd>
-                  <dt>Phone</dt><dd>{r.phone || '—'}</dd>
+                  <dt>Phone</dt><dd>{phoneFmt(r.phone) || '—'}</dd>
                   <dt>Time zone</dt><dd>{r.timezone || '—'}</dd>
                   {r.website && <><dt>Website</dt><dd>{r.website}</dd></>}
                   <dt>Hours</dt><dd>{r.hours ? <span className="hourlist">{WEEK.filter(([k]) => r.hours[k]).map(([k, n]) => <span key={k}><b>{n}</b> {hm(r.hours[k].open)}–{hm(r.hours[k].close)}</span>)}</span> : '—'}</dd>
