@@ -878,7 +878,7 @@ function Accuracy({ ref_, cfg, map }) {
   const acc = (key) => { const err = B.reduce((a, b) => a + Math.abs(b.sold - b[key]), 0); return sold ? Math.max(0, Math.round(100 * (1 - err / sold))) : null }
   // per hour is fairer than per 15 min for the accuracy figure
   const hourly = (key) => { const h = {}; for (const b of B) { const k = Math.floor((b.t - B[0].t) / 3600e3); h[k] ||= { s: 0, v: 0 }; h[k].s += b.sold; h[k].v += b[key] } const v = Object.values(h); const err = v.reduce((a, x) => a + Math.abs(x.s - x.v), 0); return sold ? Math.max(0, Math.round(100 * (1 - err / sold))) : null }
-  const thrown = result ? Math.round(result.end.expired + result.end.wasted) : 0
+  const thrown = result?.end ? Math.round(result.end.expired + result.end.wasted) : 0
   // service, order by order: served from the warmer at once, or waited for the batch in the fryer
   const W = result?.waits || [], waited = W.filter((x) => x > 0)
   const svc = { n: W.length, atOnce: W.length ? +(100 - (100 * waited.length) / W.length).toFixed(1) : null,
@@ -901,7 +901,7 @@ function Accuracy({ ref_, cfg, map }) {
   const pbBase = judged.reduce((a, b) => a + b.qty + b.short, 0)
   const pbAcc = pbBase ? Math.max(0, Math.round(100 * (1 - judged.reduce((a, b) => a + b.thrown + b.short, 0) / pbBase))) : null
   const WHY = { time: 'time', sold: 'sold %', short: 'running out', late: 'late', open: 'opening' }
-  const short = result ? Math.round(result.end.short) : 0
+  const short = result?.end ? Math.round(result.end.short) : 0
   return (
     <section>
       <div className="row"><h2>Accuracy Test</h2><span className="tag beta">Test</span></div>
