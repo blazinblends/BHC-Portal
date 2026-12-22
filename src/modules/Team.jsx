@@ -95,7 +95,9 @@ export function TeamList({ ref_, me, readAll, myStore }) {
       </div></div>
       <div className="row listtools"><SearchBox value={q} onChange={setQ} placeholder="Search by name or job" /></div>
       {err && <p className="error">{err}</p>}
-      {!data ? <p className="muted">Loading…</p> : !data.emps.length ? <p className="muted">No employees yet for this store. They come from Toast once a day{me?.is_ws_admin ? ', or now with “Bring employees from Toast”' : ''}.</p> : <>
+      {!data ? <p className="muted">Loading…</p> : !data.emps.length ? (data.att.length
+        ? <p className="notice">The time clock and schedule for this store are already coming from Toast ({data.att.length} shifts this month), but Toast doesn’t allow the portal to read the employee list yet, so there are no names to show. The Toast API access needs the employees permission (labor.employees:read); once it has it, the names come in on their own once a day{me?.is_ws_admin ? ', or right away with “Bring employees from Toast”' : ''}.</p>
+        : <p className="muted">No employees yet for this store. They come from Toast once a day{me?.is_ws_admin ? ', or now with “Bring employees from Toast”' : ''}.</p>) : <>
         {isPast && toReview > 0 && <p className="notice small">{toReview} employee{toReview > 1 ? 's' : ''} worked in {monthLabel(month)} and still need{toReview > 1 ? '' : 's'} a monthly review.</p>}
         <div className="scroll"><table className="grid pltable teamtable">
           <thead><tr><th className="left">Employee</th><th className="left hide-sm">Job</th><th>Shifts</th><th>On time</th><th>Late</th><th>No-show</th><th>Review</th><th>Write-ups</th></tr></thead>
