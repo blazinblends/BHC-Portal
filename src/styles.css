@@ -905,7 +905,16 @@ label.chk input { width: auto; margin: 0; }
 @media (max-width: 640px) { .knobread { grid-template-columns: 1fr; } }
 
 /* Orders Resume: totals per item of the orders on screen */
-.oresume { margin-bottom: 14px; }
-.oresumehead { width: 100%; border: 0; border-radius: 0; font: inherit; text-align: left; cursor: pointer; }
-.oresumehead:hover { filter: brightness(1.05); }
-.oresumecaret { font-size: 18px; line-height: 1; }
+.oresume { background: #fff; border: 1px solid var(--line); border-left: 4px solid var(--red); border-radius: 12px; margin-bottom: 12px; overflow: hidden; }
+.oresumehead { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: 10px; padding: 9px 12px; cursor: pointer; }
+.oresumehead:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.oresumetitle { font-weight: 800; font-size: 14px; color: var(--ink); }
+.oresumesub { font-size: 12px; color: var(--muted); }
+.oresumesub b { color: var(--ink); }
+.oresumetoggle { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; color: var(--ink); background: #f2f0ec; border-radius: 999px; padding: 4px 10px; }
+.oresumetoggle svg { transition: transform .15s; }
+.oresume.open .oresumetoggle svg { transform: rotate(180deg); }
+.oresumeitems { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 10px; }
+.oresumeitem { display: inline-flex; align-items: baseline; gap: 6px; border: 1px solid var(--line); border-radius: 8px; padding: 3px 8px; font-size: 12px; background: var(--bg); }
+.oresumeitem span { color: var(--muted); }
+.oresumeitem b { font-size: 14px; color: var(--ink); }

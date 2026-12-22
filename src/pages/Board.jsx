@@ -143,12 +143,14 @@ function OrdersResume({ orders, ref_ }) {
   const items = ref_.products.filter((p) => sums[p.id]).sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0))
   const grand = orders.reduce((s, o) => s + total(o), 0)
   return (
-    <div className="sumcard oresume">
-      <button className="sumhead oresumehead" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <div><div className="sumtitle">Orders Resume</div><div className="sumsub">{orders.length} {orders.length === 1 ? 'order' : 'orders'} on screen · {items.length} {items.length === 1 ? 'item' : 'items'}</div></div>
-        <div className="row" style={{ gap: 12 }}><div className="sumgrand"><b>{grand}</b><span>units</span></div><span className="oresumecaret">{open ? '▴' : '▾'}</span></div>
+    <div className={'oresume' + (open ? ' open' : '')}>
+      <button className="oresumehead" onClick={() => setOpen(!open)} aria-expanded={open} title={open ? 'Hide' : 'Show'}>
+        <span className="oresumetitle">Orders Resume</span>
+        <span className="oresumesub">{orders.length} {orders.length === 1 ? 'order' : 'orders'} · <b>{grand}</b> units</span>
+        <span className="oresumetoggle">{open ? 'Hide' : 'Show'}
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></span>
       </button>
-      {open && <div className="sumprods">{items.map((p) => <div key={p.id} className="sumprod"><span>{short(p.name)}</span><b>{sums[p.id]}</b></div>)}</div>}
+      {open && <div className="oresumeitems">{items.map((p) => <div key={p.id} className="oresumeitem"><span>{short(p.name)}</span><b>{sums[p.id]}</b></div>)}</div>}
     </div>
   )
 }
