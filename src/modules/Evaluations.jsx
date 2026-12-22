@@ -7,7 +7,7 @@ import { sb, check, fmtDate } from '../lib.js'
 import { SearchBox } from '../pages/IngredientCost.jsx'
 import Photos, { removePhotos, BUCKET } from './Photos.jsx'
 import { Greeting } from '../Workspace.jsx'
-import { TeamList, Employee, ReviewAspects } from './Team.jsx'
+import { TeamList, Employee, ReviewAspects, JobsToEvaluate } from './Team.jsx'
 
 const TZ = 'America/Chicago'
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: TZ })
@@ -751,8 +751,8 @@ function Settings({ me }) {
   return (
     <section>
       <div className="row"><h2 className="settingstitle"><Icon name="settings" size={24} /> Settings</h2>
-        <div className="seg">{[['aspects', 'Aspects & weights'], ['team', 'Employee review'], ['log', 'Change log']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div></div>
-      {tab === 'aspects' ? <Aspects /> : tab === 'team' ? <ReviewAspects /> : <ChangeLog />}
+        <div className="seg">{[['aspects', 'Aspects & weights'], ['team', 'Employees'], ['log', 'Change log']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div></div>
+      {tab === 'aspects' ? <Aspects /> : tab === 'team' ? <><JobsToEvaluate /><ReviewAspects /></> : <ChangeLog />}
     </section>
   )
 }

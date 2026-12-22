@@ -30,6 +30,15 @@ export function punctuality(rows) {
   return { shifts: sched.length, onTime, late: late.length, noShow: noShow.length, pct: sched.length ? Math.round((100 * onTime) / sched.length) : null,
     avgLate: late.length ? Math.round(late.reduce((a, r) => a + r.late_min, 0) / late.length) : 0 }
 }
+// is this employee evaluated? every job they hold must be marked (nothing marked yet = everybody)
+export function jobsOk(jobs, marked) {
+  if (!marked || !marked.size) return true
+  return jobs?.length ? jobs.every((j) => marked.has(j)) : marked.has('(none)')
+}
+async function loadMarked() {
+  const { data } = await sb.from('staff_jobs').select('*')
+  return new Set((data || []).filter((x) => x.evaluate).map((x) => x.job))
+}
 const avgScore = (s) => { const v = Object.values(s || {}).map(Number).filter((x) => x > 0); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null }
 
 async function all(q) {   // page through more than 1000 rows
@@ -39,13 +48,14 @@ async function all(q) {   // page through more than 1000 rows
 }
 
 /* ── Team list ─────────────────────────────────────── */
-export function TeamList({ ref_, me, readAll, myStore }) {
+export function TeamList({ ref_, me, readAll, myStore, isAdmin }) {
   const stores = ref_.stores.filter((s) => s.active !== false && (readAll || s.code === myStore))
   const [store, setStore] = useState(() => { try { return localStorage.getItem('teamStore') || myStore || stores[0]?.code || '' } catch { return myStore || '' } })
   const st = readAll ? store : myStore
   const [month, setMonth] = useState(monthOf(today()))
   const [q, setQ] = useState('')
   const [showOff, setShowOff] = useState(false)
+  const [everyone, setEveryone] = useState(false)
   const [data, setData] = useState(null)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
@@ -54,13 +64,14 @@ export function TeamList({ ref_, me, readAll, myStore }) {
     if (!st) return
     setData(null); setErr('')
     try {
-      const [emps, att, revs, wus] = await Promise.all([
+      const [marked, emps, att, revs, wus] = await Promise.all([
+        loadMarked(),
         all(() => sb.from('employees').select('*').eq('store_code', st).order('first_name')),
         all(() => sb.from('employee_attendance').select('employee_guid,status,late_min').eq('store_code', st).gte('business_date', month + '-01').lte('business_date', monthEnd(month))),
         all(() => sb.from('employee_reviews').select('employee_guid,month,scores').eq('store_code', st).eq('month', month + '-01')),
         all(() => sb.from('employee_writeups').select('employee_guid,incident_date,level').eq('store_code', st)),
       ])
-      setData({ emps, att, revs, wus })
+      setData({ marked, emps, att, revs, wus })
     } catch (e) { setErr(e.message) }
   }
   useEffect(() => { load() }, [st, month])
@@ -75,13 +86,13 @@ export function TeamList({ ref_, me, readAll, myStore }) {
   }
   const rows = useMemo(() => {
     if (!data) return []
-    return data.emps.filter((e) => (showOff || e.active) && (!q || (nameOf(e) + ' ' + e.jobs.join(' ')).toLowerCase().includes(q.toLowerCase()))).map((e) => {
+    return data.emps.filter((e) => (showOff || e.active) && (everyone || jobsOk(e.jobs, data.marked)) && (!q || (nameOf(e) + ' ' + e.jobs.join(' ')).toLowerCase().includes(q.toLowerCase()))).map((e) => {
       const p = punctuality(data.att.filter((a) => a.employee_guid === e.guid))
       const rv = data.revs.find((r) => r.employee_guid === e.guid)
       const w = data.wus.filter((x) => x.employee_guid === e.guid)
       return { e, p, rv: rv ? avgScore(rv.scores) : null, w }
     })
-  }, [data, q, showOff])
+  }, [data, q, showOff, everyone])
   const toReview = rows.filter((x) => x.e.active && x.rv == null && x.p.shifts > 0).length
   const isPast = month < monthOf(today())
   return (
@@ -92,6 +103,7 @@ export function TeamList({ ref_, me, readAll, myStore }) {
         {readAll && <label>Store<select value={store} onChange={(e) => setStore(e.target.value)}>{stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>}
         <label>Month<input type="month" value={month} max={monthOf(today())} onChange={(e) => e.target.value && setMonth(e.target.value)} /></label>
         <label className="check" style={{ alignSelf: 'flex-end', paddingBottom: 10 }}><input type="checkbox" checked={showOff} onChange={(e) => setShowOff(e.target.checked)} /> Show inactive</label>
+        {isAdmin && data?.marked?.size > 0 && <label className="check" style={{ alignSelf: 'flex-end', paddingBottom: 10 }}><input type="checkbox" checked={everyone} onChange={(e) => setEveryone(e.target.checked)} /> Show jobs not evaluated</label>}
       </div></div>
       <div className="row listtools"><SearchBox value={q} onChange={setQ} placeholder="Search by name or job" /></div>
       {err && <p className="error">{err}</p>}
@@ -309,6 +321,44 @@ function DocPhotos({ store, paths = [], onChange, readOnly }) {
       {paths.map((p) => <a key={p} href={urls[p]} target="_blank" rel="noreferrer"><img src={urls[p]} alt="Signed document" /></a>)}
       {!readOnly && paths.length < 3 && <label className="btn small"><Icon name="camera" size={15} /> {busy ? 'Uploading…' : paths.length ? 'Add photo' : 'Photo of the signed document (optional)'}
         <input type="file" accept="image/*" capture="environment" hidden onChange={add} disabled={busy} /></label>}
+    </div>
+  )
+}
+
+/* ── Settings: which Toast jobs are evaluated ── */
+export function JobsToEvaluate() {
+  const [jobs, setJobs] = useState(null)
+  const [on, setOn] = useState(new Set())
+  const [m, setM] = useState(null)
+  const load = async () => {
+    try {
+      const emps = await all(() => sb.from('employees').select('jobs').eq('active', true))
+      const n = {}
+      for (const e of emps) for (const j of e.jobs?.length ? e.jobs : ['(none)']) n[j] = (n[j] || 0) + 1
+      setJobs(Object.entries(n).sort((a, b) => b[1] - a[1]))
+      setOn(await loadMarked())
+    } catch (e) { setM({ err: e.message }) }
+  }
+  useEffect(() => { load() }, [])
+  if (!jobs) return <p className="muted">Loading…</p>
+  async function save() {
+    try {
+      check(await sb.from('staff_jobs').upsert(jobs.map(([j]) => ({ job: j, evaluate: on.has(j) }))))
+      setM({ ok: on.size ? 'Saved. Team shows only employees whose jobs are all marked.' : 'Saved. Nothing marked: Team shows everybody.' }); load()
+    } catch (e) { setM({ err: e.message }) }
+  }
+  const flip = (j) => { const s = new Set(on); s.has(j) ? s.delete(j) : s.add(j); setOn(s) }
+  return (
+    <div className="plcard">
+      <div className="plcardhead"><div><h3>Jobs to evaluate</h3><span className="muted small">Only you can change this. Store managers can review and write up only these employees.</span></div></div>
+      <div className="detailsbody">
+        {!jobs.length ? <p className="muted small">No employees from Toast yet.</p> : <div className="jobpick">{jobs.map(([j, n]) => (
+          <label key={j} className={'jobopt' + (on.has(j) ? ' on' : '')}><input type="checkbox" checked={on.has(j)} onChange={() => flip(j)} />
+            <span>{j === '(none)' ? 'No job in Toast' : j}</span><small>{n}</small></label>))}</div>}
+        <p className="muted small">An employee shows up in Team only when <b>every</b> job they hold in Toast is marked — so someone who is Cashier and also Store Manager is left out if Store Manager isn’t marked. Nothing marked = everybody shows up.</p>
+        <div className="actions"><button className="primary" onClick={save}>Save</button></div>
+        {m && <p className={m.err ? 'error' : 'ok'}>{m.err || m.ok}</p>}
+      </div>
     </div>
   )
 }
