@@ -31,10 +31,25 @@ export function lineScore(l) {
     if (l.actual == null || l.actual === '') return null
     return Math.max(0, Math.min(10, 10 - Math.max(0, Number(l.actual) - Number(l.target)) * pts))
   }
+  if (l.kind === 'speed') {   // seconds vs goal, points per 30 s over; all orders and drive-thru averaged
+    if (l.actual == null || l.actual === '') return null
+    const one = (a, g) => Math.max(0, Math.min(10, 10 - (Math.max(0, Number(a) - Number(g)) / 30) * pts))
+    return l.actual2 == null || l.actual2 === '' ? one(l.actual, l.target) : (one(l.actual, l.target) + one(l.actual2, l.target2)) / 2
+  }
   const n = (l.deviations || []).length
   if (!n && !l.checked) return null          // not reviewed yet
   return Math.max(0, 10 - n * pts)
 }
+// seconds ⇄ m:ss
+export const mmss = (s) => (s == null || s === '' || isNaN(s) ? '—' : `${Math.floor(Number(s) / 60)}:${String(Math.round(Number(s) % 60)).padStart(2, '0')}`)
+const secOf = (v) => { if (v == null || String(v).trim() === '') return null; const m = String(v).trim().match(/^(\d+)(?::(\d{1,2}))?$/); return m ? Number(m[1]) * 60 + Number(m[2] || 0) : NaN }
+function TimeInput({ value, onSave, className = '' }) {
+  const [v, setV] = useState(value == null || value === '' ? '' : mmss(value))
+  useEffect(() => { setV(value == null || value === '' ? '' : mmss(value)) }, [value])
+  return <input className={'num sm ' + className} inputMode="numeric" placeholder="m:ss" value={v} onChange={(e) => setV(e.target.value)}
+    onBlur={() => { const s = secOf(v); if (Number.isNaN(s)) { ask.alert('Type the time as minutes:seconds, e.g. 7:30'); return } onSave(s) }} />
+}
+
 export function scoreBand(s) {
   if (s == null) return { label: '', cls: 'b-none' }
   if (s <= 4) return { label: 'Poor', cls: 'b-bad' }
@@ -269,6 +284,20 @@ function NewCard({ ref_ }) {
   )
 }
 
+// where a Labor % or ticket time came from, and how complete the Toast data is
+function ToastNote({ l, tt, editable, kind, onUse }) {
+  const s = l.source
+  const money = (v) => v == null ? '—' : '$' + Math.round(Number(v)).toLocaleString('en-US')
+  if (s?.auto) {
+    const part = s.days < s.of
+    return <p className={'small ' + (part ? 'notice' : 'muted')}>From Toast · {kind === 'labor' ? `labor ${money(s.labor_cost)} ÷ net sales ${money(s.net_sales)}` : `${s.orders} orders${s.dt_orders ? ` · ${s.dt_orders} drive-thru` : ' · no drive-thru orders'}`} · {s.days} of {s.of} days loaded{part ? ' — the rest of the month is still being brought from Toast; it updates when you open the scorecard again' : ''}</p>
+  }
+  if (!editable || !tt) return null
+  const has = kind === 'labor' ? tt.labor_pct != null : tt.avg_sec != null
+  if (!has) return <p className="small muted">No Toast data for this period yet.</p>
+  return <p className="small muted">Toast says {kind === 'labor' ? `${Number(tt.labor_pct)}%` : `${mmss(tt.avg_sec)}${tt.dt_avg_sec != null ? ` · drive-thru ${mmss(tt.dt_avg_sec)}` : ''}`} · <button className="link small" onClick={onUse}>Use Toast's number</button></p>
+}
+
 /* ── One scorecard: edit (draft) or read (submitted) ─────────── */
 function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
   const [e, setE] = useState(null)
@@ -285,6 +314,31 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
     } catch (x) { setErr(x.message) }
   }
   useEffect(() => { load() }, [id])
+  // the period's Labor % and ticket times from Toast; filled in while the aspect is empty or still holds Toast's number for another period
+  const [toast, setToast] = useState(null)
+  const isLabor = (l) => l.kind === 'metric' && /labor/i.test(l.aspect_name)
+  const fromToast = (l, tt) => isLabor(l)
+    ? (tt.labor_pct == null ? null : { actual: Number(tt.labor_pct), source: { auto: true, from: tt.from, to: tt.to, days: tt.days_loaded, of: tt.days, net_sales: tt.net_sales, labor_cost: tt.labor_cost } })
+    : l.kind === 'speed' ? (tt.avg_sec == null ? null : { actual: Number(tt.avg_sec), actual2: tt.dt_avg_sec == null ? null : Number(tt.dt_avg_sec),
+        source: { auto: true, from: tt.from, to: tt.to, days: tt.ticket_days, of: tt.days, orders: tt.orders, dt_orders: tt.dt_orders } }) : null
+  useEffect(() => {
+    if (!e?.period_start || !e?.period_end || e.status !== 'draft' || !scores.length) return
+    let gone = false
+    ;(async () => {
+      const { data, error } = await sb.rpc('eval_toast_period', { p_store: e.store_code, p_from: e.period_start, p_to: e.period_end })
+      if (gone || error || !data) return
+      const tt = { ...data, from: e.period_start, to: e.period_end }
+      setToast(tt)
+      if (!(e.evaluator_email === me.email || isAdmin)) return
+      for (const l of scores) {
+        // empty, or still holding Toast's number (then follow Toast as more days come in); a number typed by hand stays
+        if (!(l.actual == null || l.actual === '' || l.source?.auto)) continue
+        const v = fromToast(l, tt)
+        if (v && JSON.stringify([v.actual, v.actual2 ?? null, v.source]) !== JSON.stringify([num(l.actual), num(l.actual2) ?? null, l.source])) await saveLine(l, v)
+      }
+    })()
+    return () => { gone = true }
+  }, [e?.period_start, e?.period_end, e?.status, scores.length])
   // leaving an open draft: ask whether to keep it for later, delete it, or stay
   const leaving = useRef(false), guard = useRef(false), removeRef = useRef(null)
   useEffect(() => {
@@ -320,8 +374,8 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
     if (local) return
     setSaving('Saving…')
     try {
-      const { deviations, actual, period, comment, checked } = next
-      check(await sb.from('evaluation_scores').update({ deviations, actual: num(actual), period: period || null, comment: comment || null, checked: !!checked, score: lineScore(next) })
+      const { deviations, actual, actual2, period, comment, checked, source } = next
+      check(await sb.from('evaluation_scores').update({ deviations, actual: num(actual), actual2: num(actual2), period: period || null, comment: comment || null, checked: !!checked, source: source || null, score: lineScore(next) })
         .eq('evaluation_id', id).eq('aspect_name', l.aspect_name))
       setSaving('Saved')
     } catch (x) { setSaving(''); ask.alert(x.message) }
@@ -339,7 +393,7 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
   }
   async function submit() {
     if (!e.period_start || !e.period_end) return ask.alert('Choose the evaluation period first.')
-    if (p.done < p.of) return ask.alert('Still to review:\n' + scores.filter((x) => lineScore(x) == null).map((x) => '• ' + x.aspect_name + (x.kind === 'metric' ? ' (type the actual %)' : ' (add deviations or mark No deviations)')).join('\n'))
+    if (p.done < p.of) return ask.alert('Still to review:\n' + scores.filter((x) => lineScore(x) == null).map((x) => '• ' + x.aspect_name + (x.kind === 'metric' ? ' (type the actual %)' : x.kind === 'speed' ? ' (type the average time)' : ' (add deviations or mark No deviations)')).join('\n'))
     if (scores.some((x) => (x.deviations || []).some((d) => !d.note?.trim()))) return ask.alert('Describe every deviation (or remove the empty ones) before submitting.')
     if (!await ask.confirm(`Submit this scorecard with a total of ${p.pct.toFixed(1)}%? After this the store can see it, and only an admin can reopen it.`)) return
     try { check(await sb.rpc('submit_evaluation', { p_id: id })); load() } catch (x) { ask.alert(x.message) }
@@ -417,12 +471,22 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
                 {editable ? (
                   <div className="inline">
                     <label>Actual %<input className={'num' + (l.actual == null || l.actual === '' ? ' needs' : '')} type="number" inputMode="decimal" step="0.1" min="0" max="100" value={l.actual ?? ''}
-                      onChange={(x) => saveLine(l, { actual: x.target.value }, true)} onBlur={(x) => saveLine(l, { actual: x.target.value })} /></label>
+                      onChange={(x) => saveLine(l, { actual: x.target.value, source: null }, true)} onBlur={(x) => saveLine(l, { actual: x.target.value, source: null })} /></label>
                     <label>P&amp;L month<input type="month" value={l.period || ''} onChange={(x) => saveLine(l, { period: x.target.value })} /></label>
                   </div>
                 ) : <p className="metricline"><b>{l.actual != null ? Number(l.actual) + '%' : '—'}</b> vs target {Number(l.target)}%{l.period ? <span className="muted small"> · P&amp;L {D(l.period + '-01').toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}</span> : null}
                   {l.actual != null && Number(l.actual) > Number(l.target) && <span className="down small"> · {(Number(l.actual) - Number(l.target)).toFixed(1)}% over</span>}</p>}
-                {l.actual != null && l.actual !== '' && Number(l.target) - Number(l.actual) > 3 && <p className="notice small">More than 3% under target: check portions.</p>}
+                {isLabor(l) && <ToastNote l={l} tt={toast} editable={editable} kind="labor" onUse={() => { const v = toast && fromToast(l, toast); if (v) saveLine(l, v) }} />}
+                {!isLabor(l) && l.actual != null && l.actual !== '' && Number(l.target) - Number(l.actual) > 3 && <p className="notice small">More than 3% under target: check portions.</p>}
+              </> : l.kind === 'speed' ? <>
+                <p className="small muted rule">Goal {mmss(l.target)} all orders{l.target2 != null ? ` · ${mmss(l.target2)} drive-thru` : ''} · loses {pts} point{pts === 1 ? '' : 's'} per 30 s over · the two are averaged</p>
+                {editable ? (
+                  <div className="inline">
+                    <label>All orders · avg<TimeInput className={l.actual == null || l.actual === '' ? 'needs' : ''} value={l.actual} onSave={(s) => saveLine(l, { actual: s, source: s === Number(l.actual) ? l.source : null })} /></label>
+                    <label>Drive-thru · avg<TimeInput value={l.actual2} onSave={(s) => saveLine(l, { actual2: s, source: s === Number(l.actual2) ? l.source : null })} /></label>
+                  </div>
+                ) : <p className="metricline"><b>{mmss(l.actual)}</b> all orders vs {mmss(l.target)}{l.actual2 != null && <> · <b>{mmss(l.actual2)}</b> drive-thru vs {mmss(l.target2)}</>}</p>}
+                <ToastNote l={l} tt={toast} editable={editable} kind="speed" onUse={() => { const v = toast && fromToast(l, toast); if (v) saveLine(l, v) }} />
               </> : <>
                 <p className="small muted rule">10 if reviewed with no deviations · loses {pts} point{pts === 1 ? '' : 's'} per deviation found</p>
                 {devs.length > 0 && <ol className="devs">{devs.map((d, i) => (
@@ -709,9 +773,10 @@ function Aspects() {
       if (gap !== 0) throw new Error(gap > 0 ? `The weights add up to ${sum}%: ${gap}% is still missing.` : `The weights add up to ${sum}%: ${-gap}% too much.`)
       if (keep.some((r) => !(Number(r.pts_per_unit) > 0))) throw new Error('Points lost must be more than 0.')
       if (keep.some((r) => r.kind === 'metric' && !(Number(r.target) > 0))) throw new Error('Food Cost and Labor need a target.')
+      if (keep.some((r) => r.kind === 'speed' && !(Number(r.target) > 0 && Number(r.target2) > 0))) throw new Error('Speed of Service needs both goals (m:ss).')
       for (const r of rows.filter((r) => r._del && r.id && !r.locked)) check(await sb.from('eval_aspects').update({ active: false }).eq('id', r.id))
       const out = keep.map((r, i) => ({ ...(r.id ? { id: r.id } : {}), name: r.name.trim(), description: r.description || null, weight: Number(r.weight), sort: i + 1,
-        active: r.locked ? true : !!r.active, kind: r.kind || 'deviations', pts_per_unit: Number(r.pts_per_unit), target: r.kind === 'metric' ? Number(r.target) : null }))
+        active: r.locked ? true : !!r.active, kind: r.kind || 'deviations', pts_per_unit: Number(r.pts_per_unit), target: r.kind === 'metric' || r.kind === 'speed' ? Number(r.target) : null, target2: r.kind === 'speed' ? Number(r.target2) : null }))
       const upd = out.filter((r) => r.id), ins = out.filter((r) => !r.id)
       if (upd.length) check(await sb.from('eval_aspects').upsert(upd))
       if (ins.length) check(await sb.from('eval_aspects').insert(ins))
@@ -720,12 +785,12 @@ function Aspects() {
   }
   return (
     <>
-      <p className="muted">Food Cost and Labor % are fixed: change their target, points and weight. The other aspects can be added, removed, reordered and edited. The weights of the active aspects must add up to 100%. Changes apply to new scorecards only.</p>
+      <p className="muted">Food Cost, Labor % and Speed of Service are fixed: change their goals, points and weight. The other aspects can be added, removed, reordered and edited. The weights of the active aspects must add up to 100%. Changes apply to new scorecards only.</p>
       <div className="aspectedit">
         {rows.map((r, i) => r._del ? null : (
           <div key={r.id || 'n' + i} className={'ingcard' + (r.active ? '' : ' muted')}>
             <div className="inline">
-              {r.locked ? <div className="lockedname"><b>{r.name}</b> <span className="role">Fixed · metric</span></div>
+              {r.locked ? <div className="lockedname"><b>{r.name}</b> <span className="role">Fixed · {r.kind === 'speed' ? 'from Toast' : 'metric'}</span></div>
                 : <label style={{ flex: '2 1 200px' }}>Aspect<input value={r.name} onChange={(e) => set(i, 'name', e.target.value)} placeholder="e.g. Drive-thru" /></label>}
               <label>Weight %<input className="num sm" type="number" min="0" max="100" step="any" value={r.weight} onChange={(e) => set(i, 'weight', e.target.value)} /></label>
               {!r.locked && <label className="check"><input type="checkbox" checked={r.active} onChange={(e) => set(i, 'active', e.target.checked)} /> Active</label>}
@@ -735,7 +800,13 @@ function Aspects() {
                 {!r.locked && <button className="small danger" onClick={async () => { if (await ask.confirm(`Remove “${r.name || 'this aspect'}” from new scorecards? Past scorecards keep it.`)) set(i, '_del', true) }} aria-label={'Remove ' + r.name}><Icon name="x" size={16} /></button>}
               </span>
             </div>
-            {r.kind === 'metric' ? (
+            {r.kind === 'speed' ? (
+              <div className="inline">
+                <label>Goal · all orders<TimeInput value={r.target} onSave={(s) => set(i, 'target', s)} /></label>
+                <label>Goal · drive-thru<TimeInput value={r.target2} onSave={(s) => set(i, 'target2', s)} /></label>
+                <label>Points lost per 30 s over<input className="num sm" type="number" min="0" step="0.5" value={r.pts_per_unit} onChange={(e) => set(i, 'pts_per_unit', e.target.value)} /></label>
+              </div>
+            ) : r.kind === 'metric' ? (
               <div className="inline">
                 <label>Target %<input className="num sm" type="number" min="0" max="100" step="0.1" value={r.target ?? ''} onChange={(e) => set(i, 'target', e.target.value)} /></label>
                 <label>Points lost per 1% over target<input className="num sm" type="number" min="0" step="0.5" value={r.pts_per_unit} onChange={(e) => set(i, 'pts_per_unit', e.target.value)} /></label>
@@ -777,7 +848,8 @@ function LogLine({ l, showCard }) {
         <thead><tr><th className="left">Aspect</th><th>Weight</th><th>Score</th><th className="left">Deviations / actual</th></tr></thead>
         <tbody>{(snap.aspects || []).map((a) => (
           <tr key={a.aspect_name}><td className="left">{a.aspect_name}</td><td>{Number(a.weight)}%</td><td>{a.score == null ? '—' : +Number(a.score).toFixed(1)}</td>
-            <td className="left">{a.kind === 'metric' ? (a.actual != null ? Number(a.actual) + '% vs ' + Number(a.target) + '%' : '—')
+            <td className="left">{a.kind === 'speed' ? (a.actual != null ? mmss(a.actual) + ' vs ' + mmss(a.target) + (a.actual2 != null ? ' · drive-thru ' + mmss(a.actual2) + ' vs ' + mmss(a.target2) : '') : '—')
+              : a.kind === 'metric' ? (a.actual != null ? Number(a.actual) + '% vs ' + Number(a.target) + '%' : '—')
               : (a.deviations || []).length ? (a.deviations || []).map((d) => d.note).join(' · ') : 'No deviations'}</td></tr>))}</tbody>
       </table>
       {snap.scorecard?.summary && <p className="small"><b>Summary:</b> {snap.scorecard.summary}</p>}</div>}

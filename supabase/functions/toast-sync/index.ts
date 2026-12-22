@@ -322,6 +322,10 @@ Deno.serve(async (req) => {
       for (let w = 1; w <= 4; w++) push(addDays(todayCT, -7 * w));   // today's forecast first
       for (let i = 0; i <= 7; i++) { const d = addDays(todayCT, i); for (let w = 1; w <= 4; w++) push(addDays(d, -7 * w)) }
       for (let i = 0; i <= 7; i++) { const ly = addDays(todayCT, i - 364); push(ly); for (let w = 1; w <= 4; w++) push(addDays(ly, -7 * w)) }
+      // then every day of this month and the two before, for the store scorecards (Labor %, ticket times)
+      const m0 = todayCT.slice(0, 8) + "01";
+      const scStart = new Date(Date.parse(m0 + "T12:00:00Z")); scStart.setUTCMonth(scStart.getUTCMonth() - 2);
+      for (let d = addDays(todayCT, -1); d >= scStart.toISOString().slice(0, 10); d = addDays(d, -1)) push(d);
       const { data: stores } = await admin.from("stores").select("code,toast_guid,toast_synced_at").not("toast_guid", "is", null);
       // store details (address, hours, phone…) once a day
       const stale = (stores || []).filter((s: any) => !s.toast_synced_at || Date.now() - Date.parse(s.toast_synced_at) > 20 * 3600e3).slice(0, 3);
