@@ -2,6 +2,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { sb, check } from '../lib.js'
 import { replay, nextDrop, liveFactor, demand, simulateDay } from './fryLogic.js'
+import { v2Cfg, forecast2, decide2, nextDrop2, simulateDay2, scoreDrops, summary, levelOf, V2_LEVELS, V2_DEFAULTS } from './fryEngine2.js'
 import Icon from '../Icon.jsx'
 
 const TZ = 'America/Chicago'
@@ -60,6 +61,39 @@ function useHistory(st, P) {
   }
   useEffect(() => { load() }, [st?.code, P.all.join()])
   return { rows, have, load, err }
+}
+
+// order by order history of the same weekday in the last `weeks` weeks (for the new engine's forecast)
+function useOrderHistory(st, date, weeks, map) {
+  const [days, setDays] = useState(null)
+  useEffect(() => {
+    if (!st) return
+    let gone = false
+    setDays(null)
+    ;(async () => {
+      const dates = Array.from({ length: weeks }, (_, i) => addDays(date, -7 * (i + 1)))
+      const { data: have } = await sb.from('toast_order_days').select('business_date').eq('store_code', st.code).in('business_date', dates)
+      const ok = new Set((have || []).map((x) => x.business_date))
+      const lines = []
+      for (let page = 0; page < 40; page++) {
+        const { data, error } = await sb.from('toast_order_lines').select('business_date,order_guid,t,item_name,qty').eq('store_code', st.code).in('business_date', [...ok]).range(page * 1000, page * 1000 + 999)
+        if (error || !data) break
+        lines.push(...data); if (data.length < 1000) break
+      }
+      const per = {}
+      for (const l of lines) {
+        const it = map[l.item_name]; const pc = it ? Number(l.qty) * Number(it.pieces || 0) : 0
+        const k = l.business_date + '|' + l.order_guid
+        per[k] ||= { d: l.business_date, t: Date.parse(l.t), n: 0 }
+        per[k].t = Math.min(per[k].t, Date.parse(l.t)); per[k].n += pc
+      }
+      const byDay = {}
+      for (const o of Object.values(per)) if (o.n > 0) (byDay[o.d] ||= []).push({ m: (o.t - dayStartMs(o.d)) / MS, n: o.n })
+      if (!gone) setDays(dates.map((d, i) => ({ d, weeksAgo: i + 1, orders: byDay[d] || [] })).filter((x) => ok.has(x.d)))
+    })()
+    return () => { gone = true }
+  }, [st?.code, date, weeks, Object.keys(map).length])
+  return days
 }
 
 // forecast per hour (pieces and fry portions): last 4 same weekdays weighted 4-3-2-1, plus 20% last year scaled by trend
@@ -249,6 +283,7 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
   const [q, setQ] = useState('')
   const [m, setM] = useState(null)
   const [busy, setBusy] = useState('')
+  const c2 = v2Cfg(c)
   useEffect(() => { (async () => {
     const { data, error } = await sb.rpc('fry_item_totals', { p_from: addDays(today(), -35) })
     if (error) { setM({ err: error.message }); setSold([]); return }
@@ -267,16 +302,20 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
       const num = (v) => v === '' || v == null ? null : Number(v)
       const keys = ['chicken_cook', 'chicken_hold', 'chicken_overlap', 'chicken_min', 'chicken_max', 'chicken_before', 'chicken_trigger', 'chicken_fryers', 'chicken_baskets',
         'fries_cook', 'fries_hold', 'fries_overlap', 'fries_min', 'fries_per_basket', 'fries_trigger', 'fries_fryers', 'fries_baskets', 'handling', 'drop_gap', 'confirm_grace',
-        'live_window', 'live_warmup', 'live_up', 'live_down', 'live_floor', 'live_cap', 'live_min_expected', 'fc_w1', 'fc_w2', 'fc_w3', 'fc_w4', 'fc_ly']
+        'live_window', 'live_warmup', 'live_up', 'live_down', 'live_floor', 'live_cap', 'live_min_expected', 'fc_w1', 'fc_w2', 'fc_w3', 'fc_w4', 'fc_ly',
+        'v2_z', 'v2_cover', 'v2_gap', 'v2_slots', 'v2_weeks', 'v2_halflife', 'v2_big', 'v2_big_pct', 'v2_smooth', 'v2_phi']
       const req = { chicken_trigger: 50, fries_trigger: 50, chicken_fryers: 1, chicken_baskets: 2, fries_fryers: 1, fries_baskets: 2, confirm_grace: 2, live_window: 60, live_warmup: 20, live_up: 60,
-        live_down: 60, live_floor: 60, live_cap: 160, live_min_expected: 6, fc_w1: 4, fc_w2: 3, fc_w3: 2, fc_w4: 1, fc_ly: 20 }
-      const row = { id: 1, chicken_skip_small: c.chicken_skip_small !== false }
+        live_down: 60, live_floor: 60, live_cap: 160, live_min_expected: 6, fc_w1: 4, fc_w2: 3, fc_w3: 2, fc_w4: 1, fc_ly: 20,
+        v2_z: V2_DEFAULTS.z, v2_cover: V2_DEFAULTS.cover, v2_gap: V2_DEFAULTS.gap, v2_slots: V2_DEFAULTS.slots, v2_weeks: V2_DEFAULTS.weeks, v2_halflife: V2_DEFAULTS.halflife,
+        v2_big: V2_DEFAULTS.big, v2_big_pct: V2_DEFAULTS.bigPct, v2_smooth: V2_DEFAULTS.smooth, v2_phi: V2_DEFAULTS.phi }
+      const row = { id: 1, chicken_skip_small: c.chicken_skip_small !== false, v2_mode: ['off', 'shadow', 'live'].includes(c.v2_mode) ? c.v2_mode : 'shadow' }
       for (const k of keys) row[k] = num(c[k]) ?? req[k] ?? null
       // allowed ranges, so a typo can't break the plan (e.g. Highest below 100%)
       const RANGE = { chicken_cook: [1, 20], chicken_hold: [5, 60], chicken_overlap: [0, 90], chicken_min: [1, 20], chicken_max: [1, 60], chicken_before: [0, 30], chicken_trigger: [10, 100],
         chicken_fryers: [1, 6], chicken_baskets: [1, 4], fries_cook: [1, 15], fries_hold: [2, 30], fries_overlap: [0, 90], fries_min: [1, 20], fries_trigger: [10, 100], handling: [0, 5],
         drop_gap: [0, 30], confirm_grace: [0, 10], live_window: [10, 240], live_warmup: [0, 120], live_up: [0, 100], live_down: [0, 100], live_floor: [10, 100], live_cap: [100, 300],
-        live_min_expected: [1, 50], fc_w1: [0, 10], fc_w2: [0, 10], fc_w3: [0, 10], fc_w4: [0, 10], fc_ly: [0, 50] }
+        live_min_expected: [1, 50], fc_w1: [0, 10], fc_w2: [0, 10], fc_w3: [0, 10], fc_w4: [0, 10], fc_ly: [0, 50],
+        v2_z: [0, 4], v2_cover: [0, 30], v2_gap: [0, 30], v2_slots: [1, 4], v2_weeks: [2, 12], v2_halflife: [1, 12], v2_big: [1, 40], v2_big_pct: [0, 100], v2_smooth: [0, 120], v2_phi: [1, 15] }
       const bad = []
       for (const [k, [lo, hi]] of Object.entries(RANGE)) if (row[k] != null && (row[k] < lo || row[k] > hi)) bad.push(`${k.replace(/_/g, ' ')}: ${lo}–${hi}`)
       if (row.fc_w1 + row.fc_w2 + row.fc_w3 + row.fc_w4 <= 0) bad.push('at least one week needs weight')
@@ -335,14 +374,56 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
     <section>
       <h2 className="settingstitle"><Icon name="settings" size={24} /> Settings</h2>
       {m && <p className={m.err ? 'error' : 'ok'}>{m.err || m.ok}</p>}
+      <h3 className="sethead">1 · How the station decides</h3>
+      <div className="plcard">
+        <div className="plcardhead"><div><h3>Chicken engine</h3><span className="muted small">Which engine tells the cook when and how much chicken to drop. Fries always use the current engine.</span></div></div>
+        <div className="detailsbody">
+          <div className="enginepick">
+            {[['off', 'Current engine only', 'Drops when the warmer is running low against the hourly forecast and today\'s sales.'],
+              ['shadow', 'Current engine + new one in the background', 'The station follows the current engine. The new one shows what it would do next to it, and the Accuracy Test compares both. Nothing changes for the cook.'],
+              ['live', 'New engine drives the station', 'The station follows the new engine. The current one is shown next to it for comparison.']].map(([v, t1, t2]) => (
+              <label key={v} className={'engineopt' + (c2.mode === v ? ' on' : '')}><input type="radio" name="v2mode" checked={c2.mode === v} onChange={() => setC({ ...c, v2_mode: v })} />
+                <span><b>{t1}</b><small>{t2}</small></span></label>))}
+          </div>
+          {c2.mode === 'live' && cfg.v2_mode !== 'live' && <p className="notice small">Saving this switches the chicken at every store to the new engine.</p>}
+        </div>
+      </div>
+
+      <div className="plcard">
+        <div className="plcardhead"><div><h3>Safety buffer <span className="tag beta">new engine</span></h3><span className="muted small">Extra chicken kept ready for sales above the forecast. More buffer: fewer customers wait, more chicken thrown away.</span></div></div>
+        <div className="detailsbody">
+          <div className="knob">
+            <span className="knobend">Less waste</span>
+            <input type="range" min="0.5" max="2" step="0.25" value={c2.z} onChange={(e) => setC({ ...c, v2_z: e.target.value })} aria-label="Safety buffer" />
+            <span className="knobend">Fewer waits</span>
+          </div>
+          <div className="knobread">
+            <div><span>Buffer</span><b>{Number(c2.z).toFixed(2)}</b></div>
+            <div><span>Orders waiting over 2 min</span><b>≈ {Math.round(levelOf(c2.z).wait)}%</b><small>1 in {Math.max(1, Math.round(100 / levelOf(c2.z).wait))}</small></div>
+            <div><span>Chicken thrown away</span><b>≈ {Math.round(levelOf(c2.z).waste)}%</b><small>of what is cooked</small></div>
+          </div>
+          <div className="scroll"><table className="grid pltable knobtable">
+            <thead><tr><th className="left">Buffer</th>{V2_LEVELS.map((l) => <th key={l.z} className={l.z === Number(c2.z) ? 'on' : ''}>{l.z}</th>)}</tr></thead>
+            <tbody>
+              <tr><td className="left">Wait over 2 min</td>{V2_LEVELS.map((l) => <td key={l.z} className={l.z === Number(c2.z) ? 'on' : ''}>{l.wait}%</td>)}</tr>
+              <tr><td className="left">Thrown away</td>{V2_LEVELS.map((l) => <td key={l.z} className={l.z === Number(c2.z) ? 'on' : ''}>{l.waste}%</td>)}</tr>
+            </tbody></table></div>
+          <p className="muted small">Measured at Ryan St over Nov 21 – Dec 20, 2026 with the kitchen below. A busier store throws away less at the same buffer. Check any day in the Accuracy Test.</p>
+        </div>
+      </div>
+
+      <h3 className="sethead">2 · The kitchen</h3>
       <div className="frygrid">
         <div className="plcard">
-          <div className="plcardhead"><div><h3>Chicken</h3><span className="muted small">A new drop is ready every {Math.round(cad(c.chicken_hold, c.chicken_overlap))} min</span></div></div>
+          <div className="plcardhead"><div><h3>Chicken</h3><span className="muted small">The fryer and the warmer, used by both engines</span></div></div>
           <div className="detailsbody"><div className="detailgrid">
-            {field('chicken_cook', 'Cook time', 'min')}{field('chicken_hold', 'Max hold time', 'min')}
-            {field('chicken_overlap', 'Overlap', '%')}{field('handling', 'Carry to warmer (added to hold)', 'min')}
-            {field('chicken_before', 'Replace before it expires', 'min')}{field('chicken_trigger', 'Replace when sold', '%')}{field('chicken_min', 'Smallest drop', 'pcs')}<label className="chk"><input type="checkbox" checked={c.chicken_skip_small !== false} onChange={(e) => setC({ ...c, chicken_skip_small: e.target.checked })} /> Skip smaller drops (off: round up)</label>{field('chicken_fryers', 'Fryers', '')}{field('chicken_baskets', 'Baskets per fryer', '')}{field('chicken_max', 'Pieces per basket', 'pcs')}
-          </div></div>
+            {field('chicken_cook', 'Cook time', 'min')}{field('handling', 'Carry to warmer', 'min')}
+            {field('chicken_hold', 'Max hold time', 'min')}{field('chicken_min', 'Smallest drop', 'pcs')}
+            {field('chicken_fryers', 'Fryers', '')}{field('chicken_baskets', 'Baskets per fryer', '')}
+            {field('chicken_max', 'Pieces per basket', 'pcs')}{field('confirm_grace', 'Cooked not tapped: in the warmer after', 'min')}
+            <label className="chk"><input type="checkbox" checked={c.chicken_skip_small !== false} onChange={(e) => setC({ ...c, chicken_skip_small: e.target.checked })} /> Skip drops below the smallest (off: round up)</label>
+          </div>
+          <p className="muted small">Chicken is ready {Number(c.chicken_cook || 0) + Number(c.handling || 0)} min after the drop and thrown away {c.chicken_hold} min after that. Biggest drop: {Number(c.chicken_fryers || 1) * Number(c.chicken_baskets || 2) * Number(c.chicken_max || 0) || '—'} pcs.</p></div>
         </div>
         <div className="plcard">
           <div className="plcardhead"><div><h3>Fries</h3><span className="muted small">A new drop is ready every {Math.round(cad(c.fries_hold, c.fries_overlap))} min</span></div></div>
@@ -353,29 +434,55 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
           </div></div>
         </div>
       </div>
-      <div className="frygrid">
-        <div className="plcard">
-          <div className="plcardhead"><div><h3>Live adjustment</h3><span className="muted small">How fast the plan follows today's sales when they run above or below the forecast</span></div></div>
-          <div className="detailsbody"><div className="detailgrid">
+
+      <h3 className="sethead">3 · Fine tuning</h3>
+      <details className="plcard setfold" open={c2.mode !== 'off'}>
+        <summary><b>New engine</b> <span className="muted small">· forecast and timing</span></summary>
+        <div className="detailsbody">
+          <h4 className="itemgroup">Forecast</h4>
+          <div className="detailgrid">
+            {field('v2_weeks', 'Same weekday of the last', 'weeks')}{field('v2_halflife', 'A week counts half as much every', 'weeks')}
+            {field('v2_big', 'Big orders: count in full up to', 'pcs')}{field('v2_big_pct', 'and above that', '%')}
+            {field('v2_smooth', 'Smooth the curve over', '± min')}
+          </div>
+          <p className="muted small">Each past order is counted where it happened, so the forecast follows the real shape of the day. A 40-piece order counts {Number(c2.big)} + {Math.round((c2.bigPct / 100) * Math.max(0, 40 - c2.big))} at its minute; the rest is spread over the day. Days far below the others (closed, holidays) are left out.</p>
+          <h4 className="itemgroup">Timing</h4>
+          <div className="detailgrid">
+            {field('v2_cover', 'Cover sales for', 'min after ready')}{field('v2_gap', 'Min time between drops', 'min')}
+            {field('v2_slots', 'Batches in the warmer at once', 'max')}{field('v2_phi', 'Sales variability', '')}
+          </div>
+          <p className="muted small">The engine looks at the warmer when a drop made now would be ready. If it would hold less than the sales of the next {c2.cover} min plus the buffer, it asks for a drop. Defaults: {V2_DEFAULTS.weeks} weeks · {V2_DEFAULTS.halflife} · {V2_DEFAULTS.big} pcs + {V2_DEFAULTS.bigPct}% · ±{V2_DEFAULTS.smooth} min · {V2_DEFAULTS.cover} min · {V2_DEFAULTS.gap} min · {V2_DEFAULTS.slots} batches · {V2_DEFAULTS.phi}.</p>
+        </div>
+      </details>
+      <details className="plcard setfold" open={c2.mode === 'off'}>
+        <summary><b>Current engine</b> <span className="muted small">· drop rules, live adjustment and forecast</span></summary>
+        <div className="detailsbody">
+          <h4 className="itemgroup">When to replace</h4>
+          <div className="detailgrid">
+            {field('chicken_overlap', 'Overlap', '%')}{field('chicken_before', 'Replace before it expires', 'min')}
+            {field('chicken_trigger', 'Replace when sold', '%')}{field('drop_gap', 'Min time between drops', 'min')}
+          </div>
+          <p className="muted small">A new chicken drop is ready every {Math.round(cad(c.chicken_hold, c.chicken_overlap))} min. Min time between drops empty = a quarter of the hold time.</p>
+          <h4 className="itemgroup">Live adjustment</h4>
+          <div className="detailgrid">
             {field('live_window', 'Looks at the last', 'min of sales')}{field('live_warmup', 'Starts adjusting after opening', 'min')}
             {field('live_up', 'Selling above: follow', '% of the gap')}{field('live_down', 'Selling below: follow', '% of the gap')}
             {field('live_floor', 'Lowest', '% of forecast')}{field('live_cap', 'Highest', '% of forecast')}
             {field('live_min_expected', 'Adjust only once it expected', 'pcs')}
           </div>
-          <p className="muted small">Example: forecast 100, selling 50 (−50%). Follow 60% → plans 70. Follow 100% → plans 50. Never below the lowest or above the highest.</p></div>
-        </div>
-        <div className="plcard">
-          <div className="plcardhead"><div><h3>Forecast and drops</h3><span className="muted small">The base forecast: the same weekday of the last 4 weeks, plus last year</span></div></div>
-          <div className="detailsbody"><div className="detailgrid">
+          <p className="muted small">Example: forecast 100, selling 50 (−50%). Follow 60% → plans 70. Follow 100% → plans 50.</p>
+          <h4 className="itemgroup">Hourly forecast</h4>
+          <div className="detailgrid">
             {field('fc_w1', 'Weight · last week', '')}{field('fc_w2', 'Weight · 2 weeks ago', '')}
             {field('fc_w3', 'Weight · 3 weeks ago', '')}{field('fc_w4', 'Weight · 4 weeks ago', '')}
-            {field('fc_ly', 'Same day last year', '%')}{field('drop_gap', 'Min time between drops', 'min')}
-            {field('confirm_grace', "Cooked not tapped: in the warmer after", 'min')}
+            {field('fc_ly', 'Same day last year', '%')}
           </div>
-          <p className="muted small">Weights 4-3-2-1 = 40%, 30%, 20%, 10%. 0 leaves a week out. Min time between drops empty = a quarter of the hold time.</p></div>
+          <p className="muted small">Weights 4-3-2-1 = 40%, 30%, 20%, 10%. 0 leaves a week out. Also used for fries, the Plan tab, and by the new engine when a store has no order history.</p>
         </div>
-      </div>
-      <div className="actions"><button className="primary" onClick={saveCfg}>Save frying settings</button></div>
+      </details>
+      <div className="actions setsave"><button className="primary" onClick={saveCfg}>Save frying settings</button></div>
+
+      <h3 className="sethead">4 · Menu and hours</h3>
 
       <div className="plcard">
         <div className="plcardhead"><div><h3>Items</h3><span className="muted small">Chicken tenders and fry portions in one of each menu item. Spice levels and other add-ons don't count.</span></div>
@@ -431,6 +538,9 @@ function Station({ ref_, cfg, map }) {
   const date = today()
   const P = useMemo(() => plan(date), [date])
   const { rows, have } = useHistory(st, P)
+  const c2 = v2Cfg(cfg)
+  const hist2 = useOrderHistory(st, date, c2.weeks, map)
+  const f2 = useMemo(() => (hist2 && hist2.length ? forecast2(hist2, c2) : null), [hist2, JSON.stringify(c2)])
   const [events, setEvents] = useState([])
   const [live, setLive] = useState(null)
   const [now, setNow] = useState(Date.now())
@@ -492,12 +602,25 @@ function Station({ ref_, cfg, map }) {
     const rate = (T) => rate0(T) * lf.factor
     const evs = events.filter((e) => e.kind === kind)
     const state = replay({ events: evs, orders, now, ...C })
-    const nd = nextDrop({ state, now, cfg: C, rate, openAt, closeAt })
-    return { C, hourly, orders, rate0, rate, lf, evs, state, nd }
+    let nd = nextDrop({ state, now, cfg: C, rate, openAt, closeAt })
+    let v2 = null, v1 = null
+    if (kind === 'chicken' && c2.mode !== 'off') {
+      const rate2 = (T) => (T < openAt || T >= closeAt) ? 0 : f2 ? (f2[Math.floor((T - d0) / MS)] || 0) : rate0(T)
+      const lastDrop = evs.filter((e) => e.type === 'drop').reduce((a, e) => Math.max(a, e.t), 0)
+      const args = { now, batches: state.batches, owed: state.owed, rate: rate2, c: c2, openAt, closeAt, lastDrop }
+      const d = decide2(args)
+      const nx = d.qty > 0 || d.done ? d : nextDrop2(args)
+      v2 = { d, nx, rate2, noHist: !f2 }
+      if (c2.mode === 'live') {
+        v1 = nd
+        nd = d.done ? { done: true } : d.qty > 0 ? { at: now, qty: d.qty, why: 'v2', d } : nx.at ? { at: nx.at, qty: 0, why: 'v2', d: nx, later: nx.qty } : { at: null, qty: 0, why: 'v2', d }
+      }
+    }
+    return { C, hourly, orders, rate0, rate, lf, evs, state, nd, v2, v1 }
   }
 
   const panel = (kind) => {
-    const { C, lf, evs, state, nd, rate, hourly, orders } = calc(kind)
+    const { C, lf, evs, state, nd, rate, hourly, orders, v2, v1 } = calc(kind)
     const unit = kind === 'chicken' ? 'pcs' : 'portions'
     const lead = (C.cook + C.handling) * MS
     const active = state.batches.filter((b) => b.left > 0 || b.ready > now)
@@ -526,7 +649,9 @@ function Station({ ref_, cfg, map }) {
     const status = alerts.some((a) => a.c === 'bad') ? 'bad' : alerts.length ? 'warn' : 'ok'
     const pct = lf.ratio ? Math.round((lf.ratio - 1) * 100) : null
     const reason = { sold: `Batch ${nd.oldest?.slot || ''} is ${nd.soldPct ?? C.trigger}% sold (replace at ${C.trigger}%)`, time: nd.oldest ? `Batch ${nd.oldest.slot} has ${Math.round(C.before || C.cook + C.handling)} min left; the new one is ready as it expires` : 'Second batch for the warmer',
-      late: 'The drop is late', short: 'The warmer runs out before the next batch', open: 'First drop of the day' }[nd.why] || ''
+      late: 'The drop is late', short: 'The warmer runs out before the next batch', open: 'First drop of the day',
+      v2: nd.d ? `When it is ready the warmer would have ${Math.round(nd.d.stockR)}; needed ${Math.round(nd.d.target)} (next ${c2.cover} min ${Math.round(nd.d.forecast)} + buffer ${Math.round(nd.d.buffer)})` : '' }[nd.why] || ''
+    const v2why = { covered: 'the warmer covers it', full: `the warmer already has ${c2.slots} batches`, gap: `less than ${c2.gap} min since the last drop`, small: `less than ${C.min} needed` }
     return (
       <div className={'stpanel ' + status} key={kind}>
         <div className="sthead">
@@ -550,7 +675,7 @@ function Station({ ref_, cfg, map }) {
               {nd.qty > 0
                 ? <><div className="stwhen"><span>Next drop</span><b>{due <= 30e3 ? 'NOW' : clockMs(nd.at)}</b>{due > 30e3 && <small>in {mmss(due)}</small>}</div>
                   <p className="muted small" style={{ margin: 0 }}>{reason}</p></>
-                : <div className="stwhen"><span>Next drop</span><b>Not needed yet</b></div>}
+                : <div className="stwhen"><span>Next drop</span><b>{nd.why === 'v2' && nd.at ? '≈ ' + clockMs(nd.at) : 'Not needed yet'}</b>{nd.why === 'v2' && nd.later ? <small>about {nd.later} {unit}</small> : null}</div>}
               <div className="stqty">
                 <button onClick={() => setAdj({ ...adj, [kind]: Math.max(0, qty - 1) })} aria-label="One less">−</button>
                 <div><b>{qty}</b><small>{unit}</small></div>
@@ -563,6 +688,22 @@ function Station({ ref_, cfg, map }) {
               <button className="primary stdrop" disabled={qty <= 0} onClick={() => record(kind, 'drop', qty)}>Drop {qty} {unit}</button>
             </>}
         </div>
+
+        {v2 && (c2.mode === 'shadow' ? (
+          <div className="stv2">
+            <div className="row" style={{ justifyContent: 'space-between' }}><b>New engine</b><span className="tag beta">shadow · not used</span></div>
+            {v2.noHist ? <p className="muted small">No order history for this weekday yet: using the hourly forecast.</p> : null}
+            {v2.d.done ? <p className="muted small">No more drops today.</p>
+              : v2.d.qty > 0 ? <p><b>Would drop {v2.d.qty} {unit} now</b> <span className="muted small">· {v2.d.why === 'short' ? 'orders waiting or running out' : 'the warmer would be below what it needs'}</span></p>
+              : v2.nx.at ? <p><b>Next drop ≈ {clockMs(v2.nx.at)}, about {v2.nx.qty} {unit}</b> <span className="muted small">· now {v2why[v2.d.why] || 'covered'}</span></p>
+              : <p><b>No drop needed in the next 90 min</b></p>}
+            {!v2.d.done && v2.d.target != null && <p className="muted small" style={{ margin: 0 }}>When a drop now is ready ({clockMs(v2.d.ready)}): warmer {Math.round(v2.d.stockR)} · needed {Math.round(v2.d.target)} = next {c2.cover} min {Math.round(v2.d.forecast)}{v2.d.shortR > 0.5 ? ` + owed ${Math.round(v2.d.shortR)}` : ''} + buffer {Math.round(v2.d.buffer)}</p>}
+          </div>)
+          : v1 && (
+          <div className="stv2">
+            <div className="row" style={{ justifyContent: 'space-between' }}><b>Previous engine</b><span className="tag beta">for comparison</span></div>
+            {v1.done ? <p className="muted small">No more drops today.</p> : v1.qty > 0 ? <p>Would drop <b>{v1.qty} {unit}</b> at {clockMs(v1.at)}</p> : <p className="muted small">No drop needed yet.</p>}
+          </div>))}
 
         <div className="stslots">
           {active.sort((a, b) => a.drop - b.drop).map((b) => {
@@ -666,6 +807,20 @@ function Station({ ref_, cfg, map }) {
 }
 
 // ---------- Accuracy Test: the day as if the cook did exactly what the station asked ----------
+function EngineCompare({ cmp, c2 }) {
+  const rowsE = [['Current engine', cmp.v1, cmp.v1drops], ['New engine', cmp.v2, cmp.v2.drops]]
+  const f = (x, d = 1) => (x == null ? '—' : x.toFixed(d))
+  return (
+    <div className="plcard">
+      <div className="plcardhead"><div><h3>Current vs new engine</h3>
+        <span className="muted small">Same day, same orders, counted the same way (ready {c2.cook + c2.handling} min after the drop, thrown away after {c2.hold} min). New engine at buffer {c2.z}{cmp.noHist ? ' · no order history for this weekday: hourly forecast used' : ''}.</span></div></div>
+      <div className="scroll"><table className="grid pltable">
+        <thead><tr><th>Engine</th><th>Drops</th><th>Produced</th><th>Thrown away</th><th>Waste %</th><th>Waited over 2 min</th><th>Served at once</th><th>Avg wait</th></tr></thead>
+        <tbody>{rowsE.map(([n, s, d]) => <tr key={n}><td><b>{n}</b></td><td>{d}</td><td>{Math.round(s.made)}</td><td>{Math.round(s.waste)}</td><td>{f(s.wastePct)}%</td><td>{f(s.over2)}%</td><td>{f(s.atOnce)}%</td><td>{f(s.avgWait)} min</td></tr>)}</tbody>
+      </table></div>
+    </div>)
+}
+
 function Accuracy({ ref_, cfg, map }) {
   const linked = ref_.stores.filter((s) => s.toast_guid && s.active)
   const [store, setStore] = useState(() => { try { return localStorage.getItem('fryStore') || '' } catch { return '' } })
@@ -673,6 +828,8 @@ function Accuracy({ ref_, cfg, map }) {
   const st = linked.find((s) => s.code === store) || linked[0]
   const P = useMemo(() => plan(date), [date])
   const { rows, have } = useHistory(st, P)
+  const c2 = v2Cfg(cfg)
+  const hist2 = useOrderHistory(st, date, c2.weeks, map)
   const [live, setLive] = useState(null)
   const [now, setNow] = useState(Date.now())
   const [labels, setLabels] = useState(() => { try { return localStorage.getItem('fryAccLabels') !== '0' } catch { return true } })
@@ -699,8 +856,18 @@ function Accuracy({ ref_, cfg, map }) {
     const rate0 = (T) => (T < openAt || T >= d0 + closeMin * MS) ? 0 : (fc[hourOf(T)] || 0) / 60
     const orders = live.orders.map((o) => ({ t: o.t, n: o.pc })).filter((o) => o.n > 0)
     const r = simulateDay({ orders, cfg: chickenCfg(cfg), rate0, openAt, closeAt, endAt: d0 + closeMin * MS, partial: date === today() })
-    return { ...r, openAt, closeAt, partial: date === today() }
-  }, [rows, have, live, cfg, map, st?.code, date, now])
+    // both engines counted the same way, order by order (whole days only)
+    let cmp = null
+    if (date !== today() && hist2) {
+      const f2 = hist2.length ? forecast2(hist2, c2) : null
+      const endAt = d0 + closeMin * MS
+      const rate2 = (T) => (T < openAt || T >= endAt) ? 0 : f2 ? (f2[Math.floor((T - d0) / MS)] || 0) : rate0(T)
+      const one = summary(scoreDrops({ orders, drops: r.drops, c: c2 }))
+      const s2 = simulateDay2({ orders, rate: rate2, c: c2, openAt, closeAt: endAt })
+      cmp = { v1: one, v2: { ...summary(s2), drops: s2.drops.length }, v1drops: r.drops.length, noHist: !f2 }
+    }
+    return { ...r, openAt, closeAt, partial: date === today(), cmp }
+  }, [rows, have, live, cfg, map, st?.code, date, now, hist2])
 
   if (!linked.length) return <p className="notice">Link the stores to Toast first (menu → Integrations).</p>
   const noHist = rows && !P.recent.some((x) => have.has(x.d))
@@ -756,6 +923,7 @@ function Accuracy({ ref_, cfg, map }) {
           <div className="plstat"><span>Thrown away</span><b className={made && thrown / made > 0.05 ? 'bad' : ''}>{thrown}</b><small>{made ? ((100 * thrown) / made).toFixed(1) : 0}% of produced</small></div>
           <div className="plstat"><span>Served at once</span><b className={svc.atOnce != null && svc.atOnce < 90 ? 'bad' : ''}>{svc.atOnce ?? '—'}%</b><small>of {svc.n} orders · {svc.over2}% waited over 2 min · avg wait {svc.avg} min when waiting</small></div>
         </div>
+        {result.cmp && <EngineCompare cmp={result.cmp} c2={c2} />}
         {group ? <AccChart G={grouped} step={stepLabel} labels={labels} /> : <BatchChart PB={PB} labels={labels} />}
         {group ? (
         <div className="plcard">

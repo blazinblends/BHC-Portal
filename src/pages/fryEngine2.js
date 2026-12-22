@@ -1,0 +1,159 @@
+// New fry engine (v2): smoothed order-level forecast + inventory-based drops with a safety buffer.
+// Chicken only. Times in ms; rates in pieces per minute.
+//
+// Forecast (Layer 0 + Layer 1): the same weekday of the last N weeks, newest weighing most
+// (weight halves every `halflife` weeks). Each order counts in full up to `big` pieces and
+// `bigPct`% above that; the trimmed part is added back spread over the day. Weeks far below
+// the others (closures, holidays) are left out. The curve is smoothed ±`smooth` minutes.
+//
+// Decision: at any minute, project the warmer to the moment a batch dropped now would be ready
+// (cook + carry), then drop if the usable stock then is below
+//   target = what is still owed + expected sales over the next `cover` minutes
+//            + buffer × √(variability × expected sales until then)
+// `buffer` is the service knob: higher = fewer customers wait, more chicken thrown away.
+// At most `slots` batches with chicken in the warmer, at least `gap` minutes between drops,
+// smallest drop `min` (skipped unless orders are waiting), at most baskets × pieces per basket.
+const MIN = 60e3
+
+export const V2_DEFAULTS = { mode: 'shadow', z: 1.5, cover: 5, gap: 4, slots: 2, weeks: 8, halflife: 3, big: 4, bigPct: 20, smooth: 45, phi: 4.9 }
+
+export const v2Cfg = (cfg) => ({
+  mode: cfg.v2_mode || V2_DEFAULTS.mode,
+  z: num(cfg.v2_z, V2_DEFAULTS.z), cover: num(cfg.v2_cover, V2_DEFAULTS.cover), gap: num(cfg.v2_gap, V2_DEFAULTS.gap),
+  slots: num(cfg.v2_slots, V2_DEFAULTS.slots), weeks: num(cfg.v2_weeks, V2_DEFAULTS.weeks), halflife: num(cfg.v2_halflife, V2_DEFAULTS.halflife),
+  big: num(cfg.v2_big, V2_DEFAULTS.big), bigPct: num(cfg.v2_big_pct, V2_DEFAULTS.bigPct), smooth: num(cfg.v2_smooth, V2_DEFAULTS.smooth), phi: num(cfg.v2_phi, V2_DEFAULTS.phi),
+  cook: num(cfg.chicken_cook, 7), handling: num(cfg.handling, 1), hold: num(cfg.chicken_hold, 20), min: num(cfg.chicken_min, 3),
+  cap: num(cfg.chicken_max, 20) * num(cfg.chicken_fryers, 1) * num(cfg.chicken_baskets, 2),
+})
+function num(v, d) { const x = Number(v); return v === '' || v == null || !isFinite(x) ? d : x }
+
+// Service levels measured at Ryan St (Nov 21–Dec 20 2026 test month, cover 5 min, 2 batches):
+// buffer → share of orders waiting over 2 min, share of cooked chicken thrown away.
+export const V2_LEVELS = [
+  { z: 0.5, wait: 19, waste: 16 }, { z: 0.75, wait: 14, waste: 20 }, { z: 1, wait: 10, waste: 23 },
+  { z: 1.25, wait: 7, waste: 27 }, { z: 1.5, wait: 5, waste: 31 }, { z: 1.75, wait: 3, waste: 35 }, { z: 2, wait: 2.4, waste: 39 },
+]
+export function levelOf(z) {
+  const L = V2_LEVELS
+  if (z <= L[0].z) return L[0]
+  for (let i = 0; i + 1 < L.length; i++) if (z <= L[i + 1].z) { const f = (z - L[i].z) / (L[i + 1].z - L[i].z); return { z, wait: L[i].wait + f * (L[i + 1].wait - L[i].wait), waste: L[i].waste + f * (L[i + 1].waste - L[i].waste) } }
+  return L[L.length - 1]
+}
+
+// days: [{ weeksAgo, orders: [{ m: minutes since that day's midnight, n: pieces }] }]
+// returns pieces per minute for each minute 0…48h after that day's midnight, or null without history
+export function forecast2(days, c) {
+  const B = 5, NB = (48 * 60) / B
+  const totals = days.map((d) => d.orders.reduce((a, o) => a + o.n, 0))
+  const sorted = [...totals].filter((x) => x > 0).sort((a, b) => a - b)
+  const median = sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0
+  const reg = new Float64Array(NB)
+  let extra = 0, ws = 0
+  days.forEach((d, i) => {
+    if (!totals[i] || totals[i] < 0.4 * median) return            // closed or a very unusual day: leave it out
+    const w = 2 ** (-(d.weeksAgo - 1) / c.halflife)
+    ws += w
+    for (const o of d.orders) {
+      const b = Math.floor(o.m / B); if (b < 0 || b >= NB) continue
+      const kept = Math.min(o.n, c.big) + (c.bigPct / 100) * Math.max(0, o.n - c.big)
+      reg[b] += w * kept; extra += w * (o.n - kept)
+    }
+  })
+  if (!ws) return null
+  const rs = reg.reduce((a, v) => a + v, 0) || 1
+  const base = Array.from(reg, (v) => (v + (extra * v) / rs) / ws)
+  const k = Math.round(c.smooth / B), out = new Float64Array(NB)
+  for (let i = 0; i < NB; i++) { let s = 0, n = 0; for (let j = -k; j <= k; j++) if (i + j >= 0 && i + j < NB) { s += base[i + j]; n++ } out[i] = s / n }
+  return Array.from({ length: NB * B }, (_, m) => out[Math.floor(m / B)] / B)   // per minute
+}
+
+// rate(T): pieces per minute at time T (ms). batches: [{ qty, left, ready, exp, drop }] (as the station sees them)
+export function decide2({ now, batches, owed, rate, c, openAt, closeAt, lastDrop }) {
+  const lead = (c.cook + c.handling) * MIN, R = now + lead
+  if (R >= closeAt) return { done: true }
+  if (now < openAt - lead) return { wait: true, at: openAt - lead }
+  const mu = (a, b) => { let s = 0; for (let T = a; T < b; T += MIN) s += rate(T); return s }
+  const muLead = mu(now, R), muC = mu(R, R + c.cover * MIN)
+  // the warmer at R: expected sales until then eat the oldest chicken first; what expires before R is lost
+  let need = muLead + owed, stockR = 0, live = 0
+  for (const b of [...batches].filter((b) => b.left > 0 || b.ready > now).sort((a, b) => a.exp - b.exp)) {
+    const use = Math.min(b.left, need); need -= use
+    const rest = b.left - use
+    if (b.exp > R) { stockR += rest; if (rest > 0.5) live++ }
+  }
+  const shortR = need
+  const buffer = c.z * Math.sqrt(c.phi * (muLead + muC))
+  const target = shortR + muC + buffer
+  const info = { stockR, target, forecast: muC, buffer, shortR, ready: R }
+  if (lastDrop && now - lastDrop < c.gap * MIN && owed < 0.5) return { ...info, qty: 0, why: 'gap', at: lastDrop + c.gap * MIN }
+  if (live >= c.slots) return { ...info, qty: 0, why: 'full' }
+  if (stockR >= target) return { ...info, qty: 0, why: 'covered' }
+  let qty = Math.ceil(target - stockR)
+  if (qty < c.min) qty = shortR > 0.5 || owed > 0.5 ? c.min : 0
+  qty = Math.min(qty, c.cap)
+  return { ...info, qty, why: qty ? (owed > 0.5 || shortR > 0.5 ? 'short' : 'below') : 'small', at: now }
+}
+
+// when the next drop will be needed if sales follow the forecast (looks ahead up to 90 min)
+export function nextDrop2({ now, batches, owed, rate, c, openAt, closeAt, lastDrop }) {
+  let bs = batches.filter((b) => b.left > 0 || b.ready > now).map((b) => ({ ...b })), ow = owed
+  for (let T = now; T < now + 90 * MIN; T += MIN) {
+    const d = decide2({ now: T, batches: bs, owed: ow, rate, c, openAt, closeAt, lastDrop })
+    if (d.done) return { done: true }
+    if (d.qty > 0) return { ...d, at: T }
+    // one minute of expected sales
+    let q = rate(T)
+    for (const b of bs.sort((a, b) => a.exp - b.exp)) { if (q <= 0) break; if (b.left <= 0 || b.ready > T || b.exp <= T) continue; const k = Math.min(b.left, q); b.left -= k; q -= k }
+    bs = bs.filter((b) => b.exp > T + MIN)
+    ow += Math.max(0, q)
+  }
+  return { qty: 0, why: 'covered', at: null }
+}
+
+// replay a day: orders [{ t, n }], returns drops and the result counted order by order
+// (served at once, or the time it waited until chicken was there)
+export function simulateDay2({ orders, rate, c, openAt, closeAt }) {
+  const lead = (c.cook + c.handling) * MIN, hold = c.hold * MIN
+  const os = [...orders].sort((a, b) => a.t - b.t)
+  let batches = [], owedQ = [], oi = 0, made = 0, waste = 0, lastDrop = 0
+  const drops = [], waits = []
+  const take = (T, q) => { for (const b of batches) { if (q <= 0) break; if (b.ready > T || b.left <= 0) continue; const k = Math.min(b.left, q); b.left -= k; q -= k } return q }
+  const end = Math.max(closeAt, os.length ? os[os.length - 1].t : closeAt) + hold + lead
+  for (let T = openAt - lead; T <= end; T += MIN) {
+    batches = batches.filter((b) => { if (b.exp <= T) { waste += b.left; b.expiredLeft = b.left; return false } return true })
+    while (owedQ.length) { const w = owedQ[0]; w.n = take(T, w.n); if (w.n > 1e-9) break; waits.push(T - w.t); owedQ.shift() }
+    while (oi < os.length && os[oi].t <= T) { const o = os[oi++]; const rest = owedQ.length ? o.n : take(T, o.n); if (rest > 1e-9) owedQ.push({ t: o.t, n: rest }); else waits.push(0) }
+    if (T >= closeAt) continue
+    const owed = owedQ.reduce((a, w) => a + w.n, 0)
+    const d = decide2({ now: T, batches, owed, rate, c, openAt, closeAt, lastDrop })
+    if (d.qty > 0) { const b = { qty: d.qty, left: d.qty, drop: T, ready: T + lead, exp: T + lead + hold }; batches.push(b); drops.push({ t: T, qty: d.qty, why: d.why, b }); made += d.qty; lastDrop = T }
+  }
+  for (const w of owedQ) waits.push(15 * MIN)
+  return { drops, made, waste, waits }
+}
+
+// count any engine's drops the same way: ready after cook + carry, thrown away after the hold time
+export function scoreDrops({ orders, drops, c }) {
+  const lead = (c.cook + c.handling) * MIN, hold = c.hold * MIN
+  const ev = [...drops.map((d) => ({ t: d.t + lead, k: 0, q: d.qty })), ...orders.map((o) => ({ t: o.t, k: 1, q: o.n }))].sort((a, b) => a.t - b.t || a.k - b.k)
+  let bs = [], owed = [], made = 0, waste = 0
+  const waits = []
+  const expire = (T) => { bs = bs.filter((b) => { if (b.exp <= T) { waste += b.left; return false } return true }) }
+  const take = (q) => { for (const b of bs) { if (q <= 0) break; const k = Math.min(b.left, q); b.left -= k; q -= k } bs = bs.filter((b) => b.left > 1e-9); return q }
+  for (const e of ev) {
+    expire(e.t)
+    if (e.k === 0) {
+      made += e.q; bs.push({ left: e.q, exp: e.t + hold }); bs.sort((a, b) => a.exp - b.exp)
+      while (owed.length) { owed[0].n = take(owed[0].n); if (owed[0].n > 1e-9) break; waits.push(e.t - owed[0].t); owed.shift() }
+    } else { const rest = owed.length ? e.q : take(e.q); if (rest > 1e-9) owed.push({ t: e.t, n: rest }); else waits.push(0) }
+  }
+  expire(Infinity)
+  for (const w of owed) waits.push(15 * MIN)
+  return { made, waste, waits }
+}
+
+export const summary = (r) => {
+  const n = r.waits.length, late = r.waits.filter((w) => w > 2 * MIN).length, waited = r.waits.filter((w) => w > 0)
+  return { orders: n, atOnce: n ? 100 - (100 * waited.length) / n : null, over2: n ? (100 * late) / n : null,
+    avgWait: waited.length ? waited.reduce((a, b) => a + b, 0) / waited.length / MIN : 0, made: r.made, waste: r.waste, wastePct: r.made ? (100 * r.waste) / r.made : 0 }
+}
