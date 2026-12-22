@@ -394,7 +394,7 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
         <div className="detailsbody">
           <div className="knob">
             <span className="knobend">Less waste</span>
-            <input type="range" min="0.5" max="2" step="0.25" value={c2.z} onChange={(e) => setC({ ...c, v2_z: e.target.value })} aria-label="Safety buffer" />
+            <input type="range" min="0" max="2" step="0.25" value={c2.z} onChange={(e) => setC({ ...c, v2_z: e.target.value })} aria-label="Safety buffer" />
             <span className="knobend">Fewer waits</span>
           </div>
           <div className="knobread">

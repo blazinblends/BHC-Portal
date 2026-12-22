@@ -30,7 +30,7 @@ function num(v, d) { const x = Number(v); return v === '' || v == null || !isFin
 // Service levels measured at Ryan St (Nov 21–Dec 20 2026 test month, cover 5 min, 2 batches):
 // buffer → share of orders waiting over 2 min, share of cooked chicken thrown away.
 export const V2_LEVELS = [
-  { z: 0.5, wait: 19, waste: 16 }, { z: 0.75, wait: 14, waste: 20 }, { z: 1, wait: 10, waste: 23 },
+  { z: 0, wait: 37, waste: 9 }, { z: 0.25, wait: 27, waste: 12 }, { z: 0.5, wait: 19, waste: 16 }, { z: 0.75, wait: 14, waste: 20 }, { z: 1, wait: 10, waste: 23 },
   { z: 1.25, wait: 7, waste: 27 }, { z: 1.5, wait: 5, waste: 31 }, { z: 1.75, wait: 3, waste: 35 }, { z: 2, wait: 2.4, waste: 39 },
 ]
 export function levelOf(z) {
