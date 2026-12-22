@@ -905,13 +905,15 @@ label.chk input { width: auto; margin: 0; }
 @media (max-width: 640px) { .knobread { grid-template-columns: 1fr; } }
 
 /* Orders Resume: totals per item of the orders on screen */
-.oresume { background: #fff; border: 1px solid var(--line); border-left: 4px solid var(--red); border-radius: 12px; margin-bottom: 12px; overflow: hidden; }
-.oresumehead { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: 10px; padding: 9px 12px; cursor: pointer; }
-.oresumehead:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
-.oresumetitle { font-weight: 800; font-size: 14px; color: var(--ink); }
-.oresumesub { font-size: 12px; color: var(--muted); }
-.oresumesub b { color: var(--ink); }
-.oresumetoggle { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; color: var(--ink); background: #f2f0ec; border-radius: 999px; padding: 4px 10px; }
+.oresume { background: #fff; border: 1px solid var(--line); border-radius: 12px; margin-bottom: 12px; overflow: hidden; }
+.oresumehead { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: 10px; padding: 9px 12px; cursor: pointer; background: var(--red); color: #fff; }
+.oresumehead:hover, .oresumehead:active { background: var(--red); color: #fff; }
+.oresume.open .oresumehead { margin-bottom: 10px; }
+.oresumehead:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+.oresumetitle { font-weight: 800; font-size: 14px; color: #fff; }
+.oresumesub { font-size: 12px; color: rgba(255,255,255,.85); }
+.oresumesub b { color: #fff; }
+.oresumetoggle { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; color: var(--red); background: #fff; border-radius: 999px; padding: 4px 10px; }
 .oresumetoggle svg { transition: transform .15s; }
 .oresume.open .oresumetoggle svg { transform: rotate(180deg); }
 .oresumeitems { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 10px; }
