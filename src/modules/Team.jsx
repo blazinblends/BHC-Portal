@@ -345,7 +345,7 @@ export function JobsToEvaluate() {
   async function save() {
     try {
       check(await sb.from('staff_jobs').upsert(jobs.map(([j]) => ({ job: j, evaluate: on.has(j) }))))
-      setM({ ok: on.size ? 'Saved. Team shows only employees whose jobs are all marked.' : 'Saved. Nothing marked: Team shows everybody.' }); load()
+      setM({ ok: 'Saved. Store managers see only employees whose jobs are all marked.' }); load()
     } catch (e) { setM({ err: e.message }) }
   }
   const flip = (j) => { const s = new Set(on); s.has(j) ? s.delete(j) : s.add(j); setOn(s) }
@@ -355,8 +355,8 @@ export function JobsToEvaluate() {
       <div className="detailsbody">
         {!jobs.length ? <p className="muted small">No employees from Toast yet.</p> : <div className="jobpick">{jobs.map(([j, n]) => (
           <label key={j} className={'jobopt' + (on.has(j) ? ' on' : '')}><input type="checkbox" checked={on.has(j)} onChange={() => flip(j)} />
-            <span>{j === '(none)' ? 'No job in Toast' : j}</span><small>{n}</small></label>))}</div>}
-        <p className="muted small">An employee shows up in Team only when <b>every</b> job they hold in Toast is marked — so someone who is Cashier and also Store Manager is left out if Store Manager isn’t marked. Nothing marked = everybody shows up.</p>
+            <span>{j === '(none)' ? 'No job in Toast' : j.trim()}{j !== j.trim() && <em className="muted small"> (second version in Toast)</em>}</span><small>{n}</small></label>))}</div>}
+        <p className="muted small">An employee shows up in Team only when <b>every</b> job they hold in Toast is marked — so someone who is Cashier and also Store Manager is left out if Store Manager isn’t marked. Only you see everyone; for everybody else nothing marked = nobody. Nobody sees or reviews themselves.</p>
         <div className="actions"><button className="primary" onClick={save}>Save</button></div>
         {m && <p className={m.err ? 'error' : 'ok'}>{m.err || m.ok}</p>}
       </div>
