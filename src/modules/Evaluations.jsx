@@ -7,6 +7,7 @@ import { sb, check, fmtDate } from '../lib.js'
 import { SearchBox } from '../pages/IngredientCost.jsx'
 import Photos, { removePhotos, BUCKET } from './Photos.jsx'
 import { Greeting } from '../Workspace.jsx'
+import { TeamList, Employee, ReviewAspects } from './Team.jsx'
 
 const TZ = 'America/Chicago'
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: TZ })
@@ -138,21 +139,24 @@ export default function Evaluations({ me, ref_, route }) {
   const tabs = [['list', readAll ? 'Scorecards' : 'My scorecards']]
   if (canScore) tabs.push(['new', 'New scorecard'])
   tabs.push(['trends', 'Trends'])
+  tabs.push(['team', 'Team'])
   if (role === 'admin') tabs.push(['settings', 'Settings', true])  // opens from the gear in the top bar
-  const cur = sub === 'card' ? 'card' : tabs.find((t) => t[0] === sub) ? sub : 'list'
+  const cur = sub === 'card' ? 'card' : sub === 'emp' ? 'emp' : tabs.find((t) => t[0] === sub) ? sub : 'list'
   return (
     <>
       <nav className="tabs">
-        {tabs.filter((t) => !t[2]).map(([k, l]) => <a key={k} href={'#eval/' + k} className={k === cur || (cur === 'card' && k === 'list') ? 'on' : ''}>{l}</a>)}
+        {tabs.filter((t) => !t[2]).map(([k, l]) => <a key={k} href={'#eval/' + k} className={k === cur || (cur === 'card' && k === 'list') || (cur === 'emp' && k === 'team') ? 'on' : ''}>{l}</a>)}
         {role === 'admin' && <a href="#eval/settings" className={'tabgear' + (cur === 'settings' ? ' on' : '')} aria-label="Evaluations settings" title="Settings"><Icon name="settings" size={20} /> <span>Settings</span></a>}
       </nav>
       {gslot && createPortal(<Greeting me={me} roles={[role ? { admin: 'Admin', evaluator: 'Evaluator', viewer: 'Viewer' }[role] : `Store Manager · ${myStore}`]} />, gslot)}
-      {!readAll && <div className="viewbar"><Icon name="eye" /> You see your store's scorecards. You can mark them as read and leave a comment.</div>}
+      {!readAll && <div className="viewbar"><Icon name="eye" /> You see your store's scorecards and your team. You can mark scorecards as read, comment on them, and review your employees.</div>}
       <main>
         {cur === 'list' && <List {...ctx} />}
         {cur === 'new' && <NewCard {...ctx} />}
         {cur === 'card' && <Card {...ctx} id={Number(id)} />}
         {cur === 'trends' && <Trends {...ctx} />}
+        {cur === 'team' && <TeamList {...ctx} />}
+        {cur === 'emp' && <Employee {...ctx} store={id} guid={route[2]} />}
         {cur === 'settings' && <Settings {...ctx} />}
       </main>
     </>
@@ -747,8 +751,8 @@ function Settings({ me }) {
   return (
     <section>
       <div className="row"><h2 className="settingstitle"><Icon name="settings" size={24} /> Settings</h2>
-        <div className="seg">{[['aspects', 'Aspects & weights'], ['log', 'Change log']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div></div>
-      {tab === 'aspects' ? <Aspects /> : <ChangeLog />}
+        <div className="seg">{[['aspects', 'Aspects & weights'], ['team', 'Employee review'], ['log', 'Change log']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div></div>
+      {tab === 'aspects' ? <Aspects /> : tab === 'team' ? <ReviewAspects /> : <ChangeLog />}
     </section>
   )
 }
