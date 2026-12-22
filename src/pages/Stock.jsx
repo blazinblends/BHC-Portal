@@ -164,13 +164,14 @@ function IngredientStock({ ref_, ro, isAdmin }) {
       <div className="plcardhead"><div><h3>Ingredient stock</h3><span className="muted small">Ingredients to keep on hand to make the finished-product PAR, from the recipes</span></div></div>
       <div className="detailsbody">
         <div className="coverrow">
-          <span>Keep ingredients for</span>
-          {isAdmin
-            ? <input className="num sm" type="number" min="0" step="any" value={cover} onChange={(e) => setCover(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && saveCover()} aria-label="Times the PAR" />
-            : <b>{nice(savedCover, 2)}</b>}
-          <span>× the PAR of finished product</span>
-          {isAdmin && Number(cover) !== savedCover && <button className="small primary" onClick={saveCover}>Save</button>}
-          <span className="muted small">{below ? `${below} ingredient${below > 1 ? 's' : ''} below the recommended stock` : rows.length ? 'Every ingredient is at or above the recommended stock' : ''}</span>
+          <span className="coverbox">Keep ingredients for
+            {isAdmin
+              ? <input className="num" type="number" min="0" step="any" value={cover} onChange={(e) => setCover(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && saveCover()} aria-label="Times the PAR" />
+              : <b>{nice(savedCover, 2)}</b>}
+            <span className="x">× PAR</span>
+            {isAdmin && Number(cover) !== savedCover && <button className="small primary" onClick={saveCover}>Save</button>}
+          </span>
+          <span className={'small covernote ' + (below ? 'down' : 'muted')}>{below ? `${below} ingredient${below > 1 ? 's' : ''} below the recommended stock` : rows.length ? 'Every ingredient is at or above the recommended stock' : ''}</span>
         </div>
         {problems.size > 0 && <p className="notice small">Can’t work out: {[...problems].join(', ')} — the recipe unit can’t be turned into how it’s bought (add the weight of 1 cup in Ingredient Cost) or the recipe has no yield.</p>}
       </div>

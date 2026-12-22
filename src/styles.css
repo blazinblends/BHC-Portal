@@ -948,8 +948,12 @@ label.chk input { width: auto; margin: 0; }
 .wnote { background: var(--bg); border-radius: 8px; padding: 6px 8px; margin-top: 6px; }
 .docphotos { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0; }
 .docphotos img { width: 84px; height: 84px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
-.coverrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.coverrow .num { width: 80px; }
+.coverrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.coverbox { display: inline-flex; align-items: center; gap: 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; font-weight: 600; }
+.detailsbody .coverbox input.num { width: 64px !important; min-height: 34px; padding: 4px 6px; text-align: center; font-weight: 800; font-size: 16px; }
+.coverbox b { font-size: 16px; }
+.coverbox .x { color: var(--muted); font-weight: 700; }
+.coverrow .covernote { margin-left: auto; }
 
 /* Cards across the portal: white card, title on a red bar (same look as Orders Resume) */
 .plcard { background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
