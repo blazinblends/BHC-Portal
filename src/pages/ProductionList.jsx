@@ -84,6 +84,17 @@ export default function ProductionList({ me, ro }) {
       <details className="plhow noprint"><summary><Icon name="eye" size={14} /> How the numbers are calculated</summary>
       <p className="muted">Open orders = orders still <b>Submitted</b>. Produce = PAR − (on hand − open orders), rounded up to an even number of units. Production stock goes down automatically when an order is marked Prepared, and goes up when a product is marked Done below (it adds the approved number: the suggested one, unless the admin changed it). Only the admin can change a number or undo a Done; last manual count {counted ? fmt(counted) : '—'}.</p></details>
 
+      {(() => {
+        // do the products on hand cover the open (Submitted) orders?
+        const short = rows.filter((r) => r.open_orders > 0 && r.left_after_orders < 0)
+        if (!rows.some((r) => r.open_orders > 0)) return <p className="covers ok"><Icon name="check" size={16} /> No open orders right now.</p>
+        return !short.length
+          ? <p className="covers ok"><Icon name="check" size={16} /> Stock covers all open orders.</p>
+          : <div className="covers bad"><b>⚠ Stock doesn’t cover the open orders — make now:</b>
+              <span>{short.map((r) => <span key={r.product_id} className="coverchip">{r.name} <b>{-r.left_after_orders}</b></span>)}</span>
+              <small>{short.reduce((s, r) => s - r.left_after_orders, 0)} units short · the rest of “Produce” refills PAR</small></div>
+      })()}
+
       <div className="plcard">
       <div className="plcardhead"><div><h3>What to produce</h3><span className="muted small">Today's list, approved by the admin</span></div></div>
       <div className="scroll"><table className="grid pltable">
@@ -93,7 +104,8 @@ export default function ProductionList({ me, ro }) {
             const need = Math.max(0, r.par - r.left_after_orders)
             return (
               <tr key={r.product_id}>
-                <td className="left"><span className="strong">{r.name}</span> <span className="muted small">{r.unit.toLowerCase()}s</span></td>
+                <td className="left"><span className="strong">{r.name}</span> <span className="muted small">{r.unit.toLowerCase()}s</span>
+                  {r.open_orders > 0 && r.left_after_orders < 0 && <span className="spill bad strongpill nowpill">Now: {-r.left_after_orders} for orders</span>}</td>
                 <td className="hide-sm">{r.open_orders}</td>
                 <td className="muted">{r.produce || '–'}</td>
                 <td className="produce">

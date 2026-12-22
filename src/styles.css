@@ -920,3 +920,14 @@ label.chk input { width: auto; margin: 0; }
 .oresumeitem { display: inline-flex; align-items: baseline; gap: 6px; border: 1px solid var(--line); border-radius: 8px; padding: 3px 8px; font-size: 12px; background: var(--bg); }
 .oresumeitem span { color: var(--muted); }
 .oresumeitem b { font-size: 14px; color: var(--ink); }
+
+/* Production List: do the products on hand cover the open orders? */
+.covers { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; border-radius: 12px; padding: 10px 14px; margin: 0 0 12px; font-size: 14px; }
+.covers.ok { background: #eaf6ec; color: #1d6b2c; font-weight: 700; }
+.covers.bad { background: #fdecec; border: 1.5px solid var(--red); color: var(--ink); }
+.covers.bad > b { color: var(--red-d); }
+.covers small { color: var(--muted); width: 100%; }
+.coverchip { display: inline-flex; gap: 6px; align-items: baseline; background: #fff; border: 1px solid #f3b9b9; border-radius: 8px; padding: 2px 8px; margin-right: 6px; }
+.coverchip b { color: var(--red-d); }
+.nowpill { margin-left: 6px; }
+@media print { .covers { border: 1px solid #000; background: none; } }
