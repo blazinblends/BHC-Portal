@@ -807,6 +807,31 @@ function Station({ ref_, cfg, map }) {
 }
 
 // ---------- Accuracy Test: the day as if the cook did exactly what the station asked ----------
+// the five summary cards for one engine's replay of the day
+function StatCards({ r, title, isNew }) {
+  const B = r.buckets.filter((b) => !b.future)
+  const sold = B.reduce((a, b) => a + b.sold, 0), fcT = B.reduce((a, b) => a + b.fc, 0), adjT = B.reduce((a, b) => a + b.adj, 0)
+  const made = r.drops.reduce((a, d) => a + d.qty, 0)
+  const hourly = (key) => { const h = {}; for (const b of B) { const k = Math.floor((b.t - B[0].t) / 3600e3); h[k] ||= { s: 0, v: 0 }; h[k].s += b.sold; h[k].v += b[key] } const v = Object.values(h); const err = v.reduce((a, x) => a + Math.abs(x.s - x.v), 0); return sold ? Math.max(0, Math.round(100 * (1 - err / sold))) : null }
+  const thrown = r.end ? Math.round(r.end.expired + r.end.wasted) : 0
+  const W = r.waits || [], waited = W.filter((x) => x > 0)
+  const svc = { n: W.length, atOnce: W.length ? +(100 - (100 * waited.length) / W.length).toFixed(1) : null,
+    over2: W.length ? +((100 * W.filter((x) => x > 2 * MS).length) / W.length).toFixed(1) : 0, avg: waited.length ? (waited.reduce((a, b) => a + b, 0) / waited.length / MS).toFixed(1) : '0' }
+  const judged = (r.perBatch || []).filter((b) => !b.planned && !b.live)
+  const pbBase = judged.reduce((a, b) => a + b.qty + b.short, 0)
+  const pbAcc = pbBase ? Math.max(0, Math.round(100 * (1 - judged.reduce((a, b) => a + b.thrown + b.short, 0) / pbBase))) : null
+  return (<>
+    {title && <h4 className="itemgroup" style={{ margin: '14px 0 6px' }}>{title}</h4>}
+    <div className="plstats">
+      <div className="plstat main"><span>Forecast accuracy</span><b>{(isNew ? hourly('fc') : hourly('adj')) ?? '—'}%</b><small>{isNew ? 'order-level forecast (per hour)' : `adjusted · original ${hourly('fc') ?? '—'}% (per hour)`} · per batch {pbAcc ?? '—'}%</small></div>
+      <div className="plstat"><span>Sold</span><b>{Math.round(sold)}</b><small>pcs · forecast {Math.round(fcT)}{isNew ? '' : ` · adjusted ${Math.round(adjT)}`}</small></div>
+      <div className="plstat"><span>Produced</span><b>{made}</b><small>{r.drops.length} drops · gap {made - Math.round(sold) >= 0 ? '+' : ''}{made - Math.round(sold)} pcs</small></div>
+      <div className="plstat"><span>Thrown away</span><b className={made && thrown / made > 0.05 ? 'bad' : ''}>{thrown}</b><small>{made ? ((100 * thrown) / made).toFixed(1) : 0}% of produced</small></div>
+      <div className="plstat"><span>Served at once</span><b className={svc.atOnce != null && svc.atOnce < 90 ? 'bad' : ''}>{svc.atOnce ?? '—'}%</b><small>of {svc.n} orders · {svc.over2}% waited over 2 min · avg wait {svc.avg} min when waiting</small></div>
+    </div>
+  </>)
+}
+
 function EngineCompare({ cmp, c2 }) {
   const rowsE = [['Current engine', cmp.v1, cmp.v1drops], ['New engine', cmp.v2, cmp.v2.drops]]
   const f = (x, d = 1) => (x == null ? '—' : x.toFixed(d))
@@ -830,6 +855,10 @@ function Accuracy({ ref_, cfg, map }) {
   const { rows, have } = useHistory(st, P)
   const c2 = v2Cfg(cfg)
   const hist2 = useOrderHistory(st, date, c2.weeks, map)
+  // which engine the cards, chart and tables show; starts on the one driving the station
+  const [engine, setEngine] = useState(() => { try { return localStorage.getItem('fryAccEngine') || (c2.mode === 'live' ? 'new' : 'current') } catch { return 'current' } })
+  const [cards, setCards] = useState(() => { try { return localStorage.getItem('fryAccCards') || 'both' } catch { return 'both' } })
+  useEffect(() => { try { localStorage.setItem('fryAccEngine', engine); localStorage.setItem('fryAccCards', cards) } catch { /* */ } }, [engine, cards])
   const [live, setLive] = useState(null)
   const [now, setNow] = useState(Date.now())
   const [labels, setLabels] = useState(() => { try { return localStorage.getItem('fryAccLabels') !== '0' } catch { return true } })
@@ -845,7 +874,7 @@ function Accuracy({ ref_, cfg, map }) {
   }
   useEffect(() => { load(); if (date !== today()) return; const i = setInterval(load, 300000); return () => clearInterval(i) }, [st?.code, date])
 
-  const result = useMemo(() => {
+  const base = useMemo(() => {
     if (!rows || !live?.orders || !st) return null
     const { fc } = buildForecast(rows, have, P, map, cfg)
     const { openMin, closeMin } = openHours(st, date, fc)
@@ -855,19 +884,26 @@ function Accuracy({ ref_, cfg, map }) {
     const hourOf = (T) => Math.floor((T - d0) / 3600e3) % 24
     const rate0 = (T) => (T < openAt || T >= d0 + closeMin * MS) ? 0 : (fc[hourOf(T)] || 0) / 60
     const orders = live.orders.map((o) => ({ t: o.t, n: o.pc })).filter((o) => o.n > 0)
-    const r = simulateDay({ orders, cfg: chickenCfg(cfg), rate0, openAt, closeAt, endAt: d0 + closeMin * MS, partial: date === today() })
+    const endAt = d0 + closeMin * MS
+    const f2 = hist2 && hist2.length ? forecast2(hist2, c2) : null
+    const rate2 = (T) => (T < openAt || T >= endAt) ? 0 : f2 ? (f2[Math.floor((T - d0) / MS)] || 0) : rate0(T)
+    const partial = date === today()
+    const decide = (T, state) => {
+      const lastDrop = state.batches.reduce((a, b) => Math.max(a, b.drop || 0), 0)
+      return decide2({ now: T, batches: state.batches, owed: state.owed, rate: rate2, c: c2, openAt, closeAt: endAt, lastDrop })
+    }
+    const cur = simulateDay({ orders, cfg: chickenCfg(cfg), rate0, openAt, closeAt, endAt, partial })
+    const nw = hist2 ? simulateDay({ orders, cfg: chickenCfg(cfg), rate0: rate2, openAt, closeAt, endAt, partial, decide }) : null   // null while the order history loads
     // both engines counted the same way, order by order (whole days only)
     let cmp = null
-    if (date !== today() && hist2) {
-      const f2 = hist2.length ? forecast2(hist2, c2) : null
-      const endAt = d0 + closeMin * MS
-      const rate2 = (T) => (T < openAt || T >= endAt) ? 0 : f2 ? (f2[Math.floor((T - d0) / MS)] || 0) : rate0(T)
-      const one = summary(scoreDrops({ orders, drops: r.drops, c: c2 }))
+    if (!partial && hist2) {
       const s2 = simulateDay2({ orders, rate: rate2, c: c2, openAt, closeAt: endAt })
-      cmp = { v1: one, v2: { ...summary(s2), drops: s2.drops.length }, v1drops: r.drops.length, noHist: !f2 }
+      cmp = { v1: summary(scoreDrops({ orders, drops: cur.drops, c: c2 })), v2: { ...summary(s2), drops: s2.drops.length }, v1drops: cur.drops.length, noHist: !f2 }
     }
-    return { ...r, openAt, closeAt, partial: date === today(), cmp }
+    return { cur, nw, openAt, closeAt, partial, cmp, noHist2: !f2 }
   }, [rows, have, live, cfg, map, st?.code, date, now, hist2])
+  const sim = !base ? null : base.notOpen ? base : engine === 'new' ? base.nw : base.cur
+  const result = sim && !base.notOpen ? { ...sim, openAt: base.openAt, closeAt: base.closeAt, partial: base.partial, cmp: base.cmp } : sim
 
   if (!linked.length) return <p className="notice">Link the stores to Toast first (menu → Integrations).</p>
   const noHist = rows && !P.recent.some((x) => have.has(x.d))
@@ -900,7 +936,7 @@ function Accuracy({ ref_, cfg, map }) {
   const judged = PB.filter((b) => !b.planned && !b.live)
   const pbBase = judged.reduce((a, b) => a + b.qty + b.short, 0)
   const pbAcc = pbBase ? Math.max(0, Math.round(100 * (1 - judged.reduce((a, b) => a + b.thrown + b.short, 0) / pbBase))) : null
-  const WHY = { time: 'time', sold: 'sold %', short: 'running out', late: 'late', open: 'opening' }
+  const WHY = { time: 'time', sold: 'sold %', short: 'running out', late: 'late', open: 'opening', below: 'forecast + buffer' }
   const short = result?.end ? Math.round(result.end.short) : 0
   return (
     <section>
@@ -908,6 +944,8 @@ function Accuracy({ ref_, cfg, map }) {
       <div className="ofilters"><div className="ofields">
         <label>Store<select value={st.code} onChange={(e) => setStore(e.target.value)}>{linked.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>
         <label>Day<input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} /></label>
+        <label>Cards<select value={cards} onChange={(e) => setCards(e.target.value)}><option value="both">Both engines</option><option value="current">Current engine</option><option value="new">New engine</option></select></label>
+        <label>Chart and tables<select value={engine} onChange={(e) => setEngine(e.target.value)}><option value="current">Current engine{c2.mode !== 'live' ? ' (station)' : ''}</option><option value="new">New engine{c2.mode === 'live' ? ' (station)' : ''}</option></select></label>
         <label>Show<select value={group} onChange={(e) => setGroup(Number(e.target.value))}><option value={4}>Every hour</option><option value={8}>Every 2 hours</option><option value={0}>Per batch</option></select></label>
         <label className="chk" style={{ alignSelf: 'flex-end', paddingBottom: 10 }}><input type="checkbox" checked={labels} onChange={(e) => setLabels(e.target.checked)} /> Numbers on bars</label>
         <span className="muted small" style={{ alignSelf: 'flex-end', paddingBottom: 10 }}>{longDate(date)} · chicken · <button className="link" onClick={load}>Refresh</button></span>
@@ -915,14 +953,11 @@ function Accuracy({ ref_, cfg, map }) {
       <p className="muted small">The day replayed minute by minute with the real Toast orders, as if the cook dropped exactly what the station asked, when it asked, and tapped Cooked on time. At each minute the system only knows the forecast and the orders in so far.{result?.partial ? ' Today: up to now.' : ''}</p>
       {live?.err && <p className="error">Toast: {live.err}</p>}
       {noHist && <p className="notice">No sales history for {DAY_NAMES[dayKey(date)]}s yet; it is being brought from Toast automatically.</p>}
-      {!result ? <p className="muted">{live?.err ? '' : 'Loading the day from Toast…'}</p> : result.notOpen ? <p className="muted">The store opens at {clockMs(result.openAt)}.</p> : <>
-        <div className="plstats">
-          <div className="plstat main"><span>Forecast accuracy</span><b>{hourly('adj') ?? '—'}%</b><small>adjusted · original {hourly('fc') ?? '—'}% (per hour) · per batch {pbAcc ?? '—'}%</small></div>
-          <div className="plstat"><span>Sold</span><b>{Math.round(sold)}</b><small>pcs · forecast {Math.round(fcT)} · adjusted {Math.round(adjT)}</small></div>
-          <div className="plstat"><span>Produced</span><b>{made}</b><small>{result.drops.length} drops · gap {made - Math.round(sold) >= 0 ? '+' : ''}{made - Math.round(sold)} pcs</small></div>
-          <div className="plstat"><span>Thrown away</span><b className={made && thrown / made > 0.05 ? 'bad' : ''}>{thrown}</b><small>{made ? ((100 * thrown) / made).toFixed(1) : 0}% of produced</small></div>
-          <div className="plstat"><span>Served at once</span><b className={svc.atOnce != null && svc.atOnce < 90 ? 'bad' : ''}>{svc.atOnce ?? '—'}%</b><small>of {svc.n} orders · {svc.over2}% waited over 2 min · avg wait {svc.avg} min when waiting</small></div>
-        </div>
+      {base?.noHist2 && base?.nw && <p className="notice small">No order history for this weekday yet: the new engine uses the hourly forecast.</p>}
+      {!result && !(base && engine === 'new') ? <p className="muted">{live?.err ? '' : 'Loading the day from Toast…'}</p> : base.notOpen ? <p className="muted">The store opens at {clockMs(base.openAt)}.</p> : <>
+        {cards !== 'new' && <StatCards r={base.cur} title={cards === 'both' ? 'Current engine' : ''} />}
+        {cards !== 'current' && (base.nw ? <StatCards r={base.nw} title={cards === 'both' ? `New engine · buffer ${c2.z}` : ''} isNew /> : <p className="muted">Loading the order history for the new engine…</p>)}
+        {!result ? null : <>
         {result.cmp && <EngineCompare cmp={result.cmp} c2={c2} />}
         {group ? <AccChart G={grouped} step={stepLabel} labels={labels} /> : <BatchChart PB={PB} labels={labels} />}
         {group ? (
@@ -949,6 +984,7 @@ function Accuracy({ ref_, cfg, map }) {
           </table></div>
         </div>
         )}
+        </>}
       </>}
     </section>
   )

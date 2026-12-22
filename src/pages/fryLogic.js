@@ -164,7 +164,8 @@ export function demand(rate, from, to) { let s = 0; for (let T = from; T < to; T
 // Uses only what was known at each minute (the forecast and the orders in so far).
 // Today: after `closeAt` (now) the rest of the day is planned with the forecast, adjusted as of now.
 // Each batch counts for the time it was cooked for: its life in the warmer, from when it comes out of the fryer.
-export function simulateDay({ orders, cfg, rate0, openAt, closeAt, endAt = closeAt, step = 15, partial = false }) {
+// `decide(T, state)` (optional) replaces the current engine's drop rule, e.g. with the new engine; it then plans with rate0 as is
+export function simulateDay({ orders, cfg, rate0, openAt, closeAt, endAt = closeAt, step = 15, partial = false, decide = null }) {
   const lead = (cfg.cook + cfg.handling) * MIN, life = (cfg.hold + cfg.handling) * MIN
   const events = [], synth = []
   let id = 1, frozen = 1, emptyMin = 0
@@ -179,11 +180,12 @@ export function simulateDay({ orders, cfg, rate0, openAt, closeAt, endAt = close
     const fut = T > closeAt
     if (fut) synth.push({ t: T, n: rate0(T) * frozen })
     const seen = fut ? real.concat(synth) : real.filter((o) => o.t <= T)
-    const lf = fut ? { factor: frozen } : liveFactor({ orders: seen, now: T, rate0, openAt, live: cfg.live })
+    const lf = decide ? { factor: 1 } : fut ? { factor: frozen } : liveFactor({ orders: seen, now: T, rate0, openAt, live: cfg.live })
     if (!fut) frozen = lf.factor
     const rate = (x) => rate0(x) * lf.factor
     const state = replay({ events, orders: seen, now: T, ...cfg })
-    const nd = nextDrop({ state, now: T, cfg, rate, openAt, closeAt: endAt })
+    const nd = decide ? (decide(T, state) || { qty: 0 }) : nextDrop({ state, now: T, cfg, rate, openAt, closeAt: endAt })
+    if (decide && nd.qty > 0) nd.at = T
     if (!nd.done && nd.qty > 0 && nd.at <= T) {
       const d = id++
       events.push({ id: d, type: 'drop', t: T, qty: nd.qty }, { id: id++, type: 'ready', ref: d, t: T + cfg.cook * MIN })
