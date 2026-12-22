@@ -247,9 +247,10 @@ export function Employee({ store, guid, me, ref_ }) {
         </div>
       </div>
 
-      <div className="plcard">
-        <div className="plcardhead"><div><h3>Warnings and write-ups</h3><span className="muted small">Kept on record: once saved they can’t be changed or deleted; notes can be added</span></div>
-          {canWrite && !wform && <button className="danger" style={{ marginLeft: 'auto' }} onClick={() => setWform({ date: today(), level: 'verbal', reason: 'tardiness', description: '', witness: '', photos: [] })}>+ New write-up</button>}</div>
+      <div className="plcard warncard">
+        <div className="plcardhead"><div><h3><span aria-hidden="true">⚠</span> Warnings and write-ups</h3>
+          <span className="muted small">{LEVELS.map(([k, l]) => `${wus.filter((w) => w.level === k).length} ${l.split(' ')[0].toLowerCase()}`).join(' · ')} · kept on record: can’t be changed or deleted</span></div>
+          {canWrite && !wform && <button style={{ marginLeft: 'auto' }} onClick={() => setWform({ date: today(), level: 'verbal', reason: 'tardiness', description: '', witness: '', photos: [] })}>+ New write-up</button>}</div>
         <div className="detailsbody">
           {wform && <div className="reviewform">
             <div className="inline">
@@ -264,7 +265,7 @@ export function Employee({ store, guid, me, ref_ }) {
           </div>}
           {!wus.length ? !wform && <p className="muted small">No warnings or write-ups.</p> : <ol className="writeups">{wus.map((w) => (
             <li key={w.id} className={'writeup lv-' + w.level}>
-              <div><b>{label(LEVELS, w.level)}</b> · {label(REASONS, w.reason)} · {dmy(w.incident_date)}</div>
+              <div><span className={'lvtag lv-' + w.level}>{label(LEVELS, w.level)}</span> <b>{label(REASONS, w.reason)}</b> · {dmy(w.incident_date)}</div>
               <p>{w.description}</p>
               {w.witness && <div className="small muted">Witness: {w.witness}</div>}
               {w.photos?.length > 0 && <DocPhotos store={store} paths={w.photos} readOnly />}

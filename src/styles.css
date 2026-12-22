@@ -980,3 +980,17 @@ label.chk input { width: auto; margin: 0; }
 .jobopt.on { border-color: var(--red); background: #fdecec; }
 .jobopt small { color: var(--muted); font-weight: 400; }
 .detailsbody .jobopt input { width: auto !important; min-height: 0 !important; }
+
+/* Warnings and write-ups: black title bar, colour by how serious */
+.warncard .plcardhead { background: #1a1a1a; }
+.warncard .plcardhead button, .warncard .plcardhead .btn { color: #1a1a1a; }
+.writeup.lv-verbal { border-left-color: #f2c200; }
+.writeup.lv-written { border-left-color: #f08c00; }
+.writeup.lv-final { border-left-color: var(--red); }
+.writeup.lv-suspension { border-left-color: #8a0000; background: #fdecec; }
+.lvtag { display: inline-block; font-size: 12px; font-weight: 800; padding: 2px 8px; border-radius: 999px; margin-right: 4px; }
+.lvtag.lv-verbal { background: #fff3c4; color: #7a5d00; }
+.lvtag.lv-written { background: #ffe3c2; color: #8a4b00; }
+.lvtag.lv-final { background: #fdd5d5; color: var(--red-d); }
+.lvtag.lv-suspension { background: #8a0000; color: #fff; }
+@media print { .warncard .plcardhead { background: none !important; } }
