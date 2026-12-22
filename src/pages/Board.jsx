@@ -109,6 +109,7 @@ export default function Orders({ me, ref_, ro }) {
       </Filters>
       <div className="row listtools"><SearchBox value={q} onChange={setQ} placeholder="Search orders: number, store, item, name…" /></div>
       {err && <p className="error">{err}</p>}
+      {orders && shown.length > 0 && <OrdersResume orders={shown} ref_={ref_} />}
       {show === 'open' && delivered.length > 0 && (
         <p className="notice"><Icon name="truck" /> {delivered.length} delivered order(s) waiting for the store to confirm: {[...new Set(delivered.map((o) => o.store_code))].join(', ')}</p>)}
       {!orders ? <p className="muted">Loading…</p> : !shown.length ? <p className="muted">No orders match these filters.</p> : (
@@ -130,6 +131,25 @@ export default function Orders({ me, ref_, ro }) {
       )}
       {editing && <EditDialog o={editing} ref_={ref_} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load() }} />}
     </section>
+  )
+}
+
+// totals per item of the orders on screen (follows the status, filters and search); can be folded away
+function OrdersResume({ orders, ref_ }) {
+  const [open, setOpen] = useState(() => { try { return localStorage.getItem('ordersResume') !== '0' } catch { return true } })
+  useEffect(() => { try { localStorage.setItem('ordersResume', open ? '1' : '0') } catch { /* */ } }, [open])
+  const sums = {}
+  for (const o of orders) for (const l of o.order_lines) if (l.final_qty > 0) sums[l.product_id] = (sums[l.product_id] || 0) + Number(l.final_qty)
+  const items = ref_.products.filter((p) => sums[p.id]).sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0))
+  const grand = orders.reduce((s, o) => s + total(o), 0)
+  return (
+    <div className="sumcard oresume">
+      <button className="sumhead oresumehead" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <div><div className="sumtitle">Orders Resume</div><div className="sumsub">{orders.length} {orders.length === 1 ? 'order' : 'orders'} on screen · {items.length} {items.length === 1 ? 'item' : 'items'}</div></div>
+        <div className="row" style={{ gap: 12 }}><div className="sumgrand"><b>{grand}</b><span>units</span></div><span className="oresumecaret">{open ? '▴' : '▾'}</span></div>
+      </button>
+      {open && <div className="sumprods">{items.map((p) => <div key={p.id} className="sumprod"><span>{short(p.name)}</span><b>{sums[p.id]}</b></div>)}</div>}
+    </div>
   )
 }
 

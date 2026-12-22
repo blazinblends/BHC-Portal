@@ -903,3 +903,9 @@ label.chk input { width: auto; margin: 0; }
 .setfold[open] > summary { border-bottom: 1px solid var(--line, #eee); }
 .setsave { position: sticky; bottom: 0; background: var(--bg, #fff); padding: 10px 0; z-index: 2; }
 @media (max-width: 640px) { .knobread { grid-template-columns: 1fr; } }
+
+/* Orders Resume: totals per item of the orders on screen */
+.oresume { margin-bottom: 14px; }
+.oresumehead { width: 100%; border: 0; border-radius: 0; font: inherit; text-align: left; cursor: pointer; }
+.oresumehead:hover { filter: brightness(1.05); }
+.oresumecaret { font-size: 18px; line-height: 1; }
