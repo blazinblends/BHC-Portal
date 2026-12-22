@@ -3,6 +3,7 @@
 //   { action: "sync", date: "YYYY-MM-DD" }  → sales, labor and ticket time per linked store, saved in toast_daily
 //   { action: "hours" }                     → opening hours from each store's Toast schedule
 //   { action: "live", store, date }         → today's orders as chicken pieces / fry portions (Fry Station)
+//   { action: "staff" }                     → employees of every store (name, job, status only)
 //   { action: "catchup" } + x-cron-key      → the automatic job: closed days and the history the forecasts need
 // Secrets: TOAST_CLIENT_ID, TOAST_CLIENT_SECRET (optional TOAST_API_HOST, default ws-api.toasttab.com)
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
@@ -110,10 +111,11 @@ async function salesFor(token: string, guid: string, bd: string, keep?: any[]) {
   }
   return { net_sales: Math.round(net * 100) / 100, orders };
 }
-async function laborFor(token: string, guid: string, bd: string) {
+async function laborFor(token: string, guid: string, bd: string, keep?: any[]) {
   const r = await tget(token, `/labor/v1/timeEntries?businessDate=${bd}`, guid);
   if (r.status !== 200) throw new Error("labor: " + why(r.status));
   let hours = 0, cost = 0;
+  if (keep && Array.isArray(r.body)) keep.push(...r.body);
   for (const t of Array.isArray(r.body) ? r.body : []) {
     if (t.deleted) continue;
     const reg = Number(t.regularHours || 0), ot = Number(t.overtimeHours || 0), w = Number(t.hourlyWage || 0);
@@ -215,6 +217,46 @@ async function storeInfo(token: string, admin: any, s: any) {
   return { store_code: s.code, ...row };
 }
 
+// ── staff: employees (name, job, status only) and punctuality (Toast schedule vs clock-in) ──
+async function staffFor(token: string, admin: any, s: any) {
+  const [e, j] = await Promise.all([tget(token, "/labor/v1/employees", s.toast_guid), tget(token, "/labor/v1/jobs", s.toast_guid)]);
+  if (e.status !== 200) throw new Error("employees: " + why(e.status));
+  const jobs = new Map<string, string>();
+  for (const x of (j.status === 200 && Array.isArray(j.body) ? j.body : [])) if (x?.guid) jobs.set(x.guid, x.title || "");
+  const rows = (Array.isArray(e.body) ? e.body : []).filter((x: any) => x?.guid).map((x: any) => ({
+    store_code: s.code, guid: x.guid, first_name: x.firstName || null, last_name: x.lastName || null, chosen_name: x.chosenName || null,
+    jobs: (x.jobReferences || []).map((r: any) => jobs.get(r.guid)).filter(Boolean),
+    active: !x.deleted && !x.disabled, synced_at: new Date().toISOString() }));
+  for (let i = 0; i < rows.length; i += 500) { const { error } = await admin.from("employees").upsert(rows.slice(i, i + 500)); if (error) throw error }
+  await admin.from("stores").update({ staff_synced_at: new Date().toISOString() }).eq("code", s.code);
+  return rows.length;
+}
+// one business day: each scheduled shift against its clock-in (late after 5 min counts in the portal); no clock-in = no show
+async function attendanceFor(token: string, admin: any, s: any, date: string, entries: any[]) {
+  const from = date + "T10:00:00.000+0000", to = addDays(date, 1) + "T10:00:00.000+0000";   // ~4-5 AM to 4-5 AM Chicago
+  const r = await tget(token, `/labor/v1/shifts?startDate=${encodeURIComponent(from)}&endDate=${encodeURIComponent(to)}`, s.toast_guid);
+  if (r.status !== 200) throw new Error("shifts: " + why(r.status));
+  const shifts = (Array.isArray(r.body) ? r.body : []).filter((x: any) => !x.deleted && x.employeeReference?.guid && x.inDate);
+  const live = entries.filter((t: any) => !t.deleted && t.employeeReference?.guid && t.inDate);
+  const used = new Set<string>(), rows: any[] = [];
+  for (const sh of shifts) {
+    const emp = sh.employeeReference.guid, start = Date.parse(sh.inDate);
+    let te = live.find((t: any) => t.shiftReference?.guid === sh.guid && !used.has(t.guid));
+    // no link: the same person's clock-in closest to the shift start (within 3 hours)
+    if (!te) te = live.filter((t: any) => t.employeeReference.guid === emp && !used.has(t.guid) && Math.abs(Date.parse(t.inDate) - start) < 3 * 3600e3)
+      .sort((a: any, b: any) => Math.abs(Date.parse(a.inDate) - start) - Math.abs(Date.parse(b.inDate) - start))[0];
+    if (te) used.add(te.guid);
+    const late = te ? Math.round((Date.parse(te.inDate) - start) / 60e3) : null;
+    rows.push({ store_code: s.code, ref: sh.guid, employee_guid: emp, business_date: date, scheduled_in: sh.inDate, scheduled_out: sh.outDate || null,
+      clock_in: te?.inDate || null, clock_out: te?.outDate || null, late_min: late, status: !te ? "no_show" : late! > 5 ? "late" : "on_time" });
+  }
+  for (const t of live) if (!used.has(t.guid)) rows.push({ store_code: s.code, ref: t.guid, employee_guid: t.employeeReference.guid, business_date: date,
+    scheduled_in: null, scheduled_out: null, clock_in: t.inDate, clock_out: t.outDate || null, late_min: null, status: "unscheduled" });
+  await admin.from("employee_attendance").delete().eq("store_code", s.code).eq("business_date", date);
+  if (rows.length) { const { error } = await admin.from("employee_attendance").upsert(rows); if (error) throw error }
+  return rows.length;
+}
+
 // one business day for every linked store: sales, labor, ticket times and item sales per hour
 const addDays = (d: string, n: number) => { const x = new Date(d + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10) };
 async function syncDate(token: string, admin: any, date: string) {
@@ -222,11 +264,13 @@ async function syncDate(token: string, admin: any, date: string) {
     const { data: stores } = await admin.from("stores").select("code,name,toast_guid").not("toast_guid", "is", null);
     const rows = [];
     for (const s of stores || []) {
-      const row: any = { store_code: s.code, business_date: date, synced_at: new Date().toISOString(), items_synced: false, orders_synced: false };   // every row carries the same columns (bulk save)
+      const row: any = { store_code: s.code, business_date: date, synced_at: new Date().toISOString(), items_synced: false, orders_synced: false, staff_synced: false };   // every row carries the same columns (bulk save)
       const notes: string[] = [];
       const orders: any[] = [];
       try { Object.assign(row, await salesFor(token, s.toast_guid, bd, orders)) } catch (e) { const msg = (e as Error).message; notes.push(msg); if (/no permission|not included/.test(msg)) row.items_synced = true }
-      try { Object.assign(row, await laborFor(token, s.toast_guid, bd)) } catch (e) { notes.push((e as Error).message) }
+      const entries: any[] = [];
+      try { Object.assign(row, await laborFor(token, s.toast_guid, bd, entries)) } catch (e) { notes.push((e as Error).message) }
+      try { await attendanceFor(token, admin, s, date, entries); row.staff_synced = true } catch (e) { notes.push((e as Error).message); row.staff_synced = /no permission|not included/.test((e as Error).message) }
       // ticket times: Toast's kitchen export when the plan has it, otherwise estimated from the orders
       try { Object.assign(row, await ticketsFor(token, s.toast_guid, bd)); row.ticket_source = "kitchen" } catch { /* not in plan */ }
       if (orders.length) {
@@ -330,6 +374,9 @@ Deno.serve(async (req) => {
       // store details (address, hours, phone…) once a day
       const stale = (stores || []).filter((s: any) => !s.toast_synced_at || Date.now() - Date.parse(s.toast_synced_at) > 20 * 3600e3).slice(0, 3);
       if (stale.length) { const tk = await toastToken(); for (const s of stale) await storeInfo(tk, admin, s) }
+      const { data: st2 } = await admin.from("stores").select("code,toast_guid,staff_synced_at").not("toast_guid", "is", null);
+      const staleStaff = (st2 || []).filter((s: any) => !s.staff_synced_at || Date.now() - Date.parse(s.staff_synced_at) > 20 * 3600e3).slice(0, 3);
+      if (staleStaff.length) { const tk = await toastToken(); for (const s of staleStaff) { try { await staffFor(tk, admin, s) } catch (e) { await admin.from("stores").update({ staff_synced_at: new Date().toISOString() }).eq("code", s.code); console.log("staff", s.code, (e as Error).message) } } }
       const { data: have } = await admin.from("toast_daily").select("store_code,business_date,items_synced,synced_at").in("business_date", need);
       const done = (d: string) => {
         const rows = (have || []).filter((r: any) => r.business_date === d);
@@ -340,7 +387,22 @@ Deno.serve(async (req) => {
       const recent = (d: string) => (have || []).some((r: any) => r.business_date === d && Date.now() - Date.parse(r.synced_at) < 30 * 60e3);
       const pending = need.filter((d) => !done(d));
       const todo = [...pending.filter((d) => !recent(d)), ...pending.filter(recent)].slice(0, 3);
-      if (!todo.length) return json({ ok: true, todo: 0 });
+      if (!todo.length) {
+        // nothing new: bring punctuality for days synced before it existed (this month and the two before), a few per run
+        const { data: miss } = await admin.from("toast_daily").select("store_code,business_date").eq("staff_synced", false)
+          .gte("business_date", scStart.toISOString().slice(0, 10)).order("business_date", { ascending: false }).limit(6);
+        if (!miss?.length) return json({ ok: true, todo: 0 });
+        const tk = await toastToken(), done: string[] = [];
+        for (const m of miss) {
+          const s = (stores || []).find((x: any) => x.code === m.store_code); if (!s) continue;
+          let ok = true;
+          try { const entries: any[] = []; await laborFor(tk, s.toast_guid, m.business_date.replaceAll("-", ""), entries); await attendanceFor(tk, admin, s, m.business_date, entries) }
+          catch (e) { ok = /no permission|not included/.test((e as Error).message); done.push(m.store_code + " " + m.business_date + ": " + (e as Error).message) }
+          if (ok) await admin.from("toast_daily").update({ staff_synced: true }).eq("store_code", m.store_code).eq("business_date", m.business_date);
+          if (ok) done.push(m.store_code + " " + m.business_date);
+        }
+        return json({ ok: true, attendance: done });
+      }
       const token = await toastToken();
       const out: any[] = [];
       for (const d of todo) { try { await syncDate(token, admin, d); out.push(d) } catch (e) { out.push(d + ": " + (e as Error).message); break } }
@@ -405,6 +467,13 @@ Deno.serve(async (req) => {
       return json({ orders: out.sort((a, b) => a.t - b.t), total: list.length, unmapped: top, at: Date.now() });
     }
 
+    if (action === "staff") {
+      const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+      const { data: stores } = await admin.from("stores").select("code,toast_guid").not("toast_guid", "is", null);
+      const out: any[] = [];
+      for (const s of stores || []) { try { out.push({ store_code: s.code, employees: await staffFor(token, admin, s) }) } catch (e) { out.push({ store_code: s.code, error: (e as Error).message }) } }
+      return json({ stores: out });
+    }
     if (action === "sync") {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date || "")) return json({ error: "Choose a date." }, 400);
       const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
