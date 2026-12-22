@@ -948,3 +948,26 @@ label.chk input { width: auto; margin: 0; }
 .wnote { background: var(--bg); border-radius: 8px; padding: 6px 8px; margin-top: 6px; }
 .docphotos { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0; }
 .docphotos img { width: 84px; height: 84px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+.coverrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.coverrow .num { width: 80px; }
+
+/* Cards across the portal: white card, title on a red bar (same look as Orders Resume) */
+.plcard { background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.plcardhead { background: var(--red); color: #fff; border-bottom: 0; padding: 9px 14px; }
+.plcardhead h3 { color: #fff; font-size: 15px; font-weight: 800; }
+.plcardhead .muted, .plcardhead small, .plcardhead .small { color: rgba(255,255,255,.88) !important; }
+.plcardhead a { color: #fff; }
+.plcardhead button, .plcardhead .btn { background: #fff; color: var(--red); border-color: #fff; font-weight: 700; }
+.plcardhead button:hover, .plcardhead .btn:hover { background: #fff; color: var(--red-d); border-color: #fff; }
+.plcardhead .tag { background: rgba(255,255,255,.2); color: #fff; border-color: transparent; }
+.chartcard { background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; padding-top: 0; }
+.chartcard > h3:first-child { margin: 0 -16px 12px; padding: 9px 16px; background: var(--red); color: #fff; font-size: 15px; font-weight: 800; }
+.setfold > summary { background: var(--red); color: #fff; }
+.setfold > summary .muted { color: rgba(255,255,255,.88) !important; }
+.setfold[open] > summary { border-bottom: 0; }
+@media print {
+  .plcardhead, .chartcard > h3:first-child, .setfold > summary { background: none !important; color: #000 !important; padding: 0 0 4px; }
+  .plcardhead h3, .plcardhead .muted { color: #000 !important; }
+}
+.draftbox, .ackbox { background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; padding-top: 0; }
+.draftbox > h3:first-child, .ackbox > h3:first-child { margin: 0 -14px 8px; padding: 9px 14px; background: var(--red); color: #fff; font-size: 15px; font-weight: 800; }

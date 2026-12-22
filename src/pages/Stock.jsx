@@ -2,10 +2,11 @@ import { ask } from '../dialog.jsx'
 import Icon from '../Icon.jsx'
 import React, { useEffect, useState } from 'react'
 import { sb, check, fmt } from '../lib.js'
+import { UNITS, unitLabel } from '../cost.js'
 
 const REASON = { order: 'Order prepared', 'order undo': 'Order moved back', cancel: 'Order cancelled', restore: 'Order restored', edit: 'Order edited', count: 'Manual count', production: 'Batch produced', 'production undo': 'Batch removed' }
 
-export default function Stock({ ref_, ro }) {
+export default function Stock({ me, ref_, ro }) {
   const [stock, setStock] = useState(null)
   const [moves, setMoves] = useState([])
   const [vals, setVals] = useState({})
@@ -73,6 +74,8 @@ export default function Stock({ ref_, ro }) {
       {msg?.ok && <p className="ok">{msg.ok}</p>}
       {msg?.err && <p className="error">{msg.err}</p>}
 
+      <IngredientStock ref_={ref_} ro={ro} isAdmin={!!me?.is_admin && !ro} />
+
       <div className="plcard">
       <div className="plcardhead"><div><h3>Recent movements</h3><span className="muted small">Last 40 changes to the stock</span></div></div>
       <div className="scroll"><table className="grid pltable">
@@ -92,5 +95,104 @@ export default function Stock({ ref_, ro }) {
       </table></div>
       </div>
     </section>
+  )
+}
+
+// amount of a recipe line in the ingredient's own unit (volume ↔ weight through the weight of 1 cup)
+function inPackUnit(ing, qty, unit) {
+  const [pk, pf] = UNITS[ing.pack_unit] || [], [uk, uf] = UNITS[unit] || []
+  if (!pk || !uk) return null
+  let base = Number(qty) * uf
+  if (uk !== pk) {
+    if (!ing.cup_weight_oz || uk === 'e' || pk === 'e') return null
+    base = uk === 'v' ? (base / 8) * Number(ing.cup_weight_oz) : (base / Number(ing.cup_weight_oz)) * 8
+  }
+  return base / pf
+}
+const nice = (n, d = 1) => (n == null || !isFinite(n) ? '—' : Number(n).toLocaleString('en-US', { maximumFractionDigits: d }))
+
+/* ── Ingredient stock: counted by hand, against what the recipes need for the PAR × cover ── */
+function IngredientStock({ ref_, ro, isAdmin }) {
+  const [d, setD] = useState(null)
+  const [err, setErr] = useState('')
+  const [vals, setVals] = useState({})
+  const [cover, setCover] = useState('')
+  const [msg, setMsg] = useState(null)
+  const load = async () => {
+    try { const r = check(await sb.rpc('ingredient_stock_data')); setD(r); setCover(r ? String(Number(r.cover)) : ''); setVals({}) } catch (e) { setErr(e.message) }
+  }
+  useEffect(() => { load() }, [])
+  if (err) return <p className="error">{err}</p>
+  if (!d) return null
+  const products = ref_.products.filter((p) => p.active)
+  const yieldOf = (pid) => Number(d.recipes.find((r) => r.product_id === pid)?.batch_yield) || null
+  const k = Number(cover)
+  // what 1 × PAR of finished product uses of each ingredient, in its own unit
+  const per = {}, problems = new Set()
+  for (const p of products) {
+    const y = yieldOf(p.id), par = Number(p.westlake_par) || 0
+    if (!par) continue
+    for (const l of d.lines.filter((x) => x.product_id === p.id)) {
+      const ing = d.ings.find((i) => i.id === l.ingredient_id); if (!ing) continue
+      const a = inPackUnit(ing, l.qty, l.unit)
+      if (a == null || !y) { problems.add(ing.name); continue }
+      per[ing.id] = (per[ing.id] || 0) + (a / y) * par
+    }
+  }
+  const stockOf = (id) => d.stock.find((s) => s.ingredient_id === id)
+  const rows = d.ings.filter((i) => per[i.id] || stockOf(i.id)).map((i) => {
+    const need = (per[i.id] || 0) * (isFinite(k) ? k : 0), packs = need / Number(i.pack_qty)
+    const oh = Number(stockOf(i.id)?.on_hand ?? 0)
+    return { i, need, packs, oh, short: Math.max(0, Math.ceil((packs - oh) * 10) / 10) }
+  })
+  const entered = rows.filter((r) => vals[r.i.id] !== undefined && vals[r.i.id] !== '')
+  const below = rows.filter((r) => r.oh < r.packs).length
+  async function saveCover() {
+    const v = Number(cover)
+    if (cover === '' || !isFinite(v) || v < 0) return setMsg({ err: 'Type 0 or more.' })
+    try { check(await sb.rpc('set_ingredient_cover', { p_cover: v })); setMsg({ ok: 'Saved.' }); load() } catch (e) { setMsg({ err: e.message }) }
+  }
+  async function saveCount() {
+    if (!entered.length) return setMsg({ err: 'Type at least one count.' })
+    if (!await ask.confirm(`Save the count for ${entered.length} ingredient(s)?`)) return
+    try { check(await sb.rpc('save_ingredient_count', { p_counts: entered.map((r) => ({ ingredient_id: r.i.id, on_hand: Number(vals[r.i.id]) || 0 })) })); setMsg({ ok: 'Ingredient count saved.' }); load() }
+    catch (e) { setMsg({ err: e.message }) }
+  }
+  const savedCover = Number(d.cover)
+  return (
+    <div className="plcard">
+      <div className="plcardhead"><div><h3>Ingredient stock</h3><span className="muted small">Ingredients to keep on hand to make the finished-product PAR, from the recipes</span></div></div>
+      <div className="detailsbody">
+        <div className="coverrow">
+          <span>Keep ingredients for</span>
+          {isAdmin
+            ? <input className="num sm" type="number" min="0" step="any" value={cover} onChange={(e) => setCover(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && saveCover()} aria-label="Times the PAR" />
+            : <b>{nice(savedCover, 2)}</b>}
+          <span>× the PAR of finished product</span>
+          {isAdmin && Number(cover) !== savedCover && <button className="small primary" onClick={saveCover}>Save</button>}
+          <span className="muted small">{below ? `${below} ingredient${below > 1 ? 's' : ''} below the recommended stock` : rows.length ? 'Every ingredient is at or above the recommended stock' : ''}</span>
+        </div>
+        {problems.size > 0 && <p className="notice small">Can’t work out: {[...problems].join(', ')} — the recipe unit can’t be turned into how it’s bought (add the weight of 1 cup in Ingredient Cost) or the recipe has no yield.</p>}
+      </div>
+      <div className="scroll"><table className="grid pltable">
+        <thead><tr><th className="left">Ingredient</th><th className="left hide-sm">Comes as</th><th>Recommended</th><th>On hand</th>{!ro && <th>Count</th>}<th className="left">Status</th><th className="left hide-sm">Last count</th></tr></thead>
+        <tbody>{rows.map(({ i, need, packs, oh, short }) => {
+          const unit = unitLabel(i.pack_unit), v = vals[i.id]
+          return (
+            <tr key={i.id}>
+              <td className="left strong">{i.name}</td>
+              <td className="left muted small hide-sm">{i.pack_desc || `${nice(i.pack_qty)} ${unit}`}</td>
+              <td><b>{nice(packs)}</b> <span className="muted small">packs</span><div className="muted small">{nice(need)} {unit}</div></td>
+              <td className={oh < packs ? 'neg' : ''}>{nice(oh)} <span className="muted small">packs</span><div className="muted small">{nice(oh * Number(i.pack_qty))} {unit}</div></td>
+              {!ro && <td><input className="num sm" type="number" min="0" step="any" inputMode="decimal" value={v ?? ''} placeholder="packs" onChange={(e) => setVals({ ...vals, [i.id]: e.target.value })} /></td>}
+              <td className="left"><span className={'spill ' + (oh >= packs ? 'ok' : 'bad')}>{oh >= packs ? 'OK' : `Short ${nice(short)} packs`}</span></td>
+              <td className="left muted small hide-sm">{stockOf(i.id)?.counted_at ? fmt(stockOf(i.id).counted_at) : '—'}</td>
+            </tr>)
+        })}
+          {!rows.length && <tr><td colSpan="7" className="muted">No recipes with ingredients yet (Admin → Ingredient Cost).</td></tr>}</tbody>
+      </table></div>
+      {!ro && <div className="plcardfoot"><span className="muted small">Count in packs as they come (e.g. 2.5 cases). Only the ingredients you type are changed.</span><button className="primary" onClick={saveCount}>Save ingredient count</button></div>}
+      {msg && <p className={msg.err ? 'error' : 'ok'} style={{ padding: '0 16px' }}>{msg.err || msg.ok}</p>}
+    </div>
   )
 }
