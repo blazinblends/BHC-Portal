@@ -4,6 +4,7 @@ import { sb, check } from '../lib.js'
 import { replay, nextDrop, liveFactor, demand, simulateDay } from './fryLogic.js'
 import { v2Cfg, forecast2, decide2, nextDrop2, simulateDay2, scoreDrops, summary, levelOf, V2_LEVELS, V2_DEFAULTS } from './fryEngine2.js'
 import Icon from '../Icon.jsx'
+import BatchTimeline from './BatchTimeline.jsx'
 
 const TZ = 'America/Chicago'
 // the business day: until 5 AM it is still the day before (the stores close at 2–4 AM)
@@ -960,6 +961,7 @@ function Accuracy({ ref_, cfg, map }) {
         {!result ? null : <>
         {result.cmp && <EngineCompare cmp={result.cmp} c2={c2} />}
         {group ? <AccChart G={grouped} step={stepLabel} labels={labels} /> : <BatchChart PB={PB} labels={labels} />}
+        <BatchTimeline key={`${st.code}-${date}-${engine}`} data={result.timeline} labels={labels} />
         {group ? (
         <div className="plcard">
           <div className="plcardhead"><div><h3>Every {stepLabel}</h3><span className="muted small">15-min accuracy (stricter): adjusted {acc('adj') ?? '—'}% · original {acc('fc') ?? '—'}%</span></div></div>

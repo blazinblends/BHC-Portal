@@ -3,7 +3,7 @@
 // Batches alternate between the two warmer spots, A and B.
 const MIN = 60e3
 
-export function replay({ events, orders, now, cook, hold, handling, grace, log, all }) {
+export function replay({ events, orders, now, cook, hold, handling, grace, log, all, alloc }) {
   const GRACE = (grace ?? 2) * MIN
   const lead = (cook + handling) * MIN, life = hold * MIN
   const batches = []
@@ -14,16 +14,19 @@ export function replay({ events, orders, now, cook, hold, handling, grace, log, 
   for (const o of orders) if (o.t <= now && o.t < start) sold += o.n
   const tl = [
     ...events.filter((e) => e.t <= now && e.type !== 'ready').map((e) => ({ ...e })),
-    ...orders.filter((o) => o.t <= now && o.t >= start && o.n > 0).map((o) => ({ type: 'order', t: o.t, qty: o.n })),
+    ...orders.filter((o) => o.t <= now && o.t >= start && o.n > 0).map((o, i) => ({ type: 'order', t: o.t, qty: o.n, o: i })),
   ].sort((a, b) => a.t - b.t || (a.type === 'drop' ? -1 : 1))
   let owedQ = []
   const owedNow = (T) => { owedQ = owedQ.filter((x) => x.n > 0 && T - x.t < 15 * MIN); return owedQ.reduce((a, x) => a + x.n, 0) }
   const expire = (T) => { for (const b of batches) if (b.left > 0 && b.exp <= T) { expired += b.left; b.expiredLeft = b.left; b.left = 0 } }
-  const take = (T, q, readyOnly) => {
+  // `alloc` (accuracy test only): which batch each order's pieces came from, and when they were ready for it
+  const give = (o, t, b, k) => { if (alloc && k > 0) alloc.push({ o, t, id: b.id, n: k, at: Math.max(t, b.ready) }) }
+  const take = (T, q, readyOnly, o) => {
     for (const b of batches) {
       if (q <= 0) break
       if (b.left <= 0 || (readyOnly && b.ready > T)) continue
       const k = Math.min(b.left, q); b.left -= k; q -= k
+      if (o != null) give(o, T, b, k)
     }
     return q
   }
@@ -41,14 +44,14 @@ export function replay({ events, orders, now, cook, hold, handling, grace, log, 
       const live = batches.filter((x) => !x.replacedBy && !x.counted && x.exp > e.t && (x.left > 0 || x.ready > e.t))
       if (live.length >= 2) live[0].replacedBy = e.id
       batches.push(b); dropped += e.qty
-      owedNow(e.t); for (const x of owedQ) { const k = Math.min(x.n, b.left); x.n -= k; b.left -= k; if (b.left <= 0) break }
+      owedNow(e.t); for (const x of owedQ) { const k = Math.min(x.n, b.left); x.n -= k; b.left -= k; give(x.o, x.t, b, k); if (b.left <= 0) break }
     } else if (e.type === 'order') {
       sold += e.qty
-      let rest = take(e.t, e.qty, true)
+      let rest = take(e.t, e.qty, true, e.o)
       // each order: served from the warmer at once, or how long it waits for the batch in the fryer (max 15 min)
       if (log) { const nx = batches.filter((b) => b.left > 0 && b.ready > e.t).reduce((m, b) => Math.min(m, b.ready), Infinity); log.push(rest > 0 ? Math.min(isFinite(nx) ? nx - e.t : 15 * MIN, 15 * MIN) : 0) }
-      rest = take(e.t, rest, false)
-      if (rest > 0) { owedQ.push({ t: e.t, n: rest }); short += rest }
+      rest = take(e.t, rest, false, e.o)
+      if (rest > 0) { owedQ.push({ t: e.t, n: rest, o: e.o }); short += rest }
     } else if (e.type === 'waste') {
       const before = readyLeft(e.t); take(e.t, e.qty, true); wasted += before - readyLeft(e.t)
     } else if (e.type === 'count') {
@@ -203,8 +206,8 @@ export function simulateDay({ orders, cfg, rate0, openAt, closeAt, endAt = close
     }
   }
   // real results: a finished day throws away what is left at closing; today so far keeps what is still in the warmer
-  const waits = []
-  const end = replay({ events, orders: real, now: partial ? closeAt : endAt + 2 * life, ...cfg, log: waits, all: true })
+  const waits = [], alloc = []
+  const end = replay({ events, orders: real, now: partial ? closeAt : endAt + 2 * life, ...cfg, log: waits, all: true, alloc })
   const full = replay({ events, orders: real.concat(synth), now: endAt + 2 * life, ...cfg })
   const batches = full.batches.filter((b) => !b.counted).sort((a, b) => a.drop - b.drop)
   // each batch spread over its life: the chicken available to sell in each period
@@ -226,6 +229,14 @@ export function simulateDay({ orders, cfg, rate0, openAt, closeAt, endAt = close
       thrown, left, short: planned ? 0 : Math.max(0, shortBy(Math.min(to, closeAt)) - shortBy(from)) }
   })
   const drops = events.filter((e) => e.type === 'drop' && e.t <= closeAt).map((e) => ({ t: e.t, qty: e.qty }))
-  return { buckets, end, emptyMin, factor: frozen, drops, perBatch, waits }
+  // batch by batch: the orders each one served and what was left of it
+  const until = partial ? closeAt : Infinity
+  const timeline = {
+    now: partial ? closeAt : null,
+    orders: real.filter((o) => o.n > 0).map((o) => ({ t: o.t, n: o.n })),
+    takes: alloc,
+    batches: end.batches.filter((b) => !b.counted).map((b) => ({ id: b.id, from: b.ready, to: b.exp, qty: b.qty, thrown: b.expiredLeft || 0, left: b.exp > until ? b.left : 0 })),
+  }
+  return { buckets, end, emptyMin, factor: frozen, drops, perBatch, waits, timeline }
 }
 

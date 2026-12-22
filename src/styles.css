@@ -856,6 +856,14 @@ button.stdrop { font-size: 22px; padding: 16px; border-radius: 14px; font-weight
 .acclegend i { display: inline-block; width: 14px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: middle; }
 .k-sold { background: #b9b3ab; } .k-made { background: var(--red); } .k-fc { border-top: 2px dashed #6b665f; height: 0 !important; } .k-adj { background: #1864ab; height: 3px !important; } .k-warm { background: var(--green); height: 3px !important; }
 .l-adj.future { stroke-dasharray: 2 5; stroke-linecap: round; }
+.bt text { font-size: 11px; fill: var(--ink); } .bt .axl { fill: var(--muted); } .bt .num { font-weight: 800; pointer-events: none; }
+.bt .life { fill: #fbdada; stroke: var(--red); stroke-width: 1.5; } .bt .life.fryer { stroke-dasharray: 5 4; }
+.bt .chk-left { fill: var(--red); } .bt .chk-now { fill: #f28b8b; } .bt .thrown { fill: #868e96; } .bt .num.inv { fill: #fff; }
+.bt .ord { cursor: pointer; } .bt .ord rect { fill: #222; stroke: #222; stroke-width: 1.5; } .bt .ord text { fill: #fff; }
+.bt .ord.late rect { fill: #fff; } .bt .ord.late text { fill: var(--ink); } .bt .ord.on rect { stroke: var(--yellow); stroke-width: 4; paint-order: stroke; }
+.bt .wline { fill: none; stroke: #222; stroke-width: 1.2; stroke-dasharray: 4 3; opacity: .55; } .bt .wline.on { opacity: 1; stroke-width: 2.4; }
+.accchart .hscroll svg.bt { height: auto; max-width: none; } .btinfo { margin: 8px 0 0; min-height: 20px; font-size: 14px; font-weight: 600; }
+.k-bleft { background: var(--red); } .k-bsold { background: #fbdada; border: 1.5px solid var(--red); } .k-bord { background: #222; } .k-blate { background: #fff; border: 1.5px solid #222; } .k-bthrown { background: #868e96; } .k-bnow { background: #f28b8b; }
 .futurebg { fill: #faf8f5; } .nowl { stroke: var(--ink); stroke-width: 1.5; } .accchart .nowt { fill: var(--ink); font-weight: 800; }
 .stfc { grid-template-columns: 1.4fr 1fr 1fr 1fr; }
 @media (max-width: 520px) { .stfc { grid-template-columns: 1fr 1fr; } }
