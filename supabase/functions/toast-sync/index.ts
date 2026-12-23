@@ -151,7 +151,7 @@ async function ticketsFor(token: string, guid: string, bd: string) {
 
 
 // each order's items (and add-ons) with the minute it came in; orders placed ahead count ~10 min before they are due
-function orderLines(orders: any[], store: string, date: string) {
+function orderLines(orders: any[], store: string, date: string, din?: Map<string, string>) {
   const out = new Map<string, any>();
   for (const o of orders) {
     if (o.voided || o.deleted) continue;
@@ -168,17 +168,21 @@ function orderLines(orders: any[], store: string, date: string) {
       }
     }
     if (!isFinite(t) || !lines.length) continue;
+    const sent = t;   // first item sent to the kitchen
     const due = Date.parse(o.promisedDate || o.estimatedFulfillmentDate || "");
     if (!isNaN(due) && due - 10 * 60e3 > t + 15 * 60e3) t = due - 10 * 60e3;
+    // how the order came in (counter, drive-thru, phone, online, delivery app…) and when it was promised
+    const meta = { dining_option: din?.get(o.diningOption?.guid) || null, source: o.source || null,
+      sent_at: new Date(sent).toISOString(), promised_at: isNaN(due) ? null : new Date(due).toISOString() };
     for (const [n, mod, q] of lines) {
       const k = o.guid + "|" + n + "|" + mod;
-      const r = out.get(k); if (r) r.qty += q; else out.set(k, { store_code: store, business_date: date, order_guid: o.guid, t: new Date(t).toISOString(), item_name: n, is_modifier: mod, qty: q });
+      const r = out.get(k); if (r) r.qty += q; else out.set(k, { store_code: store, business_date: date, order_guid: o.guid, t: new Date(t).toISOString(), item_name: n, is_modifier: mod, qty: q, ...meta });
     }
   }
   return [...out.values()];
 }
-async function saveOrderLines(admin: any, store: string, date: string, orders: any[]) {
-  const rows = orderLines(orders, store, date);
+async function saveOrderLines(admin: any, store: string, date: string, orders: any[], din?: Map<string, string>) {
+  const rows = orderLines(orders, store, date, din);
   await admin.from("toast_order_days").upsert({ store_code: store, business_date: date, orders: orders.length, synced_at: new Date().toISOString() });
   await admin.from("toast_order_lines").delete().eq("store_code", store).eq("business_date", date);
   for (let i = 0; i < rows.length; i += 500) { const { error } = await admin.from("toast_order_lines").insert(rows.slice(i, i + 500)); if (error) throw error }
@@ -282,7 +286,7 @@ async function syncDate(token: string, admin: any, date: string) {
         await admin.from("toast_item_hours").delete().eq("store_code", s.code).eq("business_date", date);
         for (let i = 0; i < ih.length; i += 500) { const { error } = await admin.from("toast_item_hours").insert(ih.slice(i, i + 500)); if (error) { notes.push("items: " + error.message); break } }
         row.items_synced = true;
-        try { await saveOrderLines(admin, s.code, date, orders); row.orders_synced = true } catch (e) { notes.push("orders: " + (e as Error).message) }
+        try { await saveOrderLines(admin, s.code, date, orders, din); row.orders_synced = true } catch (e) { notes.push("orders: " + (e as Error).message) }
         if (row.ticket_source !== "kitchen") {
           row.tickets = t.length; row.ticket_avg_sec = t.length ? Math.round(t.reduce((a, x) => a + x.seconds, 0) / t.length) : null
           row.ticket_source = t.length ? "orders" : null
@@ -324,15 +328,16 @@ Deno.serve(async (req) => {
       const { data: s } = await admin.from("stores").select("code,toast_guid").eq("code", store).maybeSingle();
       if (!s?.toast_guid) return json({ error: "Store not linked." }, 400);
       const { data: done } = await admin.from("toast_order_days").select("business_date").eq("store_code", store).gte("business_date", date).lte("business_date", toD);
-      const have = new Set((done || []).map((x: any) => x.business_date));
+      const have = new Set(body.refresh ? [] : (done || []).map((x: any) => x.business_date));   // refresh: bring the days again (e.g. for the order channel)
       const todo: string[] = [];
       for (let d = toD; d >= date && todo.length < per; d = addDays(d, -1)) if (!have.has(d)) todo.push(d);
       if (!todo.length) return json({ ok: true, done: [], left: 0 });
       const token = await toastToken(); const out: string[] = [];
+      const din = await diningOptions(token, s.toast_guid).catch(() => new Map());
       for (const d of todo) {
         const orders: any[] = [];
         await salesFor(token, s.toast_guid, d.replaceAll("-", ""), orders);
-        await saveOrderLines(admin, store, d, orders);
+        await saveOrderLines(admin, store, d, orders, din);
         await admin.from("toast_order_days").upsert({ store_code: store, business_date: d, orders: orders.length, synced_at: new Date().toISOString() });
         out.push(d + ":" + orders.length);
       }

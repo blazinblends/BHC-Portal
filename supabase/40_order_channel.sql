@@ -1,0 +1,6 @@
+-- 40_order_channel.sql : how each order came in and when it was promised, so orders placed ahead
+-- (phone, online / app takeout, delivery) can be told apart from counter and drive-thru orders.
+alter table toast_order_lines add column if not exists dining_option text;   -- Toast dining option: Take Out, DriveThru, Phone Order, DoorDash - Delivery…
+alter table toast_order_lines add column if not exists source text;          -- Toast order source: In Store, Online, API…
+alter table toast_order_lines add column if not exists sent_at timestamptz;  -- first item sent to the kitchen
+alter table toast_order_lines add column if not exists promised_at timestamptz;
