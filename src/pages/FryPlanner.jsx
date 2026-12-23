@@ -819,12 +819,14 @@ function StatCards({ r, title, isNew }) {
   const svc = { n: W.length, atOnce: W.length ? +(100 - (100 * waited.length) / W.length).toFixed(1) : null,
     over2: W.length ? +((100 * W.filter((x) => x > 2 * MS).length) / W.length).toFixed(1) : 0, avg: waited.length ? (waited.reduce((a, b) => a + b, 0) / waited.length / MS).toFixed(1) : '0' }
   const judged = (r.perBatch || []).filter((b) => !b.planned && !b.live)
-  const pbBase = judged.reduce((a, b) => a + b.qty + b.short, 0)
-  const pbAcc = pbBase ? Math.max(0, Math.round(100 * (1 - judged.reduce((a, b) => a + b.thrown + b.short, 0) / pbBase))) : null
+  // batch accuracy: 1 − (pieces thrown + pieces short, over all batches) ÷ pieces sold — big batches weigh more
+  const pbThrown = judged.reduce((a, b) => a + b.thrown, 0), pbShort = judged.reduce((a, b) => a + b.short, 0)
+  const pbSold = judged.reduce((a, b) => a + Math.max(0, b.qty - b.thrown) + b.short, 0)
+  const pbAcc = pbSold ? Math.max(0, Math.round(100 * (1 - (pbThrown + pbShort) / pbSold))) : null
   return (<>
     {title && <h4 className="itemgroup" style={{ margin: '14px 0 6px' }}>{title}</h4>}
     <div className="plstats">
-      <div className="plstat main"><span>Forecast accuracy</span><b>{(isNew ? hourly('fc') : hourly('adj')) ?? '—'}%</b><small>{isNew ? 'order-level forecast (per hour)' : `adjusted · original ${hourly('fc') ?? '—'}% (per hour)`} · per batch {pbAcc ?? '—'}%</small></div>
+      <div className="plstat main"><span>Accuracy · per batch</span><b>{pbAcc ?? '—'}%</b><small>{Math.round(pbThrown)} thrown + {Math.round(pbShort)} short of {Math.round(pbSold)} sold · forecast per hour {(isNew ? hourly('fc') : hourly('adj')) ?? '—'}%</small></div>
       <div className="plstat"><span>Sold</span><b>{Math.round(sold)}</b><small>pcs · forecast {Math.round(fcT)}{isNew ? '' : ` · adjusted ${Math.round(adjT)}`}</small></div>
       <div className="plstat"><span>Produced</span><b>{made}</b><small>{r.drops.length} drops · gap {made - Math.round(sold) >= 0 ? '+' : ''}{made - Math.round(sold)} pcs</small></div>
       <div className="plstat"><span>Thrown away</span><b className={made && thrown / made > 0.05 ? 'bad' : ''}>{thrown}</b><small>{made ? ((100 * thrown) / made).toFixed(1) : 0}% of produced</small></div>
@@ -948,8 +950,10 @@ function Accuracy({ ref_, cfg, map }) {
   const PB = result?.perBatch || []
   // each batch against what sold during its life in the warmer (from when it came out of the fryer)
   const judged = PB.filter((b) => !b.planned && !b.live)
-  const pbBase = judged.reduce((a, b) => a + b.qty + b.short, 0)
-  const pbAcc = pbBase ? Math.max(0, Math.round(100 * (1 - judged.reduce((a, b) => a + b.thrown + b.short, 0) / pbBase))) : null
+  // batch accuracy: 1 − (pieces thrown + pieces short, over all batches) ÷ pieces sold — big batches weigh more
+  const pbThrown = judged.reduce((a, b) => a + b.thrown, 0), pbShort = judged.reduce((a, b) => a + b.short, 0)
+  const pbSold = judged.reduce((a, b) => a + Math.max(0, b.qty - b.thrown) + b.short, 0)
+  const pbAcc = pbSold ? Math.max(0, Math.round(100 * (1 - (pbThrown + pbShort) / pbSold))) : null
   const WHY = { time: 'time', sold: 'sold %', short: 'running out', late: 'late', open: 'opening', below: 'forecast + buffer' }
   const short = result?.end ? Math.round(result.end.short) : 0
   return (
