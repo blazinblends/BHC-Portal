@@ -568,7 +568,7 @@ function Station({ ref_, cfg, map }) {
     setLive({ ...data, err: '' })
   }
   useEffect(() => { setEvents([]); loadEvents(); const a = setInterval(loadEvents, 15000); return () => clearInterval(a) }, [st?.code, practice])
-  useEffect(() => { setLive(null); loadLive(); const b = setInterval(loadLive, 30000)   // Toast allows far more; orders show up within ~30 s; return () => clearInterval(b) }, [st?.code])
+  useEffect(() => { setLive(null); loadLive(); const b = setInterval(loadLive, 30000); return () => clearInterval(b) }, [st?.code])   // every 30 s: well within Toast limits
 
   if (!linked.length) return <p className="notice">Link the stores to Toast first (menu → Integrations).</p>
   const { fc, ff } = buildForecast(rows, have, P, map, cfg)
