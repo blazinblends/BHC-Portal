@@ -881,7 +881,18 @@ function Accuracy({ ref_, cfg, map }) {
     const { openMin, closeMin } = openHours(st, date, fc)
     const d0 = dayStartMs(date), openAt = d0 + openMin * MS
     const closeAt = Math.min(d0 + closeMin * MS, date === today() ? now : Infinity)
-    if (closeAt <= openAt) return { notOpen: true, openAt }
+    if (closeAt <= openAt) {
+      // before opening: today's plan from both forecasts, in half hours
+      const endAt0 = d0 + closeMin * MS, hourOf0 = (T) => Math.floor((T - d0) / 3600e3) % 24
+      const f20 = hist2 && hist2.length ? forecast2(hist2, c2) : null
+      const plan = []
+      for (let T = openAt; T < endAt0; T += 30 * MS) {
+        let a = 0, b = 0
+        for (let u = T; u < Math.min(T + 30 * MS, endAt0); u += MS) { a += (fc[hourOf0(u)] || 0) / 60; b += f20 ? (f20[Math.floor((u - d0) / MS)] || 0) : 0 }
+        plan.push({ t: T, cur: a, nw: f20 ? b : null })
+      }
+      return { notOpen: true, openAt, closeAt: endAt0, plan }
+    }
     const hourOf = (T) => Math.floor((T - d0) / 3600e3) % 24
     const rate0 = (T) => (T < openAt || T >= d0 + closeMin * MS) ? 0 : (fc[hourOf(T)] || 0) / 60
     const orders = live.orders.map((o) => ({ t: o.t, n: o.pc })).filter((o) => o.n > 0)
@@ -955,7 +966,7 @@ function Accuracy({ ref_, cfg, map }) {
       {live?.err && <p className="error">Toast: {live.err}</p>}
       {noHist && <p className="notice">No sales history for {DAY_NAMES[dayKey(date)]}s yet; it is being brought from Toast automatically.</p>}
       {base?.noHist2 && base?.nw && <p className="notice small">No order history for this weekday yet: the new engine uses the hourly forecast.</p>}
-      {!result && !(base && engine === 'new') ? <p className="muted">{live?.err ? '' : 'Loading the day from Toast…'}</p> : base.notOpen ? <p className="muted">The store opens at {clockMs(base.openAt)}.</p> : <>
+      {!result && !(base && engine === 'new') ? <p className="muted">{live?.err ? '' : 'Loading the day from Toast…'}</p> : base.notOpen ? <PreOpen base={base} /> : <>
         {cards !== 'new' && <StatCards r={base.cur} title={cards === 'both' ? 'Current engine' : ''} />}
         {cards !== 'current' && (base.nw ? <StatCards r={base.nw} title={cards === 'both' ? `New engine · buffer ${c2.z}` : ''} isNew /> : <p className="muted">Loading the order history for the new engine…</p>)}
         {!result ? null : <>
@@ -1022,6 +1033,36 @@ function BatchChart({ PB, labels }) {
         <div className="acclegend"><span><i className="k-sold" />Sold (+ short)</span><span><i className="k-made" />Cooked</span>{nowX && <span><i className="k-planned" />Planned</span>}</div>
       </div>
     </div>
+  )
+}
+
+// before opening: what each engine expects today, every half hour (bars fill in once orders come in)
+function PreOpen({ base }) {
+  const P = base.plan || []
+  const sum = (k) => Math.round(P.reduce((a, p) => a + (p[k] || 0), 0))
+  const hasNew = P.some((p) => p.nw != null)
+  const W = 1000, H = 260, pl = 40, pr = 10, pt = 14, pb = 30, n = P.length || 1
+  const max = Math.max(5, ...P.map((p) => Math.max(p.cur, p.nw || 0))) * 1.15
+  const x = (i) => pl + ((W - pl - pr) * (i + 0.5)) / n, y = (v) => pt + (H - pt - pb) * (1 - v / max)
+  const line = (k) => P.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p[k] || 0).toFixed(1)}`).join(' ')
+  return (
+    <>
+      <p className="muted">The store opens at {clockMs(base.openAt)}. This is today’s plan; the bars fill in as orders come in.</p>
+      <div className="plstats">
+        <div className="plstat main"><span>Forecast today · new engine</span><b>{hasNew ? sum('nw') : '—'}</b><small>pcs · order-level forecast</small></div>
+        <div className="plstat"><span>Forecast today · current engine</span><b>{sum('cur')}</b><small>pcs · hourly forecast, adjusts once orders come in</small></div>
+        <div className="plstat"><span>Open</span><b>{clockMs(base.openAt)}</b><small>to {clockMs(base.closeAt)}</small></div>
+      </div>
+      {P.length > 0 && <div className="plcard"><div className="plcardhead"><div><h3>Today’s plan</h3><span className="muted small">Pieces expected every half hour</span></div></div>
+        <div className="accchart"><svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Forecast for today">
+          {[0, 0.5, 1].map((f) => <g key={f}><line x1={pl} x2={W - pr} y1={y(max * f / 1.15)} y2={y(max * f / 1.15)} stroke="#e6e1d8" /><text x={pl - 6} y={y(max * f / 1.15) + 4} textAnchor="end" fontSize="11" fill="#888">{Math.round(max * f / 1.15)}</text></g>)}
+          <path d={line('cur')} fill="none" stroke="#7a4fd0" strokeWidth="2.5" strokeDasharray="6 4" />
+          {hasNew && <path d={line('nw')} fill="none" stroke="#1f9d55" strokeWidth="3" />}
+          {P.map((p, i) => (new Date(p.t).getMinutes() === 0 && i % 2 === 0) && <text key={i} x={x(i)} y={H - 8} textAnchor="middle" fontSize="11" fill="#888">{clockMs(p.t)}</text>)}
+        </svg></div>
+        <div className="legend small" style={{ padding: '0 16px 12px' }}>{hasNew && <span><i style={{ background: '#1f9d55' }} /> New engine</span>} <span><i style={{ background: '#7a4fd0' }} /> Current engine</span></div>
+      </div>}
+    </>
   )
 }
 
