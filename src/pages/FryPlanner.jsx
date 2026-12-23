@@ -864,7 +864,8 @@ function Accuracy({ ref_, cfg, map }) {
   const [now, setNow] = useState(Date.now())
   const [labels, setLabels] = useState(() => { try { return localStorage.getItem('fryAccLabels') !== '0' } catch { return true } })
   useEffect(() => { try { localStorage.setItem('fryAccLabels', labels ? '1' : '0') } catch { /* */ } }, [labels])
-  const [group, setGroup] = useState(() => { try { const v = localStorage.getItem('fryAccGroup'); return v === '0' || v === '8' ? Number(v) : 4 } catch { return 4 } })
+  // chart step in minutes (0 = per batch); older saved choices were in quarter hours
+  const [group, setGroup] = useState(() => { try { const v = Number(localStorage.getItem('fryAccGroup')); return v === 4 ? 60 : v === 8 ? 120 : [0, 5, 10, 15, 30, 60, 120].includes(v) && localStorage.getItem('fryAccGroup') !== null ? v : 60 } catch { return 60 } })
   useEffect(() => { try { if (st) localStorage.setItem('fryStore', st.code); localStorage.setItem('fryAccGroup', String(group)) } catch { /* */ } }, [st?.code, group])
   const load = async () => {
     if (!st) return
@@ -904,8 +905,8 @@ function Accuracy({ ref_, cfg, map }) {
       const lastDrop = state.batches.reduce((a, b) => Math.max(a, b.drop || 0), 0)
       return decide2({ now: T, batches: state.batches, owed: state.owed, rate: rate2, c: c2, openAt, closeAt: endAt, lastDrop })
     }
-    const cur = simulateDay({ orders, cfg: chickenCfg(cfg), rate0, openAt, closeAt, endAt, partial })
-    const nw = hist2 ? simulateDay({ orders, cfg: chickenCfg(cfg), rate0: rate2, openAt, closeAt, endAt, partial, decide }) : null   // null while the order history loads
+    const cur = simulateDay({ orders, cfg: chickenCfg(cfg), rate0, openAt, closeAt, endAt, partial, step: 5 })
+    const nw = hist2 ? simulateDay({ orders, cfg: chickenCfg(cfg), rate0: rate2, openAt, closeAt, endAt, partial, decide, step: 5 }) : null   // null while the order history loads
     // both engines counted the same way, order by order (whole days only)
     let cmp = null
     if (!partial && hist2) {
@@ -923,7 +924,8 @@ function Accuracy({ ref_, cfg, map }) {
   const B = ALL.filter((b) => !b.future)
   const sold = B.reduce((a, b) => a + b.sold, 0), fcT = B.reduce((a, b) => a + b.fc, 0), adjT = B.reduce((a, b) => a + b.adj, 0)
   const made = result?.drops?.reduce((a, d) => a + d.qty, 0) || 0
-  const acc = (key) => { const err = B.reduce((a, b) => a + Math.abs(b.sold - b[key]), 0); return sold ? Math.max(0, Math.round(100 * (1 - err / sold))) : null }
+  // 15-minute accuracy (buckets are 5 min: added up by quarter hour)
+  const acc = (key) => { const q = {}; for (const b of B) { const k = Math.floor((b.t - B[0].t) / (15 * MS)); q[k] ||= { s: 0, v: 0 }; q[k].s += b.sold; q[k].v += b[key] } const err = Object.values(q).reduce((a, x) => a + Math.abs(x.s - x.v), 0); return sold ? Math.max(0, Math.round(100 * (1 - err / sold))) : null }
   // per hour is fairer than per 15 min for the accuracy figure
   const hourly = (key) => { const h = {}; for (const b of B) { const k = Math.floor((b.t - B[0].t) / 3600e3); h[k] ||= { s: 0, v: 0 }; h[k].s += b.sold; h[k].v += b[key] } const v = Object.values(h); const err = v.reduce((a, x) => a + Math.abs(x.s - x.v), 0); return sold ? Math.max(0, Math.round(100 * (1 - err / sold))) : null }
   const thrown = result?.end ? Math.round(result.end.expired + result.end.wasted) : 0
@@ -936,13 +938,13 @@ function Accuracy({ ref_, cfg, map }) {
   if (group && ALL.length) {
     const first = ALL[0].t
     for (const b of ALL) {
-      const k = Math.floor((b.t - first) / (group * 15 * MS))
-      grouped[k] ||= { t: first + k * group * 15 * MS, sold: 0, fc: 0, adj: 0, made: 0, madeF: 0, warmer: 0, waiting: 0, past: 0, n: 0 }
+      const k = Math.floor((b.t - first) / (group * MS))
+      grouped[k] ||= { t: first + k * group * MS, sold: 0, fc: 0, adj: 0, made: 0, madeF: 0, warmer: 0, waiting: 0, past: 0, n: 0 }
       const g = grouped[k]; g.n++; g.fc += b.fc; g.adj += b.adj; g.made += b.made; g.madeF += b.madeF
       if (!b.future) { g.past += b.part; g.sold += b.sold; g.warmer = b.warmer; g.waiting = Math.max(g.waiting, b.waiting) }
     }
   }
-  const stepLabel = group === 4 ? 'hour' : group === 8 ? '2 hours' : 'batch'
+  const stepLabel = group === 60 ? 'hour' : group === 120 ? '2 hours' : group ? `${group} min` : 'batch'
   const PB = result?.perBatch || []
   // each batch against what sold during its life in the warmer (from when it came out of the fryer)
   const judged = PB.filter((b) => !b.planned && !b.live)
@@ -958,7 +960,7 @@ function Accuracy({ ref_, cfg, map }) {
         <label>Day<input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} /></label>
         <label>Cards<select value={cards} onChange={(e) => setCards(e.target.value)}><option value="both">Both engines</option><option value="current">Current engine</option><option value="new">New engine</option></select></label>
         <label>Chart and tables<select value={engine} onChange={(e) => setEngine(e.target.value)}><option value="current">Current engine{c2.mode !== 'live' ? ' (station)' : ''}</option><option value="new">New engine{c2.mode === 'live' ? ' (station)' : ''}</option></select></label>
-        <label>Show<select value={group} onChange={(e) => setGroup(Number(e.target.value))}><option value={4}>Every hour</option><option value={8}>Every 2 hours</option><option value={0}>Per batch</option></select></label>
+        <label>Show<select value={group} onChange={(e) => setGroup(Number(e.target.value))}>{[[5, 'Every 5 min'], [10, 'Every 10 min'], [15, 'Every 15 min'], [30, 'Every 30 min'], [60, 'Every hour'], [120, 'Every 2 hours'], [0, 'Per batch']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
         <label className="chk" style={{ alignSelf: 'flex-end', paddingBottom: 10 }}><input type="checkbox" checked={labels} onChange={(e) => setLabels(e.target.checked)} /> Numbers on bars</label>
         <span className="muted small" style={{ alignSelf: 'flex-end', paddingBottom: 10 }}>{longDate(date)} · chicken · <button className="link" onClick={load}>Refresh</button></span>
       </div></div>
@@ -1069,7 +1071,7 @@ function PreOpen({ base }) {
 function AccChart({ G, step, labels }) {
   if (!G.length) return null
   const n = G.length
-  const W = 1000, H = 300, pl = 40, pr = 10, pt = 14, pb = 30
+  const W = Math.max(1000, n * 16), wide = W > 1000, H = 300, pl = 40, pr = 10, pt = 14, pb = 30   // short steps: wider chart that scrolls sideways
   const max = Math.max(5, ...G.map((b) => Math.max(b.sold, b.fc, b.adj, b.made + b.madeF))) * 1.1
   const x = (i) => pl + ((W - pl - pr) * (i + 0.5)) / n, bw = Math.max(2, ((W - pl - pr) / n) * 0.36)
   const y = (v) => pt + (H - pt - pb) * (1 - v / max)
@@ -1080,12 +1082,12 @@ function AccChart({ G, step, labels }) {
   const total = G.reduce((a, b) => a + b.n, 0), pastN = G.reduce((a, b) => a + b.past, 0)
   const nowX = pastN < total ? pl + ((W - pl - pr) * pastN) / total : null
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(max * f))
-  const every = Math.max(1, Math.round(n / 10))
+  const every = Math.max(1, Math.round(n / (W / 100)))
   return (
     <div className="plcard">
       <div className="plcardhead"><div><h3>Sales, forecast and production</h3><span className="muted small">Chicken pieces every {step}. Cooked = the chicken cooked for that time (each batch counts over its life in the warmer){nowX ? '; light red = planned' : ''}</span></div></div>
-      <div className="accchart">
-        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Chicken pieces every ${step}: sold, forecast, adjusted forecast and produced`}>
+      <div className="accchart"><div className={wide ? 'hscroll' : ''}>
+        <svg viewBox={`0 0 ${W} ${H}`} style={wide ? { width: W * 0.9, maxWidth: 'none' } : undefined} role="img" aria-label={`Chicken pieces every ${step}: sold, forecast, adjusted forecast and produced`}>
           {ticks.map((t) => <g key={t}><line x1={pl} x2={W - pr} y1={y(t)} y2={y(t)} className="gridl" /><text x={pl - 6} y={y(t) + 4} textAnchor="end" className="axl">{t}</text></g>)}
           {nowX && <rect x={nowX} y={pt} width={W - pr - nowX} height={H - pt - pb} className="futurebg" />}
           {G.map((b, i) => b.past > 0 && <rect key={'s' + i} x={x(i) - bw} y={y(b.sold)} width={bw} height={y(0) - y(b.sold)} className="b-sold" rx="2"><title>{clockMs(b.t)} sold {Math.round(b.sold)}</title></rect>)}
@@ -1099,7 +1101,7 @@ function AccChart({ G, step, labels }) {
           {nowX && rest.length > 1 && <path d={pts(rest, 'adj')} className="l-adj future" />}
           {nowX && <g><line x1={nowX} x2={nowX} y1={pt} y2={H - pb} className="nowl" /><text x={nowX + 4} y={pt + 10} className="axl nowt">now</text></g>}
           {G.map((b, i) => i % every === 0 && <text key={'t' + i} x={x(i)} y={H - 10} textAnchor="middle" className="axl">{clockMs(b.t).replace(':00', '')}</text>)}
-        </svg>
+        </svg></div>
         <div className="acclegend"><span><i className="k-sold" />Sold (Toast)</span><span><i className="k-made" />Cooked for that time</span>{nowX && <span><i className="k-planned" />Planned</span>}<span><i className="k-fc" />Forecast</span><span><i className="k-adj" />Adjusted{nowX ? ' (dotted: rest of the day)' : ''}</span></div>
       </div>
     </div>
