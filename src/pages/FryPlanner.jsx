@@ -672,7 +672,7 @@ function Station({ ref_, cfg, map }) {
     const reason = { sold: `Batch ${nd.oldest?.slot || ''} is ${nd.soldPct ?? C.trigger}% sold (replace at ${C.trigger}%)`, time: nd.oldest ? `Batch ${nd.oldest.slot} has ${Math.round(C.before || C.cook + C.handling)} min left; the new one is ready as it expires` : 'Second batch for the warmer',
       late: 'The drop is late', short: 'The warmer runs out before the next batch', open: 'First drop of the day',
       v2: nd.d ? `When it is ready the warmer would have ${Math.round(nd.d.stockR)}; needed ${Math.round(nd.d.target)} (next ${c2.cover} min ${Math.round(nd.d.forecast)} + buffer ${Math.round(nd.d.buffer)})` : '' }[nd.why] || ''
-    const v2why = { covered: 'the warmer covers it', full: `the warmer already has ${c2.slots} batches`, gap: `less than ${c2.gap} min since the last drop`, small: `less than ${C.min} needed` }
+    const v2why = { covered: 'the warmer covers it', full: `the warmer already has ${c2.slots} batches`, gap: `less than ${c2.gap} min since the last drop`, small: `less than ${C.min} needed`, fryer: 'both baskets are cooking' }
     return (
       <div className={'stpanel ' + status} key={kind}>
         <div className="sthead">

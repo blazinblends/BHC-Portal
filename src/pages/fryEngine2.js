@@ -24,6 +24,7 @@ export const v2Cfg = (cfg) => ({
   big: num(cfg.v2_big, V2_DEFAULTS.big), bigPct: num(cfg.v2_big_pct, V2_DEFAULTS.bigPct), smooth: num(cfg.v2_smooth, V2_DEFAULTS.smooth), phi: num(cfg.v2_phi, V2_DEFAULTS.phi),
   cook: num(cfg.chicken_cook, 7), handling: num(cfg.handling, 1), hold: num(cfg.chicken_hold, 20), min: num(cfg.chicken_min, 3),
   cap: num(cfg.chicken_max, 20) * num(cfg.chicken_fryers, 1) * num(cfg.chicken_baskets, 2),
+  perBasket: num(cfg.chicken_max, 20), baskets: num(cfg.chicken_fryers, 1) * num(cfg.chicken_baskets, 2),
 })
 function num(v, d) { const x = Number(v); return v === '' || v == null || !isFinite(x) ? d : x }
 
@@ -88,9 +89,15 @@ export function decide2({ now, batches, owed, rate, c, openAt, closeAt, lastDrop
   if (lastDrop && now - lastDrop < c.gap * MIN && owed < 0.5) return { ...info, qty: 0, why: 'gap', at: lastDrop + c.gap * MIN }
   if (live >= c.slots) return { ...info, qty: 0, why: 'full' }
   if (stockR >= target) return { ...info, qty: 0, why: 'covered' }
+  // the fryer: each batch fills ceil(qty / pieces per basket) baskets while it cooks; only free baskets can take a new one
+  const cookMs = c.cook * MIN, per = c.perBasket || 20, all = c.baskets || 2
+  const outAt = (b) => (b.cooked != null ? b.cooked : b.drop + cookMs)   // the station knows when a basket was tapped out
+  const cooking = batches.filter((b) => b.drop != null && b.drop <= now && now < outAt(b))
+  const busy = cooking.reduce((a, b) => a + Math.ceil(b.qty / per), 0), free = Math.max(0, all - busy)
+  if (!free) return { ...info, qty: 0, why: 'fryer', at: Math.min(...cooking.map(outAt)) }
   let qty = Math.ceil(target - stockR)
   if (qty < c.min) qty = shortR > 0.5 || owed > 0.5 ? c.min : 0
-  qty = Math.min(qty, c.cap)
+  qty = Math.min(qty, c.cap, free * per)
   return { ...info, qty, why: qty ? (owed > 0.5 || shortR > 0.5 ? 'short' : 'below') : 'small', at: now }
 }
 
