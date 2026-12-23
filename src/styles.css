@@ -1002,3 +1002,5 @@ label.chk input { width: auto; margin: 0; }
 .lvtag.lv-final { background: #fdd5d5; color: var(--red-d); }
 .lvtag.lv-suspension { background: #8a0000; color: #fff; }
 @media print { .warncard .plcardhead { background: none !important; } }
+.speedgoals { display: flex; flex-direction: column; gap: 4px; }
+.speedgoals .sgl { min-width: 90px; align-self: center; }
