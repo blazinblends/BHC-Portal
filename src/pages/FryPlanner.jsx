@@ -568,7 +568,9 @@ function Station({ ref_, cfg, map }) {
     setLive({ ...data, err: '' })
   }
   useEffect(() => { setEvents([]); loadEvents(); const a = setInterval(loadEvents, 15000); return () => clearInterval(a) }, [st?.code, practice])
-  useEffect(() => { setLive(null); loadLive(); const b = setInterval(loadLive, 30000); return () => clearInterval(b) }, [st?.code])   // every 30 s: well within Toast limits
+  // live Toast orders: Ryan St only (new engine test), every 30 s; other stores read Toast only when asked (keeps the server plan's call count low)
+  const liveOn = st?.code === 'BHC002'
+  useEffect(() => { setLive(null); if (!liveOn) return; loadLive(); const b = setInterval(loadLive, 30000); return () => clearInterval(b) }, [st?.code])
 
   if (!linked.length) return <p className="notice">Link the stores to Toast first (menu → Integrations).</p>
   const { fc, ff } = buildForecast(rows, have, P, map, cfg)
@@ -780,7 +782,7 @@ function Station({ ref_, cfg, map }) {
         <select value={st.code} onChange={(e) => setStore(e.target.value)}>{linked.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select>
         <div className="stseg"><button className={practice ? 'on' : ''} onClick={() => setPractice(true)}>Practice</button><button className={!practice ? 'on' : ''} onClick={() => setPractice(false)}>Live</button></div>
         <span className="stclock">{clockMs(now)}</span>
-        <span className="muted small">{live ? (live.err ? <span className="errtext">Toast: {live.err}</span> : <>Toast {clockMs(live.at)} · {live.total} orders</>) : 'Reading Toast…'} <button className="link" onClick={loadLive}>Refresh</button></span>
+        <span className="muted small">{live ? (live.err ? <span className="errtext">Toast: {live.err}</span> : <>Toast {clockMs(live.at)} · {live.total} orders</>) : liveOn ? 'Reading Toast…' : 'Live Toast orders: Ryan St only'} <button className="link" onClick={loadLive}>{liveOn ? 'Refresh' : 'Read Toast now'}</button></span>
       </div>
       {practice && <p className="notice small">Practice: real Toast orders from {st.name}, your taps are kept apart from the store's.</p>}
       {m && <p className="error">{m.err}</p>}
@@ -876,7 +878,7 @@ function Accuracy({ ref_, cfg, map }) {
     if (error || data?.error) { let msg = data?.error || error.message; try { msg = (await error.context.json()).error || msg } catch { /* */ } return setLive({ err: msg }) }
     setLive(data); setNow(Date.now())
   }
-  useEffect(() => { load(); if (date !== today()) return; const i = setInterval(load, 300000); return () => clearInterval(i) }, [st?.code, date])
+  useEffect(() => { load(); if (date !== today() || st?.code !== 'BHC002') return; const i = setInterval(load, 300000); return () => clearInterval(i) }, [st?.code, date])   // keeps refreshing today for Ryan St only
 
   const base = useMemo(() => {
     if (!rows || !live?.orders || !st) return null
