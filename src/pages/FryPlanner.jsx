@@ -197,6 +197,8 @@ function Plan({ ref_, cfg, map }) {
   const P = useMemo(() => plan(date), [date])
 
   const { rows, have, load, err } = useHistory(st, P)
+  const c2 = v2Cfg(cfg)
+  const hist2 = useOrderHistory(st, date, c2.weeks, map)
   useEffect(() => { try { if (st) localStorage.setItem('fryStore', st.code) } catch { /* */ } }, [st?.code])
 
   if (!linked.length) return <p className="notice">Link the stores to Toast first (menu → Integrations).</p>
@@ -206,10 +208,29 @@ function Plan({ ref_, cfg, map }) {
   const { fc, ff, per, unmapped, sum } = buildForecast(rows, have, P, map, cfg)
   const lastWeek = per[P.recent[0].d]
   const { openMin, closeMin, hoursFrom } = openHours(st, date, fc)
-  const chick = drops(fc, openMin, closeMin, +cfg.chicken_cook, +cfg.chicken_hold, +cfg.chicken_overlap, +cfg.handling, +cfg.chicken_min, cfg.chicken_max ? +cfg.chicken_max : null)
   const fryD = drops(ff, openMin, closeMin, +cfg.fries_cook, +cfg.fries_hold, +cfg.fries_overlap, +cfg.handling, +cfg.fries_min, null)
+  // chicken: the new engine — order-level forecast, and the batches it would ask for if the day sells as forecast
+  const f2 = hist2 && hist2.length ? forecast2(hist2, c2) : null
+  const pcRate = (m) => (m < openMin || m >= closeMin) ? 0 : f2 ? (f2[Math.floor(m)] || 0) : (fc[Math.floor(m / 60) % 24] || 0) / 60
+  const pc = {}, planned = []
+  {
+    let bs = [], owed = 0, lastDrop = 0
+    const M = 60e3, rate = (T) => pcRate(T / M)
+    for (let m = openMin - (c2.cook + c2.handling); m < closeMin; m++) {
+      const T = m * M
+      if (m >= openMin) { const h = Math.floor(m / 60) % 24; pc[h] = (pc[h] || 0) + pcRate(m) }
+      const d = decide2({ now: T, batches: bs, owed, rate, c: c2, openAt: openMin * M, closeAt: closeMin * M, lastDrop })
+      if (d.qty > 0) { bs.push({ qty: d.qty, left: d.qty, drop: T, ready: T + (c2.cook + c2.handling) * M, exp: T + (c2.cook + c2.handling + c2.hold) * M }); planned.push({ t: m, ready: m + c2.cook + c2.handling, qty: d.qty }); lastDrop = T }
+      let q = owed + rate(T)   // what is owed plus a minute of expected sales, oldest chicken first
+      for (const b of bs.sort((a, b) => a.exp - b.exp)) { if (q <= 0) break; if (b.ready > T || b.left <= 0) continue; const k = Math.min(b.left, q); b.left -= k; q -= k }
+      owed = q; bs = bs.filter((b) => b.exp > T + M)
+    }
+  }
   const hours = []; for (let h = Math.floor(openMin / 60); h < Math.ceil(closeMin / 60); h++) hours.push(h % 24)
-  const maxPc = Math.max(1, ...hours.map((h) => fc[h] || 0))
+  const maxPc = Math.max(1, ...hours.map((h) => pc[h] || 0))
+  const byHour = (list, key) => { const o = {}; for (const d of list) { const h = Math.floor(d[key] / 60) % 24; (o[h] ||= { n: 0, q: 0 }); o[h].n++; o[h].q += d.qty } return o }
+  const chH = byHour(planned, 't'), frH = byHour(fryD.list, 'ready')
+  const pcTotal = Object.values(pc).reduce((a, b) => a + b, 0), plTotal = planned.reduce((a, d) => a + d.qty, 0)
   const topUnmapped = Object.entries(unmapped).sort((a, b) => b[1] - a[1]).slice(0, 5)
   const basket = (p) => cfg.fries_per_basket ? `${(p / cfg.fries_per_basket).toFixed(1)} basket${p / cfg.fries_per_basket > 1.05 ? 's' : ''}` : ''
   const noData = !P.recent.some((x) => have.has(x.d))
@@ -230,29 +251,26 @@ function Plan({ ref_, cfg, map }) {
 
       {!rows ? <p className="muted">Loading…</p> : noData ? <p className="muted">No sales history for this store and weekday yet. Bring the days above.</p> : <>
         <div className="plstats">
-          <div className="plstat main"><span>Chicken</span><b>{Math.round(sum(fc))}</b><small>pieces forecast</small></div>
+          <div className="plstat main"><span>Chicken</span><b>{Math.round(pcTotal)}</b><small>pieces forecast · new engine{f2 ? '' : ' (hourly forecast: no order history)'}</small></div>
+          <div className="plstat"><span>Chicken batches</span><b>{planned.length}</b><small>{Math.round(plTotal)} pcs · about {planned.length ? (plTotal / planned.length).toFixed(1) : '—'} per batch · buffer {c2.z}</small></div>
           <div className="plstat"><span>Fries</span><b>{Math.round(sum(ff))}</b><small>portions{cfg.fries_per_basket ? ' · ' + basket(sum(ff)) : ''}</small></div>
-          <div className="plstat"><span>Chicken drops</span><b>{chick.list.length}</b><small>one every {Math.round(chick.cadence)} min</small></div>
           <div className="plstat"><span>Last week</span><b>{lastWeek ? Math.round(sum(lastWeek.pc)) : '—'}</b><small>pieces sold {P.recent[0].d.slice(5)}</small></div>
         </div>
 
         <div className="plcard">
-          <div className="plcardhead"><div><h3>Hour by hour</h3><span className="muted small">Forecast vs. the same day last week</span></div></div>
+          <div className="plcardhead"><div><h3>Hour by hour</h3><span className="muted small">From opening to closing · chicken batches the new engine would drop if the day sells as forecast (in the store it decides minute by minute)</span></div></div>
           <div className="scroll"><table className="grid pltable">
-            <thead><tr><th className="left">Hour</th><th>Chicken pcs</th><th className="left" style={{ width: '35%' }}></th><th>Last week</th><th>Fries</th></tr></thead>
+            <thead><tr><th className="left">Hour</th><th>Chicken pcs</th><th className="left" style={{ width: '28%' }}></th><th>Chicken batches</th><th>Last week</th><th>Fries</th><th>Fries drops</th></tr></thead>
             <tbody>{hours.map((h) => (
-              <tr key={h}><td className="left"><b>{hourLabel(h)}</b></td><td><b>{Math.round(fc[h] || 0)}</b></td>
-                <td className="left"><span className="hourbar ok" style={{ width: (100 * (fc[h] || 0)) / maxPc + '%' }} /></td>
-                <td className="muted">{lastWeek ? Math.round(lastWeek.pc[h] || 0) : '—'}</td><td>{Math.round(ff[h] || 0)}</td></tr>))}</tbody>
+              <tr key={h}><td className="left"><b>{hourLabel(h)}</b></td><td><b>{Math.round(pc[h] || 0)}</b></td>
+                <td className="left"><span className="hourbar ok" style={{ width: (100 * (pc[h] || 0)) / maxPc + '%' }} /></td>
+                <td>{chH[h] ? <><b>{chH[h].n}</b> <span className="muted small">· {Math.round(chH[h].q)} pcs</span></> : <span className="muted">—</span>}</td>
+                <td className="muted">{lastWeek ? Math.round(lastWeek.pc[h] || 0) : '—'}</td><td>{Math.round(ff[h] || 0)}</td>
+                <td>{frH[h] ? <><b>{frH[h].n}</b> <span className="muted small">· {Math.round(frH[h].q)}</span></> : <span className="muted">—</span>}</td></tr>))}</tbody>
           </table></div>
         </div>
-
-        <div className="frygrid">
-          <DropCard title="Chicken drops" sub={`Cook ${cfg.chicken_cook} min · hold ${cfg.chicken_hold} min · ${cfg.chicken_overlap}% overlap`} list={chick.list} unit="pcs" maxNote={cfg.chicken_max} />
-          <DropCard title="Fries drops" sub={`Cook ${cfg.fries_cook} min · hold ${cfg.fries_hold} min · ${cfg.fries_overlap}% overlap`} list={fryD.list} unit="portions" basket={basket} />
-        </div>
       </>}
-      <p className="muted small">Forecast = same weekday of the last 4 weeks (the newest counts most), plus 20% from the same day last year adjusted to how the store sells now. A new drop is ready each time the batch in the warmer still has {cfg.chicken_overlap}% of its life left.</p>
+      <p className="muted small">Chicken (new engine) = each order of the same weekday in the last {c2.weeks} weeks, the newest counting most, big orders trimmed, smoothed ±{c2.smooth} min. Fries = the hourly forecast (last 4 weeks + 20% of last year).</p>
     </section>
   )
 }
