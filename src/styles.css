@@ -1009,7 +1009,6 @@ label.chk input { width: auto; margin: 0; }
 .invhead { align-items: flex-end; gap: 14px; margin: 8px 0 4px; }
 .invvhead { cursor: pointer; display: flex; align-items: center; gap: 12px; }
 .invvhead input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--yellow); }
-.invvendor:not(.on) .plcardhead { background: #8a1b1f; }
 .invgrid input.oh { background: #fff8d6; } .invgrid input.ao { background: #e8f1ff; }
 .invgrid td.invto { font-weight: 800; color: #888; } .invgrid td.invto.pos { color: var(--red); font-size: 17px; }
 .invgrid tr.need td.strong { color: var(--red); }
@@ -1031,3 +1030,7 @@ label.chk input { width: auto; margin: 0; }
 .invgrid input.oh.empty { border-color: #e98a00; }
 .grid tr.noord td { color: #888; }
 .plcardhead button.invvtitle, .plcardhead button.invvtitle:hover { background: transparent !important; border: 0 !important; box-shadow: none !important; color: #fff !important; padding: 0 !important; min-height: 0; width: auto; display: block; text-transform: none; }
+
+/* collapsible card title bars keep the standard red bar: no color change on hover or focus */
+button.plcardhead.invsubhead, button.plcardhead.invsubhead:hover, button.plcardhead.invsubhead:focus, button.plcardhead.invsubhead:active { background: var(--red) !important; color: #fff !important; border: 0 !important; box-shadow: none !important; transform: none !important; }
+.plcardhead button.invvtitle:focus, .plcardhead button.invvtitle:active { background: transparent !important; transform: none !important; }
