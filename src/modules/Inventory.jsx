@@ -162,19 +162,24 @@ function OrderByVendor({ lines }) {
 function History({ ref_, role, myStore }) {
   const [rows, setRows] = useState(null)
   const [store, setStore] = useState(myStore || '')
-  const [from, setFrom] = useState(() => new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10))
+  const [period, setPeriod] = useState('all')   // all | 7 | 14 | 30 | custom
+  const [cFrom, setCFrom] = useState('')
+  const [cTo, setCTo] = useState('')
   const [open, setOpen] = useState(null)
   const [lines, setLines] = useState({})
   const [err, setErr] = useState('')
   useEffect(() => {
     ;(async () => {
       try {
-        let q = sb.from('inv_submissions').select('*').gte('created_at', from + 'T00:00:00').order('created_at', { ascending: false }).limit(300)
+        let q = sb.from('inv_submissions').select('*').order('created_at', { ascending: false }).limit(1000)
         if (store) q = q.eq('store_code', store)
+        if (period !== 'all' && period !== 'custom') q = q.gte('created_at', new Date(Date.now() - Number(period) * 864e5).toISOString())
+        if (period === 'custom' && cFrom) q = q.gte('created_at', new Date(cFrom + 'T00:00:00').toISOString())
+        if (period === 'custom' && cTo) q = q.lt('created_at', new Date(new Date(cTo + 'T00:00:00').getTime() + 864e5).toISOString())
         setRows(check(await q))
       } catch (e) { setErr(e.message) }
     })()
-  }, [store, from])
+  }, [store, period, cFrom, cTo])
   async function toggle(s) {
     if (open === s.id) return setOpen(null)
     setOpen(s.id)
@@ -190,7 +195,10 @@ function History({ ref_, role, myStore }) {
         {role !== 'store' && <label>Store<select value={store} onChange={(e) => setStore(e.target.value)}>
           <option value="">All stores</option>
           {ref_.stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>}
-        <label>From<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label>Period<select value={period} onChange={(e) => setPeriod(e.target.value)}>
+          <option value="all">All counts</option><option value="7">Last week</option><option value="14">Last 2 weeks</option><option value="30">Last month</option><option value="custom">Custom dates</option></select></label>
+        {period === 'custom' && <><label>From<input type="date" value={cFrom} onChange={(e) => setCFrom(e.target.value)} /></label>
+          <label>To<input type="date" value={cTo} onChange={(e) => setCTo(e.target.value)} /></label></>}
         {rows && <span className="muted small">{rows.length} count(s)</span>}
       </div>
       {err && <p className="error">{err}</p>}
