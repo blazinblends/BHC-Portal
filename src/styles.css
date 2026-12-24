@@ -1034,3 +1034,7 @@ label.chk input { width: auto; margin: 0; }
 /* collapsible card title bars keep the standard red bar: no color change on hover or focus */
 button.plcardhead.invsubhead, button.plcardhead.invsubhead:hover, button.plcardhead.invsubhead:focus, button.plcardhead.invsubhead:active { background: var(--red) !important; color: #fff !important; border: 0 !important; box-shadow: none !important; transform: none !important; }
 .plcardhead button.invvtitle:focus, .plcardhead button.invvtitle:active { background: transparent !important; transform: none !important; }
+
+.invsubbar { display: flex; align-items: center; gap: 12px; padding: 10px 16px; flex-wrap: wrap; }
+.invsubbar button { margin-left: auto; }
+.pill.st-ordered { background: #f1f3f5; }

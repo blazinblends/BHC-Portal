@@ -201,10 +201,9 @@ function History({ ref_, role, myStore }) {
         const order = ls ? ls.filter((l) => l.ordered !== false).map((l) => ({ ...l, name: l.item, qty: l.actual_order != null ? Number(l.actual_order) : Number(l.to_order || 0) })).filter((l) => l.qty > 0) : null
         return (
           <div key={s.id} className="plcard invsub">
-            <button className="plcardhead invsubhead" onClick={() => toggle(s)} aria-expanded={open === s.id}>
-              <div><h3>{s.store_code} · {storeName(s.store_code)}</h3><span className="small">{fmt(s.created_at)} · by {s.manager}</span></div>
-              <Icon name={open === s.id ? 'left' : 'right'} size={18} />
-            </button>
+            <div className="plcardhead"><div><h3>{s.store_code} · {storeName(s.store_code)}</h3><span className="small">{fmt(s.created_at)} · by {s.manager}</span></div></div>
+            <div className="invsubbar"><span className="muted small">{s.code}</span>
+              <button className="small" onClick={() => toggle(s)} aria-expanded={open === s.id}>{open === s.id ? 'Hide' : 'Show order and count'}</button></div>
             {open === s.id && <div className="scroll">
               {!ls ? <p className="muted">Loading…</p> : <>
                 <div className="invcols">
