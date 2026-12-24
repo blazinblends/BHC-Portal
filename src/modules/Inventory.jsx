@@ -1,0 +1,315 @@
+// Store Inventory: each store counts the vendors it will order from today; the order is PAR − on hand
+// (rounded up), or the quantity typed in Actual order. Same system as the "BHC – Admin & History" Google Sheets.
+import { ask } from '../dialog.jsx'
+import React, { useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
+import Icon from '../Icon.jsx'
+import { sb, check, fmt } from '../lib.js'
+import { Greeting } from '../Workspace.jsx'
+
+const UNITS = ['CS', 'BG', 'BK', 'BX', 'PK', 'BT', 'EA', 'ROLL', 'GAL', 'LB']
+const num = (v) => (v === '' || v == null ? null : Number(v))
+const toOrder = (par, onHand) => (onHand == null ? null : Math.max(0, Math.ceil((par || 0) - onHand)))
+
+export default function Inventory({ me, ref_, route }) {
+  const [gslot, setGslot] = useState(null)
+  useEffect(() => { setGslot(document.getElementById('greetslot')) }, [])
+  const [role, setRole] = useState(undefined)
+  const [myStore, setMyStore] = useState(null)
+  const [err, setErr] = useState('')
+  useEffect(() => {
+    ;(async () => {
+      try {
+        const [r, s] = await Promise.all([sb.rpc('inv_role'), sb.rpc('inv_my_store')])
+        setRole(check(r)); setMyStore(check(s))
+      } catch (e) { setErr(e.message) }
+    })()
+  }, [])
+  if (err) return <main><p className="error">{err}</p></main>
+  if (role === undefined) return <main><p className="muted">Loading…</p></main>
+  if (!role) return <main><p className="notice">You have access to Store Inventory, but no role yet. Ask management to set your role in Users &amp; Permissions.</p></main>
+  const isAdmin = role === 'admin'
+  const canCount = role === 'admin' || role === 'store'
+  const [sub] = route
+  const tabs = []
+  if (canCount) tabs.push(['count', 'Count & Order'])
+  tabs.push(['history', role === 'store' ? 'My orders' : 'Orders'])
+  if (isAdmin) tabs.push(['settings', 'Settings', true])
+  const cur = tabs.find((t) => t[0] === sub) ? sub : tabs[0][0]
+  const ctx = { me, ref_, role, isAdmin, myStore }
+  return (
+    <>
+      <nav className="tabs">
+        {tabs.filter((t) => !t[2]).map(([k, l]) => <a key={k} href={'#inv/' + k} className={k === cur ? 'on' : ''}>{l}</a>)}
+        {isAdmin && <a href="#inv/settings" className={'tabgear' + (cur === 'settings' ? ' on' : '')} aria-label="Store Inventory settings" title="Settings"><Icon name="settings" size={20} /> <span>Settings</span></a>}
+      </nav>
+      {gslot && createPortal(<Greeting me={me} roles={[{ admin: 'Admin', viewer: 'Viewer' }[role] || `Store Manager · ${myStore}`]} />, gslot)}
+      {role === 'viewer' && <div className="viewbar"><Icon name="eye" /> View only — you can see every store’s orders, but you can’t count or change anything.</div>}
+      <main>
+        {cur === 'count' && <Count {...ctx} />}
+        {cur === 'history' && <History {...ctx} />}
+        {cur === 'settings' && <Settings {...ctx} />}
+      </main>
+    </>
+  )
+}
+
+async function loadCatalog(store) {
+  const [i, p] = await Promise.all([
+    sb.from('inv_items').select('*').order('sort').order('id'),
+    store ? sb.from('inv_pars').select('*').eq('store_code', store) : sb.from('inv_pars').select('*'),
+  ])
+  return { items: check(i), pars: check(p) }
+}
+const vendorsOf = (items) => [...new Set(items.map((i) => i.vendor))]
+
+// ---------- Count & Order ----------
+function Count({ ref_, isAdmin, myStore }) {
+  const stores = ref_.stores.filter((s) => s.active)
+  const [store, setStore] = useState(myStore || '')
+  const [cat, setCat] = useState(null)
+  const [manager, setManager] = useState('')
+  const [on, setOn] = useState({})          // vendor -> counting today
+  const [v, setV] = useState({})            // item id -> { oh, ao }
+  const [msg, setMsg] = useState(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { if (!store) return; setCat(null); loadCatalog(store).then(setCat).catch((e) => setMsg({ err: e.message })) }, [store])
+  const items = cat ? cat.items.filter((i) => i.active) : []
+  const parOf = useMemo(() => Object.fromEntries((cat?.pars || []).map((p) => [p.item_id, Number(p.par)])), [cat])
+  const vendors = vendorsOf(items)
+  const counted = items.filter((i) => on[i.vendor])
+  const set = (id, k, val) => setV({ ...v, [id]: { ...v[id], [k]: val } })
+  const line = (i) => { const oh = num(v[i.id]?.oh), ao = num(v[i.id]?.ao), to = toOrder(parOf[i.id], oh); return { oh, ao, to, qty: ao != null ? ao : to } }
+  const missing = counted.filter((i) => { const l = line(i); return l.oh == null && l.ao == null })
+  const toBuy = counted.filter((i) => (line(i).qty || 0) > 0)
+
+  async function submit() {
+    if (!manager.trim()) return ask.alert('Type your name first.')
+    if (!counted.length) return ask.alert('Tick at least one vendor you will order from today.')
+    if (missing.length) return ask.alert(`Fill ON HAND for every item of the vendors you ticked (type 0 if there is none).\nMissing: ${missing.slice(0, 6).map((i) => i.name).join(', ')}${missing.length > 6 ? '…' : ''}`)
+    if (!await ask.confirm(`Submit the count for ${store}? ${toBuy.length} item(s) to order.`)) return
+    setBusy(true)
+    try {
+      const lines = counted.map((i) => { const l = line(i); return { item_id: i.id, on_hand: l.oh, actual_order: l.ao } })
+      const code = check(await sb.rpc('submit_inventory', { p_store: store, p_manager: manager.trim(), p_lines: lines }))
+      setV({}); setOn({})
+      setMsg({ ok: `Submitted (${code}). ${toBuy.length} item(s) to order — see the order below and in ${isAdmin ? 'Orders' : 'My orders'}.`, code, order: toBuy.map((i) => ({ vendor: i.vendor, name: i.name, unit: i.unit, qty: line(i).qty })) })
+    } catch (e) { ask.alert(e.message) } finally { setBusy(false) }
+  }
+
+  return (
+    <section>
+      <div className="row">
+        <h2>Count &amp; Order</h2>
+        {isAdmin && <label className="inline">Store <select value={store} onChange={(e) => { setStore(e.target.value); setV({}); setOn({}); setMsg(null) }}>
+          <option value="">Choose a store…</option>
+          {stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>}
+      </div>
+      {!store && <p className="muted">Choose the store you are counting.</p>}
+      {store && !cat && <p className="muted">Loading…</p>}
+      {msg?.err && <p className="error">{msg.err}</p>}
+      {msg?.ok && <div className="plcard"><div className="plcardhead"><div><h3>Order submitted</h3><span className="small">{msg.code}</span></div></div>
+        <div className="scroll">{msg.order.length ? <OrderByVendor lines={msg.order} /> : <p className="muted">Nothing to order this time.</p>}</div></div>}
+      {cat && <>
+        <p className="muted small">Tick the vendors you will order from today, then count only their items. TO ORDER is PAR − ON HAND, rounded up. Type ACTUAL ORDER only when you need a different quantity (an event, catering) — or 0 to skip an item.</p>
+        <div className="inline invhead">
+          <label style={{ flex: '1 1 220px' }}>Your name<input value={manager} onChange={(e) => setManager(e.target.value)} placeholder="Manager on duty" /></label>
+          <span className="muted small">{counted.length ? `${counted.length} items to count · ${toBuy.length} to order` : 'No vendor ticked yet'}</span>
+        </div>
+        {vendors.map((vend) => {
+          const its = items.filter((i) => i.vendor === vend)
+          return (
+            <div key={vend} className={'plcard invvendor' + (on[vend] ? ' on' : '')}>
+              <label className="plcardhead invvhead">
+                <input type="checkbox" checked={!!on[vend]} onChange={(e) => setOn({ ...on, [vend]: e.target.checked })} />
+                <div><h3>{vend}</h3><span className="small">{its.length} items{on[vend] ? '' : ' · tick to count'}</span></div>
+              </label>
+              {on[vend] && <div className="scroll"><table className="grid invgrid">
+                <thead><tr><th className="left">Item</th><th>Unit</th><th>PAR</th><th>On hand</th><th>To order</th><th>Actual order</th></tr></thead>
+                <tbody>{its.map((i) => { const l = line(i); return (
+                  <tr key={i.id} className={(l.qty || 0) > 0 ? 'need' : ''}>
+                    <td className="left strong">{i.name}</td><td>{i.unit}</td><td>{parOf[i.id] ?? 0}</td>
+                    <td><input className="num sm oh" type="number" min="0" step="0.5" inputMode="decimal" value={v[i.id]?.oh ?? ''} onChange={(e) => set(i.id, 'oh', e.target.value)} aria-label={'On hand ' + i.name} /></td>
+                    <td className={'invto' + ((l.to || 0) > 0 ? ' pos' : '')}>{l.to ?? '—'}</td>
+                    <td><input className="num sm ao" type="number" min="0" step="1" inputMode="numeric" value={v[i.id]?.ao ?? ''} onChange={(e) => set(i.id, 'ao', e.target.value)} aria-label={'Actual order ' + i.name} /></td>
+                  </tr>) })}</tbody>
+              </table></div>}
+            </div>)
+        })}
+        <div className="actions"><button className="primary" disabled={busy || !counted.length} onClick={submit}>{busy ? 'Submitting…' : 'Submit count'}</button></div>
+      </>}
+    </section>
+  )
+}
+
+function OrderByVendor({ lines }) {
+  const vend = [...new Set(lines.map((l) => l.vendor))]
+  return vend.map((vn) => (
+    <div key={vn} className="invorder">
+      <b>{vn}</b>
+      <ul>{lines.filter((l) => l.vendor === vn).map((l) => <li key={l.name}><span>{l.name}</span><b>{l.qty} {l.unit}</b></li>)}</ul>
+    </div>))
+}
+
+// ---------- Orders (history of submissions) ----------
+function History({ ref_, role, myStore }) {
+  const [rows, setRows] = useState(null)
+  const [store, setStore] = useState(myStore || '')
+  const [from, setFrom] = useState(() => new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10))
+  const [open, setOpen] = useState(null)
+  const [lines, setLines] = useState({})
+  const [err, setErr] = useState('')
+  useEffect(() => {
+    ;(async () => {
+      try {
+        let q = sb.from('inv_submissions').select('*').gte('created_at', from + 'T00:00:00').order('created_at', { ascending: false }).limit(300)
+        if (store) q = q.eq('store_code', store)
+        setRows(check(await q))
+      } catch (e) { setErr(e.message) }
+    })()
+  }, [store, from])
+  async function toggle(s) {
+    if (open === s.id) return setOpen(null)
+    setOpen(s.id)
+    if (!lines[s.id]) {
+      try { setLines({ ...lines, [s.id]: check(await sb.from('inv_lines').select('*').eq('submission_id', s.id)) }) } catch (e) { setErr(e.message) }
+    }
+  }
+  const storeName = (c) => ref_.stores.find((s) => s.code === c)?.name || c
+  return (
+    <section>
+      <h2>{role === 'store' ? 'My orders' : 'Orders'}</h2>
+      <div className="row filters">
+        {role !== 'store' && <label>Store<select value={store} onChange={(e) => setStore(e.target.value)}>
+          <option value="">All stores</option>
+          {ref_.stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>}
+        <label>From<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        {rows && <span className="muted small">{rows.length} count(s)</span>}
+      </div>
+      {err && <p className="error">{err}</p>}
+      {!rows && !err && <p className="muted">Loading…</p>}
+      {rows && !rows.length && <p className="muted">No counts in this period.</p>}
+      {rows && rows.map((s) => {
+        const ls = lines[s.id]
+        const order = ls ? ls.map((l) => ({ ...l, name: l.item, qty: l.actual_order != null ? Number(l.actual_order) : Number(l.to_order || 0) })).filter((l) => l.qty > 0) : null
+        return (
+          <div key={s.id} className="plcard invsub">
+            <button className="plcardhead invsubhead" onClick={() => toggle(s)} aria-expanded={open === s.id}>
+              <div><h3>{s.store_code} · {storeName(s.store_code)}</h3><span className="small">{fmt(s.created_at)} · by {s.manager}</span></div>
+              <Icon name={open === s.id ? 'left' : 'right'} size={18} />
+            </button>
+            {open === s.id && <div className="scroll">
+              {!ls ? <p className="muted">Loading…</p> : <>
+                <div className="invcols">
+                  <div><h4>Order</h4>{order.length ? <OrderByVendor lines={order} /> : <p className="muted">Nothing to order.</p>}</div>
+                  <div><h4>Full count</h4>
+                    <table className="grid"><thead><tr><th className="left">Item</th><th>Vendor</th><th>PAR</th><th>On hand</th><th>To order</th><th>Actual</th></tr></thead>
+                      <tbody>{ls.map((l) => <tr key={l.vendor + l.item}><td className="left">{l.item}</td><td className="small">{l.vendor}</td><td>{Number(l.par)}</td><td>{l.on_hand ?? '—'}</td><td>{l.to_order ?? '—'}</td><td>{l.actual_order ?? ''}</td></tr>)}</tbody></table></div>
+                </div>
+              </>}
+            </div>}
+          </div>)
+      })}
+    </section>
+  )
+}
+
+// ---------- Settings: items and PARs ----------
+function Settings({ ref_ }) {
+  const [tab, setTab] = useState('items')
+  const [cat, setCat] = useState(null)
+  const [err, setErr] = useState('')
+  const reload = () => loadCatalog(null).then(setCat).catch((e) => setErr(e.message))
+  useEffect(() => { reload() }, [])
+  return (
+    <section>
+      <div className="row">
+        <h2 className="settingstitle"><Icon name="settings" size={24} /> Settings</h2>
+        <div className="seg">{[['items', 'Items & vendors'], ['pars', 'Store PARs']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
+      </div>
+      {err && <p className="error">{err}</p>}
+      {!cat && !err && <p className="muted">Loading…</p>}
+      {cat && tab === 'items' && <Items cat={cat} reload={reload} />}
+      {cat && tab === 'pars' && <Pars cat={cat} ref_={ref_} reload={reload} />}
+    </section>
+  )
+}
+
+function Items({ cat, reload }) {
+  const [rows, setRows] = useState(() => cat.items.map((i) => ({ ...i })))
+  const [m, setM] = useState(null)
+  const [fv, setFv] = useState('')
+  const vendors = vendorsOf(rows.filter((r) => r.vendor))
+  const upd = (i, k, val) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: val } : r)))
+  async function save() {
+    try {
+      for (const r of rows) {
+        const row = { vendor: (r.vendor || '').trim(), name: (r.name || '').trim(), unit: r.unit, active: r.active, sort: Number(r.sort) || 0 }
+        if (!row.vendor || !row.name) continue
+        if (r.id) check(await sb.from('inv_items').update(row).eq('id', r.id))
+        else check(await sb.from('inv_items').insert(row))
+      }
+      await reload(); setM({ ok: 'Items saved' })
+    } catch (e) { setM({ err: e.message }) }
+  }
+  const shown = rows.map((r, i) => [r, i]).filter(([r]) => !fv || r.vendor === fv || !r.id)
+  return (
+    <>
+      <p className="muted small">Items are grouped by vendor on the count screen, in this order. Turn an item off to hide it from the counts without losing its history.</p>
+      <div className="row filters"><label>Vendor<select value={fv} onChange={(e) => setFv(e.target.value)}><option value="">All vendors</option>{vendors.map((v) => <option key={v}>{v}</option>)}</select></label>
+        <span className="muted small">{rows.filter((r) => r.active).length} active items · {vendors.length} vendors</span></div>
+      <datalist id="invvendors">{vendors.map((v) => <option key={v} value={v} />)}</datalist>
+      <div className="scroll"><table className="grid">
+        <thead><tr><th>#</th><th className="left">Vendor</th><th className="left">Item</th><th>Unit</th><th>Active</th></tr></thead>
+        <tbody>{shown.map(([r, i]) => (
+          <tr key={r.id || 'n' + i}>
+            <td><input className="num sm" type="number" value={r.sort} onChange={(e) => upd(i, 'sort', e.target.value)} /></td>
+            <td className="left"><input list="invvendors" value={r.vendor} onChange={(e) => upd(i, 'vendor', e.target.value)} /></td>
+            <td className="left"><input value={r.name} onChange={(e) => upd(i, 'name', e.target.value)} /></td>
+            <td><select value={r.unit} onChange={(e) => upd(i, 'unit', e.target.value)}>{[...new Set([...UNITS, r.unit])].map((u) => <option key={u}>{u}</option>)}</select></td>
+            <td><input type="checkbox" checked={r.active} onChange={(e) => upd(i, 'active', e.target.checked)} /></td>
+          </tr>))}</tbody>
+      </table></div>
+      <div className="actions">
+        <button onClick={() => setRows([...rows, { vendor: fv || '', name: '', unit: 'CS', active: true, sort: Math.max(0, ...rows.map((r) => Number(r.sort) || 0)) + 1 }])}>+ Add item</button>
+        <button className="primary" onClick={save}>Save items</button>
+      </div>
+      {m && <p className={m.err ? 'error' : 'ok'}>{m.err || m.ok}</p>}
+    </>
+  )
+}
+
+function Pars({ cat, ref_, reload }) {
+  const stores = ref_.stores.filter((s) => s.active)
+  const items = cat.items.filter((i) => i.active)
+  const key = (s, i) => s + '|' + i
+  const [v, setV] = useState(() => Object.fromEntries(cat.pars.map((p) => [key(p.store_code, p.item_id), Number(p.par)])))
+  const [fv, setFv] = useState('')
+  const [m, setM] = useState(null)
+  async function save() {
+    try {
+      const rows = stores.flatMap((s) => items.map((i) => ({ store_code: s.code, item_id: i.id, par: Number(v[key(s.code, i.id)]) || 0 })))
+      for (let k = 0; k < rows.length; k += 500) check(await sb.from('inv_pars').upsert(rows.slice(k, k + 500)))
+      await reload(); setM({ ok: 'PARs saved' })
+    } catch (e) { setM({ err: e.message }) }
+  }
+  const vendors = vendorsOf(items)
+  return (
+    <>
+      <p className="muted small">The quantity each store should have on the shelf after an order arrives, in the item’s unit.</p>
+      <div className="row filters"><label>Vendor<select value={fv} onChange={(e) => setFv(e.target.value)}><option value="">All vendors</option>{vendors.map((x) => <option key={x}>{x}</option>)}</select></label></div>
+      <div className="scroll"><table className="grid matrix">
+        <thead><tr><th className="left">Item</th><th>Unit</th>{stores.map((s) => <th key={s.code} title={s.name}>{s.code}</th>)}</tr></thead>
+        <tbody>{vendors.filter((x) => !fv || x === fv).map((vend) => (
+          <React.Fragment key={vend}>
+            <tr className="invvrow"><td className="left" colSpan={stores.length + 2}><b>{vend}</b></td></tr>
+            {items.filter((i) => i.vendor === vend).map((i) => (
+              <tr key={i.id}><td className="left strong">{i.name}</td><td>{i.unit}</td>
+                {stores.map((s) => <td key={s.code}><input className="num sm" type="number" min="0" step="0.5" value={v[key(s.code, i.id)] ?? ''} onChange={(e) => setV({ ...v, [key(s.code, i.id)]: e.target.value })} /></td>)}</tr>))}
+          </React.Fragment>))}</tbody>
+      </table></div>
+      <div className="actions"><button className="primary" onClick={save}>Save PARs</button></div>
+      {m && <p className={m.err ? 'error' : 'ok'}>{m.err || m.ok}</p>}
+    </>
+  )
+}

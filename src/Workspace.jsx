@@ -6,10 +6,10 @@ import { sb, check } from './lib.js'
 import ModuleArt, { hasArt } from './ModuleArt.jsx'
 
 // where each module opens (its first page is chosen by the module itself)
-const MENU_ICON = { production: 'truck', evaluations: 'clipboard' }
-export const MODULE_HOME = { production: '#prod', evaluations: '#eval' }
+const MENU_ICON = { production: 'truck', evaluations: 'clipboard', inventory: 'box' }
+export const MODULE_HOME = { production: '#prod', evaluations: '#eval', inventory: '#inv' }
 // fallback when the workspace tables are not there yet
-export const FALLBACK_MODULES = [{ key: 'production', name: 'Production & Logistics', description: 'Spice & sauce orders, production list, stock and ingredient cost', icon: 'box', sort: 1, active: true }]
+export const FALLBACK_MODULES = [{ key: 'production', name: 'Production & Supply', description: 'Spice & sauce orders, supply orders, production list, stock and ingredient cost', icon: 'box', sort: 1, active: true }]
 
 export async function loadWorkspace(email) {
   const [m, um, me] = await Promise.all([
@@ -145,14 +145,20 @@ export const MODULE_ROLES = {
     ['store', 'Store Manager', 'Sees their own store’s scorecards and comments on them'],
     ['viewer', 'Viewer', 'Sees every store’s results, changes nothing'],
   ],
+  inventory: [
+    ['admin', 'Admin', 'Items, vendors and PARs; counts for any store; sees every store’s orders'],
+    ['store', 'Store Manager', 'Counts their store and submits the order; sees their own orders'],
+    ['viewer', 'Viewer', 'Sees every store’s orders, changes nothing'],
+  ],
 }
 const roleName = (mod, r) => MODULE_ROLES[mod]?.find((x) => x[0] === r)?.[1] || r
 // the role a person has today in each module (null = no access)
-function rolesOf(u, grants, evalRoles) {
+function rolesOf(u, grants, evalRoles, invRoles = {}) {
   const has = (k) => grants.some((g) => g.email === u.email && g.module_key === k)
   const prod = !has('production') ? null : u.is_admin ? 'admin' : u.is_production ? 'chief' : u.is_driver ? 'driver' : u.is_viewer ? 'viewer' : u.store_code ? 'store' : ''
   const ev = !has('evaluations') ? null : evalRoles[u.email] || (u.store_code ? 'store' : '')
-  return { production: prod, evaluations: ev }
+  const inv = !has('inventory') ? null : invRoles[u.email] || (u.store_code ? 'store' : '')
+  return { production: prod, evaluations: ev, inventory: inv }
 }
 
 // master account: add people and set, in one card, their modules and their role in each
@@ -160,6 +166,7 @@ export function Access({ ws, reloadWs, ref_ }) {
   const [users, setUsers] = useState(null)
   const [grants, setGrants] = useState([])
   const [evalRoles, setEvalRoles] = useState({})
+  const [invRoles, setInvRoles] = useState({})
   const [accts, setAccts] = useState({})
   const [q, setQ] = useState('')
   const [fMod, setFMod] = useState('')     // '' = all, a module key, or 'none'
@@ -169,8 +176,9 @@ export function Access({ ws, reloadWs, ref_ }) {
   const [m, setM] = useState(null)
   const load = async () => {
     try {
-      const [u, g, r, a] = await Promise.all([sb.from('app_users').select('*').order('name'), sb.from('user_modules').select('*'), sb.from('eval_roles').select('*'), sb.rpc('admin_accounts')])
+      const [u, g, r, a, ir] = await Promise.all([sb.from('app_users').select('*').order('name'), sb.from('user_modules').select('*'), sb.from('eval_roles').select('*'), sb.rpc('admin_accounts'), sb.from('inv_roles').select('*')])
       setUsers(check(u)); setGrants(check(g)); setEvalRoles(r.error ? {} : Object.fromEntries(r.data.map((x) => [x.email, x.role])))
+      setInvRoles(ir.error ? {} : Object.fromEntries(ir.data.map((x) => [x.email, x.role])))
       if (!a.error) setAccts(Object.fromEntries(a.data.map((x) => [x.email, x])))
     } catch (e) { setM({ err: e.message }) }
   }
@@ -183,7 +191,7 @@ export function Access({ ws, reloadWs, ref_ }) {
   const storeOf = (email) => { const e = (email || '').trim().toLowerCase(); return e ? ref_.stores.find((s) => s.email === e) : null }
 
   const openNew = () => { setM(null); setCard({ isNew: true, email: '', name: '', active: true, roles: {} }) }
-  const openEdit = (u) => { setM(null); setCard({ isNew: false, email: u.email, name: u.name || '', active: !!u.active, roles: rolesOf(u, grants, evalRoles) }) }
+  const openEdit = (u) => { setM(null); setCard({ isNew: false, email: u.email, name: u.name || '', active: !!u.active, roles: rolesOf(u, grants, evalRoles, invRoles) }) }
   async function save() {
     try {
       const c = card
@@ -199,7 +207,7 @@ export function Access({ ws, reloadWs, ref_ }) {
       if (!who) throw new Error('Type the person’s name.')
       if (!c.active && !c.isNew && !await ask.confirm(`Deactivate ${who}? They won’t be able to sign in to any module.`)) return
       check(await sb.rpc('save_person', { p_email: email, p_name: who, p_store: st?.code || null, p_active: c.active,
-        p_prod: c.roles.production || null, p_eval: c.roles.evaluations || null }))
+        p_prod: c.roles.production || null, p_eval: c.roles.evaluations || null, p_inv: c.roles.inventory || null }))
       setCard(null)
       setM({ ok: c.isNew ? `${who} added. They create their own password with "First time here? Create your password".` : `${who} saved.` })
       await load(); reloadWs()
@@ -217,7 +225,7 @@ export function Access({ ws, reloadWs, ref_ }) {
     if (fActive === 'active' && !u.active) return false
     if (fActive === 'inactive' && u.active) return false
     if (!fMod) return true
-    const r = rolesOf(u, grants, evalRoles)
+    const r = rolesOf(u, grants, evalRoles, invRoles)
     if (fMod === 'none') return !u.is_ws_admin && !mods.some((mo) => r[mo.key] != null)
     if (u.is_ws_admin) return !fRole
     return r[fMod] != null && (!fRole || r[fMod] === fRole)
@@ -249,7 +257,7 @@ export function Access({ ws, reloadWs, ref_ }) {
       {m && <p className={m.err ? 'error' : 'ok'}>{m.err || m.ok}</p>}
       <div className="plist">
         {shown.map((u) => {
-          const r = rolesOf(u, grants, evalRoles)
+          const r = rolesOf(u, grants, evalRoles, invRoles)
           const has = mods.filter((mo) => r[mo.key] != null)
           const initials = (u.name || u.email).split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase()
           return (

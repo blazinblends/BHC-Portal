@@ -1,7 +1,7 @@
 // Illustrated icons for the desktop tiles (white + yellow on the red tile). Each one shows what the module is about.
 const Y = '#ffc61a'
 const ART = {
-  // Production & Logistics: a delivery truck carrying the Blazin' flame (blends made in-house, delivered to the stores)
+  // Production & Supply: a delivery truck carrying the Blazin' flame (blends made in-house, delivered to the stores)
   production: (
     <>
       <path d="M3 50h58" stroke="#fff" strokeOpacity=".45" strokeWidth="2" strokeLinecap="round" />
@@ -25,6 +25,22 @@ const ART = {
       <path d="M27.5 23h11M27.5 33h11M17 43.5h12" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" />
       <circle cx="47" cy="46" r="11" fill={Y} stroke="#d7141a" strokeWidth="2.5" />
       <path d="m47 39.6 1.9 3.9 4.3.6-3.1 3 .7 4.2-3.8-2-3.8 2 .7-4.2-3.1-3 4.3-.6z" fill="#d7141a" />
+    </>
+  ),
+  // Store Inventory: a stockroom shelf with stacked cases and a count checklist
+  inventory: (
+    <>
+      <path d="M6 54V12M44 54V12" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" />
+      <path d="M6 24h38M6 39h38M6 53h38" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" />
+      <rect x="10" y="13" width="13" height="10" rx="1.5" fill="#fff" fillOpacity=".14" stroke="#fff" strokeWidth="2.2" />
+      <rect x="25" y="16" width="11" height="7" rx="1.5" fill={Y} />
+      <rect x="10" y="29" width="11" height="9" rx="1.5" fill={Y} />
+      <rect x="23" y="27" width="15" height="11" rx="1.5" fill="#fff" fillOpacity=".14" stroke="#fff" strokeWidth="2.2" />
+      <rect x="12" y="44" width="14" height="8" rx="1.5" fill="#fff" fillOpacity=".14" stroke="#fff" strokeWidth="2.2" />
+      <rect x="38" y="30" width="22" height="28" rx="3.5" fill="#d7141a" stroke="#fff" strokeWidth="2.4" />
+      <rect x="44" y="27" width="10" height="5" rx="2" fill="#fff" />
+      <path d="m42 39 2 2 3.5-3.8M42 48 44 50l3.5-3.8" stroke={Y} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+      <path d="M50.5 39.5h6M50.5 48.5h6" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" />
     </>
   ),
 }

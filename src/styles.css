@@ -1004,3 +1004,20 @@ label.chk input { width: auto; margin: 0; }
 @media print { .warncard .plcardhead { background: none !important; } }
 .speedgoals { display: flex; flex-direction: column; gap: 4px; }
 .speedgoals .sgl { min-width: 90px; align-self: center; }
+
+/* Store Inventory */
+.invhead { align-items: flex-end; gap: 14px; margin: 8px 0 4px; }
+.invvhead { cursor: pointer; display: flex; align-items: center; gap: 12px; }
+.invvhead input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--yellow); }
+.invvendor:not(.on) .plcardhead { background: #8a1b1f; }
+.invgrid input.oh { background: #fff8d6; } .invgrid input.ao { background: #e8f1ff; }
+.invgrid td.invto { font-weight: 800; color: #888; } .invgrid td.invto.pos { color: var(--red); font-size: 17px; }
+.invgrid tr.need td.strong { color: var(--red); }
+.invorder { margin: 6px 0 12px; } .invorder > b { display: block; font-size: 13px; letter-spacing: .4px; text-transform: uppercase; color: var(--red); margin-bottom: 4px; }
+.invorder ul { list-style: none; margin: 0; padding: 0; } .invorder li { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px dashed var(--line); }
+.invsubhead { width: 100%; text-align: left; border: 0; border-radius: 0; display: flex; justify-content: space-between; align-items: center; cursor: pointer; }
+.invsubhead .small { color: #fff; opacity: .9; }
+.invcols { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(0, 2fr); gap: 18px; }
+.invcols h4 { margin: 4px 0 8px; }
+@media (max-width: 760px) { .invcols { grid-template-columns: 1fr; } }
+.grid tr.invvrow td { background: var(--yellow-l); text-align: left; }

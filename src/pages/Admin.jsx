@@ -2,6 +2,7 @@ import Icon from '../Icon.jsx'
 import React, { useEffect, useState } from 'react'
 import { sb, check, fmt } from '../lib.js'
 import IngredientCost from './IngredientCost.jsx'
+import { SUPPLY_CATEGORIES } from './SupplyOrders.jsx'
 
 export default function Admin({ ref_, reloadRef, ro }) {
   const [tab, setTab] = useState('pars')
@@ -10,7 +11,7 @@ export default function Admin({ ref_, reloadRef, ro }) {
       <div className="row">
         <h2 className="settingstitle"><Icon name="settings" size={24} /> Settings</h2>
         <div className="seg">
-          {[['pars', 'Store PARs'], ['products', 'Products'], ['cost', 'Ingredient Cost'], ].map(([k, l]) => (
+          {[['pars', 'Store PARs'], ['products', 'Products'], ['supply', 'Supply Items'], ['cost', 'Ingredient Cost']].map(([k, l]) => (
             <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>
           ))}
         </div>
@@ -18,6 +19,7 @@ export default function Admin({ ref_, reloadRef, ro }) {
       <fieldset disabled={ro} className={'plain' + (ro ? ' ro' : '')}>
       {tab === 'pars' && <Pars ref_={ref_} reloadRef={reloadRef} />}
       {tab === 'products' && <Products ref_={ref_} reloadRef={reloadRef} />}
+      {tab === 'supply' && <SupplyItems />}
       </fieldset>
       {tab === 'cost' && <IngredientCost ref_={ref_} ro={ro} reloadRef={reloadRef} />}
     </section>
@@ -102,3 +104,50 @@ function Products({ ref_, reloadRef }) {
   )
 }
 
+
+// products the company supplies to the stores (paper goods, merch, uniforms...)
+function SupplyItems() {
+  const [rows, setRows] = useState(null)
+  const [m, setM] = useState(null)
+  const load = async () => { try { setRows(check(await sb.from('supply_items').select('*').order('sort').order('id'))) } catch (e) { setM({ err: e.message }) } }
+  useEffect(() => { load() }, [])
+  if (!rows) return m ? <Msg m={m} /> : <p className="muted">Loading…</p>
+  const upd = (i, k, val) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: val } : r)))
+  async function save() {
+    try {
+      for (const r of rows) {
+        const row = { name: (r.name || '').trim(), category: r.category, unit: r.unit, pack: (r.pack || '').trim() || null, sort: Number(r.sort) || 0, active: r.active }
+        if (!row.name) continue
+        if (r.id) check(await sb.from('supply_items').update(row).eq('id', r.id))
+        else check(await sb.from('supply_items').insert(row))
+      }
+      await load(); setM({ ok: 'Supply items saved' })
+    } catch (e) { setM({ err: e.message }) }
+  }
+  return (
+    <>
+      <p className="muted small">Products Blazin’ Hot Chicken buys and distributes to the stores. Turn one off to hide it without losing its history.</p>
+      <div className="scroll"><table className="grid">
+        <thead><tr><th>#</th><th className="left">Product</th><th>Category</th><th>Unit</th><th>Pack</th><th>Active</th></tr></thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={r.id || 'n' + i}>
+              <td><input className="num sm" type="number" value={r.sort} onChange={(e) => upd(i, 'sort', e.target.value)} /></td>
+              <td className="left"><input value={r.name} onChange={(e) => upd(i, 'name', e.target.value)} placeholder="e.g. Container 9x9" /></td>
+              <td><select value={r.category} onChange={(e) => upd(i, 'category', e.target.value)}>{[...new Set([...SUPPLY_CATEGORIES, r.category])].map((c) => <option key={c}>{c}</option>)}</select></td>
+              <td><select value={r.unit} onChange={(e) => upd(i, 'unit', e.target.value)}>{[...new Set(['CS', 'PK', 'BX', 'EA', 'ROLL', r.unit])].map((u) => <option key={u}>{u}</option>)}</select></td>
+              <td><input value={r.pack || ''} onChange={(e) => upd(i, 'pack', e.target.value)} placeholder="e.g. 500/case" /></td>
+              <td><input type="checkbox" checked={r.active} onChange={(e) => upd(i, 'active', e.target.checked)} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table></div>
+      {!rows.length && <p className="muted">No supply products yet. Add the first one.</p>}
+      <div className="actions">
+        <button onClick={() => setRows([...rows, { name: '', category: 'Paper goods', unit: 'CS', pack: '', sort: rows.length + 1, active: true }])}>+ Add product</button>
+        <button className="primary" onClick={save}>Save supply items</button>
+      </div>
+      <Msg m={m} />
+    </>
+  )
+}
