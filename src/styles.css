@@ -1043,3 +1043,4 @@ button.plcardhead.invsubhead, button.plcardhead.invsubhead:hover, button.plcardh
 .invsec { font-size: 12px; font-weight: 800; letter-spacing: .5px; text-transform: uppercase; color: var(--ink); margin: 12px 0 6px; }
 .invdetail .pltable { margin: 0; }
 .pltable tr.invvrow td { background: #fafafa; font-weight: 800; font-size: 12px; letter-spacing: .4px; text-transform: uppercase; color: var(--red-d, #a01418); }
+.invdetail td.strong { white-space: nowrap; }
