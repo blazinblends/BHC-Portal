@@ -64,12 +64,15 @@ async function loadCatalog(store) {
 const vendorsOf = (items) => [...new Set(items.map((i) => i.vendor))]
 
 // ---------- Count & Order ----------
+// Every count covers every item (so each count is a full inventory of the store);
+// only the vendors ticked for today go into the order.
 function Count({ ref_, isAdmin, myStore }) {
   const stores = ref_.stores.filter((s) => s.active)
   const [store, setStore] = useState(myStore || '')
   const [cat, setCat] = useState(null)
   const [manager, setManager] = useState('')
-  const [on, setOn] = useState({})          // vendor -> counting today
+  const [on, setOn] = useState({})          // vendor -> ordering from it today
+  const [shut, setShut] = useState({})      // vendor -> section collapsed
   const [v, setV] = useState({})            // item id -> { oh, ao }
   const [msg, setMsg] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -77,23 +80,23 @@ function Count({ ref_, isAdmin, myStore }) {
   const items = cat ? cat.items.filter((i) => i.active) : []
   const parOf = useMemo(() => Object.fromEntries((cat?.pars || []).map((p) => [p.item_id, Number(p.par)])), [cat])
   const vendors = vendorsOf(items)
-  const counted = items.filter((i) => on[i.vendor])
   const set = (id, k, val) => setV({ ...v, [id]: { ...v[id], [k]: val } })
   const line = (i) => { const oh = num(v[i.id]?.oh), ao = num(v[i.id]?.ao), to = toOrder(parOf[i.id], oh); return { oh, ao, to, qty: ao != null ? ao : to } }
-  const missing = counted.filter((i) => { const l = line(i); return l.oh == null && l.ao == null })
-  const toBuy = counted.filter((i) => (line(i).qty || 0) > 0)
+  const counted = items.filter((i) => line(i).oh != null)
+  const missing = items.filter((i) => line(i).oh == null)
+  const toBuy = items.filter((i) => on[i.vendor] && (line(i).qty || 0) > 0)
 
   async function submit() {
     if (!manager.trim()) return ask.alert('Type your name first.')
-    if (!counted.length) return ask.alert('Tick at least one vendor you will order from today.')
-    if (missing.length) return ask.alert(`Fill ON HAND for every item of the vendors you ticked (type 0 if there is none).\nMissing: ${missing.slice(0, 6).map((i) => i.name).join(', ')}${missing.length > 6 ? '…' : ''}`)
-    if (!await ask.confirm(`Submit the count for ${store}? ${toBuy.length} item(s) to order.`)) return
+    if (missing.length) return ask.alert(`Count every item (type 0 if there is none). ${missing.length} item(s) still empty: ${missing.slice(0, 6).map((i) => i.name).join(', ')}${missing.length > 6 ? '…' : ''}`)
+    const vend = vendors.filter((x) => on[x])
+    if (!await ask.confirm(vend.length ? `Submit the count for ${store}? Order from ${vend.join(', ')}: ${toBuy.length} item(s).` : `Submit the count for ${store} with no order today?`)) return
     setBusy(true)
     try {
-      const lines = counted.map((i) => { const l = line(i); return { item_id: i.id, on_hand: l.oh, actual_order: l.ao } })
+      const lines = items.map((i) => { const l = line(i); return { item_id: i.id, on_hand: l.oh, actual_order: on[i.vendor] ? l.ao : null, order: !!on[i.vendor] } })
       const code = check(await sb.rpc('submit_inventory', { p_store: store, p_manager: manager.trim(), p_lines: lines }))
       setV({}); setOn({})
-      setMsg({ ok: `Submitted (${code}). ${toBuy.length} item(s) to order — see the order below and in ${isAdmin ? 'Orders' : 'My orders'}.`, code, order: toBuy.map((i) => ({ vendor: i.vendor, name: i.name, unit: i.unit, qty: line(i).qty })) })
+      setMsg({ ok: true, code, order: toBuy.map((i) => ({ vendor: i.vendor, name: i.name, unit: i.unit, qty: line(i).qty })) })
     } catch (e) { ask.alert(e.message) } finally { setBusy(false) }
   }
 
@@ -108,35 +111,39 @@ function Count({ ref_, isAdmin, myStore }) {
       {!store && <p className="muted">Choose the store you are counting.</p>}
       {store && !cat && <p className="muted">Loading…</p>}
       {msg?.err && <p className="error">{msg.err}</p>}
-      {msg?.ok && <div className="plcard"><div className="plcardhead"><div><h3>Order submitted</h3><span className="small">{msg.code}</span></div></div>
-        <div className="scroll">{msg.order.length ? <OrderByVendor lines={msg.order} /> : <p className="muted">Nothing to order this time.</p>}</div></div>}
+      {msg?.ok && <div className="plcard"><div className="plcardhead"><div><h3>Count submitted</h3><span className="small">{msg.code}</span></div></div>
+        <div className="scroll">{msg.order.length ? <OrderByVendor lines={msg.order} /> : <p className="muted">Count saved. Nothing to order this time.</p>}</div></div>}
       {cat && <>
-        <p className="muted small">Tick the vendors you will order from today, then count only their items. TO ORDER is PAR − ON HAND, rounded up. Type ACTUAL ORDER only when you need a different quantity (an event, catering) — or 0 to skip an item.</p>
+        <p className="muted small">Count every item (ON HAND, type 0 if there is none) — each count is the store’s full inventory. Then tick the vendors you will order from today: only those go into the order. TO ORDER is PAR − ON HAND, rounded up. Type ACTUAL ORDER only when you need a different quantity — or 0 to skip an item.</p>
         <div className="inline invhead">
           <label style={{ flex: '1 1 220px' }}>Your name<input value={manager} onChange={(e) => setManager(e.target.value)} placeholder="Manager on duty" /></label>
-          <span className="muted small">{counted.length ? `${counted.length} items to count · ${toBuy.length} to order` : 'No vendor ticked yet'}</span>
+          <span className="muted small">{counted.length} of {items.length} counted · {vendors.filter((x) => on[x]).length ? `${toBuy.length} to order` : 'no vendor ticked for the order'}</span>
         </div>
         {vendors.map((vend) => {
           const its = items.filter((i) => i.vendor === vend)
+          const done = its.filter((i) => line(i).oh != null).length
           return (
             <div key={vend} className={'plcard invvendor' + (on[vend] ? ' on' : '')}>
-              <label className="plcardhead invvhead">
-                <input type="checkbox" checked={!!on[vend]} onChange={(e) => setOn({ ...on, [vend]: e.target.checked })} />
-                <div><h3>{vend}</h3><span className="small">{its.length} items{on[vend] ? '' : ' · tick to count'}</span></div>
-              </label>
-              {on[vend] && <div className="scroll"><table className="grid invgrid">
+              <div className="plcardhead invvhead">
+                <label className="invorderchk"><input type="checkbox" checked={!!on[vend]} onChange={(e) => setOn({ ...on, [vend]: e.target.checked })} /> Order today</label>
+                <button className="invvtitle" onClick={() => setShut({ ...shut, [vend]: !shut[vend] })} aria-expanded={!shut[vend]}>
+                  <h3>{vend}</h3><span className="small">{done} of {its.length} counted{on[vend] ? ` · ${its.filter((i) => (line(i).qty || 0) > 0).length} to order` : ''}</span>
+                </button>
+              </div>
+              {!shut[vend] && <div className="scroll"><table className={'grid invgrid' + (on[vend] ? '' : ' noorder')}>
                 <thead><tr><th className="left">Item</th><th>Unit</th><th>PAR</th><th>On hand</th><th>To order</th><th>Actual order</th></tr></thead>
                 <tbody>{its.map((i) => { const l = line(i); return (
-                  <tr key={i.id} className={(l.qty || 0) > 0 ? 'need' : ''}>
+                  <tr key={i.id} className={on[vend] && (l.qty || 0) > 0 ? 'need' : ''}>
                     <td className="left strong">{i.name}</td><td>{i.unit}</td><td>{parOf[i.id] ?? 0}</td>
-                    <td><input className="num sm oh" type="number" min="0" step="0.5" inputMode="decimal" value={v[i.id]?.oh ?? ''} onChange={(e) => set(i.id, 'oh', e.target.value)} aria-label={'On hand ' + i.name} /></td>
+                    <td><input className={'num sm oh' + (l.oh == null ? ' empty' : '')} type="number" min="0" step="0.5" inputMode="decimal" value={v[i.id]?.oh ?? ''} onChange={(e) => set(i.id, 'oh', e.target.value)} aria-label={'On hand ' + i.name} /></td>
                     <td className={'invto' + ((l.to || 0) > 0 ? ' pos' : '')}>{l.to ?? '—'}</td>
-                    <td><input className="num sm ao" type="number" min="0" step="1" inputMode="numeric" value={v[i.id]?.ao ?? ''} onChange={(e) => set(i.id, 'ao', e.target.value)} aria-label={'Actual order ' + i.name} /></td>
+                    <td><input className="num sm ao" type="number" min="0" step="1" inputMode="numeric" disabled={!on[vend]} value={v[i.id]?.ao ?? ''} onChange={(e) => set(i.id, 'ao', e.target.value)} aria-label={'Actual order ' + i.name} /></td>
                   </tr>) })}</tbody>
               </table></div>}
             </div>)
         })}
-        <div className="actions"><button className="primary" disabled={busy || !counted.length} onClick={submit}>{busy ? 'Submitting…' : 'Submit count'}</button></div>
+        <div className="actions"><button className="primary" disabled={busy} onClick={submit}>{busy ? 'Submitting…' : 'Submit count'}</button>
+          {!!missing.length && <span className="muted small">{missing.length} item(s) left to count</span>}</div>
       </>}
     </section>
   )
@@ -191,7 +198,7 @@ function History({ ref_, role, myStore }) {
       {rows && !rows.length && <p className="muted">No counts in this period.</p>}
       {rows && rows.map((s) => {
         const ls = lines[s.id]
-        const order = ls ? ls.map((l) => ({ ...l, name: l.item, qty: l.actual_order != null ? Number(l.actual_order) : Number(l.to_order || 0) })).filter((l) => l.qty > 0) : null
+        const order = ls ? ls.filter((l) => l.ordered !== false).map((l) => ({ ...l, name: l.item, qty: l.actual_order != null ? Number(l.actual_order) : Number(l.to_order || 0) })).filter((l) => l.qty > 0) : null
         return (
           <div key={s.id} className="plcard invsub">
             <button className="plcardhead invsubhead" onClick={() => toggle(s)} aria-expanded={open === s.id}>
@@ -204,7 +211,7 @@ function History({ ref_, role, myStore }) {
                   <div><h4>Order</h4>{order.length ? <OrderByVendor lines={order} /> : <p className="muted">Nothing to order.</p>}</div>
                   <div><h4>Full count</h4>
                     <table className="grid"><thead><tr><th className="left">Item</th><th>Vendor</th><th>PAR</th><th>On hand</th><th>To order</th><th>Actual</th></tr></thead>
-                      <tbody>{ls.map((l) => <tr key={l.vendor + l.item}><td className="left">{l.item}</td><td className="small">{l.vendor}</td><td>{Number(l.par)}</td><td>{l.on_hand ?? '—'}</td><td>{l.to_order ?? '—'}</td><td>{l.actual_order ?? ''}</td></tr>)}</tbody></table></div>
+                      <tbody>{ls.map((l) => <tr key={l.vendor + l.item} className={l.ordered === false ? 'noord' : ''}><td className="left">{l.item}</td><td className="small">{l.vendor}{l.ordered === false ? ' · count only' : ''}</td><td>{Number(l.par)}</td><td>{l.on_hand ?? '—'}</td><td>{l.to_order ?? '—'}</td><td>{l.actual_order ?? ''}</td></tr>)}</tbody></table></div>
                 </div>
               </>}
             </div>}

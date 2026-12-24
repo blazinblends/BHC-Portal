@@ -1023,3 +1023,10 @@ label.chk input { width: auto; margin: 0; }
 .grid tr.invvrow td { background: var(--yellow-l); text-align: left; }
 .pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 800; background: #fff; color: var(--ink); white-space: nowrap; }
 .pill.st-partially { background: #fde9c9; color: #8a4b00; } .pill.st-received { background: #d9f2df; color: #157a2c; } .pill.st-cancelled { background: #eee; color: #666; }
+.invvhead { justify-content: space-between; }
+.invorderchk { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 13px; color: #fff; cursor: pointer; white-space: nowrap; order: 2; }
+.invvtitle { background: none; border: 0; color: #fff; text-align: left; padding: 0; cursor: pointer; flex: 1; }
+.invvtitle h3 { color: #fff; margin: 0; } .invvtitle .small { color: #fff; opacity: .9; }
+.invgrid.noorder td.invto { color: #bbb !important; font-size: 14px !important; }
+.invgrid input.oh.empty { border-color: #e98a00; }
+.grid tr.noord td { color: #888; }
