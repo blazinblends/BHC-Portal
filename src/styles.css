@@ -1038,3 +1038,8 @@ button.plcardhead.invsubhead, button.plcardhead.invsubhead:hover, button.plcardh
 .invsubbar { display: flex; align-items: center; gap: 12px; padding: 10px 16px; flex-wrap: wrap; }
 .invsubbar button { margin-left: auto; }
 .pill.st-ordered { background: #f1f3f5; }
+
+.invdetail { padding: 4px 16px 16px; border-top: 1px solid var(--line); }
+.invsec { font-size: 12px; font-weight: 800; letter-spacing: .5px; text-transform: uppercase; color: var(--ink); margin: 12px 0 6px; }
+.invdetail .pltable { margin: 0; }
+.pltable tr.invvrow td { background: #fafafa; font-weight: 800; font-size: 12px; letter-spacing: .4px; text-transform: uppercase; color: var(--red-d, #a01418); }

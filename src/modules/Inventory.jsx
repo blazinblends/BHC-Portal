@@ -33,7 +33,7 @@ export default function Inventory({ me, ref_, route }) {
   const [sub] = route
   const tabs = []
   if (canCount) tabs.push(['count', 'Count & Order'])
-  tabs.push(['history', role === 'store' ? 'My orders' : 'Orders'])
+  tabs.push(['history', 'History'])
   if (isAdmin) tabs.push(['settings', 'Settings', true])
   const cur = tabs.find((t) => t[0] === sub) ? sub : tabs[0][0]
   const ctx = { me, ref_, role, isAdmin, myStore }
@@ -130,7 +130,7 @@ function Count({ ref_, isAdmin, myStore }) {
                   <h3>{vend}</h3><span className="small">{done} of {its.length} counted{on[vend] ? ` · ${its.filter((i) => (line(i).qty || 0) > 0).length} to order` : ''}</span>
                 </button>
               </div>
-              {!shut[vend] && <div className="scroll"><table className={'grid invgrid' + (on[vend] ? '' : ' noorder')}>
+              {!shut[vend] && <div className="scroll"><table className={'grid pltable invgrid' + (on[vend] ? '' : ' noorder')}>
                 <thead><tr><th className="left">Item</th><th>Unit</th><th>PAR</th><th>On hand</th><th>To order</th><th>Actual order</th></tr></thead>
                 <tbody>{its.map((i) => { const l = line(i); return (
                   <tr key={i.id} className={on[vend] && (l.qty || 0) > 0 ? 'need' : ''}>
@@ -149,6 +149,36 @@ function Count({ ref_, isAdmin, myStore }) {
   )
 }
 
+// the detail of one count: the order (vendors ticked that day) and the full count, grouped by vendor in catalog order
+function InvDetail({ ls, rank, order }) {
+  const pos = (l) => rank[l.vendor + '|' + l.item] ?? 99999
+  const sorted = [...ls].sort((a, b) => pos(a) - pos(b) || a.item.localeCompare(b.item))
+  const vendors = [...new Set(sorted.map((l) => l.vendor))]
+  const ordV = [...new Set(sorted.filter((l) => order.some((o) => o.vendor === l.vendor && o.item === l.item)).map((l) => l.vendor))]
+  const qtyOf = (l) => (l.actual_order != null ? Number(l.actual_order) : Number(l.to_order || 0))
+  return (
+    <div className="invcols">
+      <div>
+        <div className="invsec">Order</div>
+        {!order.length ? <p className="muted small">Nothing to order.</p>
+          : <table className="grid pltable"><thead><tr><th className="left">Item</th><th>Qty</th></tr></thead>
+            <tbody>{ordV.map((v) => <React.Fragment key={v}>
+              <tr className="invvrow"><td className="left" colSpan={2}>{v}</td></tr>
+              {sorted.filter((l) => l.vendor === v && l.ordered !== false && qtyOf(l) > 0).map((l) => <tr key={l.item}><td className="left">{l.item}</td><td className="strong">{qtyOf(l)} {l.unit}</td></tr>)}
+            </React.Fragment>)}</tbody></table>}
+      </div>
+      <div>
+        <div className="invsec">Full count</div>
+        <table className="grid pltable"><thead><tr><th className="left">Item</th><th>Unit</th><th>PAR</th><th>On hand</th><th>To order</th><th>Actual</th></tr></thead>
+          <tbody>{vendors.map((v) => { const g = sorted.filter((l) => l.vendor === v); const only = g.every((l) => l.ordered === false); return <React.Fragment key={v}>
+            <tr className="invvrow"><td className="left" colSpan={6}>{v}{only ? <span className="muted small"> · count only</span> : null}</td></tr>
+            {g.map((l) => <tr key={l.item} className={l.ordered === false ? 'noord' : ''}><td className="left">{l.item}</td><td>{l.unit}</td><td>{Number(l.par)}</td><td>{l.on_hand ?? '—'}</td>
+              <td className={l.ordered !== false && Number(l.to_order) > 0 ? 'strong' : ''}>{l.to_order ?? '—'}</td><td>{l.actual_order ?? ''}</td></tr>)}
+          </React.Fragment> })}</tbody></table>
+      </div>
+    </div>)
+}
+
 function OrderByVendor({ lines }) {
   const vend = [...new Set(lines.map((l) => l.vendor))]
   return vend.map((vn) => (
@@ -158,7 +188,7 @@ function OrderByVendor({ lines }) {
     </div>))
 }
 
-// ---------- Orders (history of submissions) ----------
+// ---------- History of counts and orders ----------
 function History({ ref_, role, myStore }) {
   const [rows, setRows] = useState(null)
   const [store, setStore] = useState(myStore || '')
@@ -168,6 +198,8 @@ function History({ ref_, role, myStore }) {
   const [open, setOpen] = useState(null)
   const [lines, setLines] = useState({})
   const [err, setErr] = useState('')
+  const [rank, setRank] = useState({})   // "vendor|item" -> catalog position, to show lines in count order
+  useEffect(() => { sb.from('inv_items').select('vendor,name,sort,id').order('sort').order('id').then((r) => { if (!r.error) setRank(Object.fromEntries(r.data.map((x, k) => [x.vendor + '|' + x.name, k]))) }) }, [])
   useEffect(() => {
     ;(async () => {
       try {
@@ -190,7 +222,7 @@ function History({ ref_, role, myStore }) {
   const storeName = (c) => ref_.stores.find((s) => s.code === c)?.name || c
   return (
     <section>
-      <h2>{role === 'store' ? 'My orders' : 'Orders'}</h2>
+      <h2>History</h2>
       <div className="row filters">
         {role !== 'store' && <label>Store<select value={store} onChange={(e) => setStore(e.target.value)}>
           <option value="">All stores</option>
@@ -212,15 +244,8 @@ function History({ ref_, role, myStore }) {
             <div className="plcardhead"><div><h3>{s.store_code} · {storeName(s.store_code)}</h3><span className="small">{fmt(s.created_at)} · by {s.manager}</span></div></div>
             <div className="invsubbar"><span className="muted small">{s.code}</span>
               <button className="small" onClick={() => toggle(s)} aria-expanded={open === s.id}>{open === s.id ? 'Hide' : 'Show order and count'}</button></div>
-            {open === s.id && <div className="scroll">
-              {!ls ? <p className="muted">Loading…</p> : <>
-                <div className="invcols">
-                  <div><h4>Order</h4>{order.length ? <OrderByVendor lines={order} /> : <p className="muted">Nothing to order.</p>}</div>
-                  <div><h4>Full count</h4>
-                    <table className="grid"><thead><tr><th className="left">Item</th><th>Vendor</th><th>PAR</th><th>On hand</th><th>To order</th><th>Actual</th></tr></thead>
-                      <tbody>{ls.map((l) => <tr key={l.vendor + l.item} className={l.ordered === false ? 'noord' : ''}><td className="left">{l.item}</td><td className="small">{l.vendor}{l.ordered === false ? ' · count only' : ''}</td><td>{Number(l.par)}</td><td>{l.on_hand ?? '—'}</td><td>{l.to_order ?? '—'}</td><td>{l.actual_order ?? ''}</td></tr>)}</tbody></table></div>
-                </div>
-              </>}
+            {open === s.id && <div className="invdetail">
+              {!ls ? <p className="muted">Loading…</p> : <InvDetail ls={ls} rank={rank} order={order} />}
             </div>}
           </div>)
       })}

@@ -59,7 +59,7 @@ function Stock({ items, canEdit }) {
       {cats.map((c) => (
         <div key={c} className="plcard">
           <div className="plcardhead"><div><h3>{c}</h3></div></div>
-          <div className="scroll"><table className="grid">
+          <div className="scroll"><table className="grid pltable">
             <thead><tr><th className="left">Product</th><th>Unit</th><th>On hand</th><th>On order</th><th>Last movement</th>{canEdit && <th></th>}</tr></thead>
             <tbody>{items.filter((i) => i.active && i.category === c).map((i) => { const s = stock[i.id] || {}; return (
               <tr key={i.id}><td className="left strong">{i.name}{i.pack ? <span className="muted small"> · {i.pack}</span> : null}</td><td>{i.unit}</td>
@@ -151,7 +151,7 @@ function POs({ items, canEdit }) {
             <div className="invsubbar"><span className={'pill st-' + p.status.split(' ')[0].toLowerCase()}>{p.status}</span><span className="muted small">{n0(got)} of {n0(tot)} received</span>
               <button className="small" onClick={() => setOpen(open === p.id ? null : p.id)} aria-expanded={open === p.id}>{open === p.id ? 'Hide' : 'Show products'}</button></div>
             {open === p.id && <div className="scroll">
-              <table className="grid"><thead><tr><th className="left">Product</th><th>Unit</th><th>Ordered</th><th>Received</th><th>Pending</th><th>Unit cost</th></tr></thead>
+              <table className="grid pltable"><thead><tr><th className="left">Product</th><th>Unit</th><th>Ordered</th><th>Received</th><th>Pending</th><th>Unit cost</th></tr></thead>
                 <tbody>{ls.map((l) => <tr key={l.item_id}><td className="left">{name(l.item_id)}</td><td>{unit(l.item_id)}</td><td>{n0(l.qty_ordered)}</td><td>{n0(l.qty_received)}</td><td className={Number(l.qty_ordered) - Number(l.qty_received) > 0 ? 'strong' : ''}>{n0(Math.max(0, l.qty_ordered - l.qty_received))}</td><td>{l.unit_cost != null ? '$' + Number(l.unit_cost).toFixed(2) : ''}</td></tr>)}</tbody></table>
               {p.note && <p className="small">{p.note}</p>}
               {canEdit && ['Ordered', 'Partially received'].includes(p.status) && <div className="actions">
