@@ -168,7 +168,7 @@ export function demand(rate, from, to) { let s = 0; for (let T = from; T < to; T
 // Today: after `closeAt` (now) the rest of the day is planned with the forecast, adjusted as of now.
 // Each batch counts for the time it was cooked for: its life in the warmer, from when it comes out of the fryer.
 // `decide(T, state)` (optional) replaces the current engine's drop rule, e.g. with the new engine; it then plans with rate0 as is
-export function simulateDay({ orders, cfg, rate0, openAt, closeAt, endAt = closeAt, step = 15, partial = false, decide = null }) {
+export function simulateDay({ orders, cfg, rate0, openAt, closeAt, endAt = closeAt, step = 15, partial = false, decide = null, adjust = null }) {
   const lead = (cfg.cook + cfg.handling) * MIN, life = (cfg.hold + cfg.handling) * MIN
   const events = [], synth = []
   let id = 1, frozen = 1, emptyMin = 0
@@ -177,17 +177,21 @@ export function simulateDay({ orders, cfg, rate0, openAt, closeAt, endAt = close
   const buckets = []
   for (let i = 0; i < nb; i++) { const t = openAt + i * step * MIN; buckets.push({ t, sold: 0, fc: 0, adj: 0, made: 0, madeF: 0, warmer: 0, waiting: 0, future: t >= closeAt, part: Math.max(0, Math.min(1, (closeAt - t) / (step * MIN))) }) }
   for (const o of orders) { const i = bucketOf(o.t); if (o.t <= closeAt && i >= 0 && i < nb) buckets[i].sold += o.n }
-  const whys = {}, shortAt = []
+  const whys = {}, shortAt = [], surges = []
+  let lastF = 1
   const real = orders.filter((o) => o.t <= closeAt)
   for (let T = openAt - lead; T < endAt; T += MIN) {
     const fut = T > closeAt
     if (fut) synth.push({ t: T, n: rate0(T) * frozen })
     const seen = fut ? real.concat(synth) : real.filter((o) => o.t <= T)
-    const lf = decide ? { factor: 1 } : fut ? { factor: frozen } : liveFactor({ orders: seen, now: T, rate0, openAt, live: cfg.live })
+    // the new engine (decide) can bring its own adjustment: a factor on the next `ahead` minutes
+    const ad = decide && adjust && !fut ? adjust(T, seen) : null
+    const lf = decide ? { factor: ad ? ad.factor : 1 } : fut ? { factor: frozen } : liveFactor({ orders: seen, now: T, rate0, openAt, live: cfg.live })
     if (!fut) frozen = lf.factor
-    const rate = (x) => rate0(x) * lf.factor
+    if (ad && T >= openAt) { if (ad.factor > 1.001 && lastF <= 1.001) surges.push({ t: T, factor: ad.factor, ratio: ad.ratio }); lastF = ad.factor }
+    const rate = ad ? ad.rate : (x) => rate0(x) * lf.factor
     const state = replay({ events, orders: seen, now: T, ...cfg })
-    const nd = decide ? (decide(T, state) || { qty: 0 }) : nextDrop({ state, now: T, cfg, rate, openAt, closeAt: endAt })
+    const nd = decide ? (decide(T, state, rate) || { qty: 0 }) : nextDrop({ state, now: T, cfg, rate, openAt, closeAt: endAt })
     if (decide && nd.qty > 0) nd.at = T
     if (!nd.done && nd.qty > 0 && nd.at <= T) {
       const d = id++
@@ -237,6 +241,6 @@ export function simulateDay({ orders, cfg, rate0, openAt, closeAt, endAt = close
     takes: alloc,
     batches: end.batches.filter((b) => !b.counted).map((b) => ({ id: b.id, from: b.ready, to: b.exp, qty: b.qty, thrown: b.expiredLeft || 0, left: b.exp > until ? b.left : 0 })),
   }
-  return { buckets, end, emptyMin, factor: frozen, drops, perBatch, waits, timeline }
+  return { buckets, end, emptyMin, factor: frozen, drops, perBatch, waits, timeline, surges }
 }
 

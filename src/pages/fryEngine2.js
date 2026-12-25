@@ -15,13 +15,16 @@
 // smallest drop `min` (skipped unless orders are waiting), at most baskets × pieces per basket.
 const MIN = 60e3
 
-export const V2_DEFAULTS = { mode: 'shadow', z: 1.5, cover: 5, gap: 4, slots: 2, weeks: 8, halflife: 3, big: 4, bigPct: 20, smooth: 45, phi: 4.9 }
+export const V2_DEFAULTS = { mode: 'shadow', z: 1.5, cover: 5, gap: 4, slots: 2, weeks: 8, halflife: 3, big: 4, bigPct: 20, smooth: 45, phi: 4.9,
+  surge: true, surgeWin: 60, surgeTrig: 2.5, surgeStr: 50, surgeCap: 3, surgeAhead: 40, surgeStay: 30 }
 
 export const v2Cfg = (cfg) => ({
   mode: cfg.v2_mode || V2_DEFAULTS.mode,
   z: num(cfg.v2_z, V2_DEFAULTS.z), cover: num(cfg.v2_cover, V2_DEFAULTS.cover), gap: num(cfg.v2_gap, V2_DEFAULTS.gap),
   slots: num(cfg.v2_slots, V2_DEFAULTS.slots), weeks: num(cfg.v2_weeks, V2_DEFAULTS.weeks), halflife: num(cfg.v2_halflife, V2_DEFAULTS.halflife),
   big: num(cfg.v2_big, V2_DEFAULTS.big), bigPct: num(cfg.v2_big_pct, V2_DEFAULTS.bigPct), smooth: num(cfg.v2_smooth, V2_DEFAULTS.smooth), phi: num(cfg.v2_phi, V2_DEFAULTS.phi),
+  surge: cfg.v2_surge == null ? V2_DEFAULTS.surge : cfg.v2_surge !== false, surgeWin: num(cfg.v2_surge_win, V2_DEFAULTS.surgeWin), surgeTrig: num(cfg.v2_surge_trig, V2_DEFAULTS.surgeTrig),
+  surgeStr: num(cfg.v2_surge_str, V2_DEFAULTS.surgeStr), surgeCap: num(cfg.v2_surge_cap, V2_DEFAULTS.surgeCap), surgeAhead: num(cfg.v2_surge_ahead, V2_DEFAULTS.surgeAhead), surgeStay: num(cfg.v2_surge_stay, V2_DEFAULTS.surgeStay),
   cook: num(cfg.chicken_cook, 7), handling: num(cfg.handling, 1), hold: num(cfg.chicken_hold, 20), min: num(cfg.chicken_min, 3),
   cap: num(cfg.chicken_max, 20) * num(cfg.chicken_fryers, 1) * num(cfg.chicken_baskets, 2),
   perBasket: num(cfg.chicken_max, 20), baskets: num(cfg.chicken_fryers, 1) * num(cfg.chicken_baskets, 2),
@@ -67,6 +70,36 @@ export function forecast2(days, c) {
   for (let i = 0; i < NB; i++) { let s = 0, n = 0; for (let j = -k; j <= k; j++) if (i + j >= 0 && i + j < NB) { s += base[i + j]; n++ } out[i] = s / n }
   return Array.from({ length: NB * B }, (_, m) => out[Math.floor(m / B)] / B)   // per minute
 }
+
+// Surge adjustment: when the orders of the last `surgeWin` minutes reach `surgeTrig` times what the forecast expected
+// (orders × average pieces per order, so one big order doesn't set it off), the forecast of the next `surgeAhead` minutes
+// is raised by `surgeStr`% of the excess (at most `surgeCap` times). It stays on `surgeStay` minutes after the last time
+// the signal was above the trigger. Tested at Ryan St, Aug 16 – Dec 23 2026: normal days unchanged; on Dec 24 the share
+// waiting over 2 min went from 43% to 33% with no more chicken thrown away (60 min, 2.5×, 50%, 3×, 40 min, 30 min).
+export function avgPerOrder(days) {
+  let p = 0, n = 0
+  for (const d of days || []) for (const o of d.orders) if (o.n > 0) { p += o.n; n++ }
+  return n ? p / n : 3
+}
+// orders: [{ t, n }] sorted or not (only those at or before `now` count); rate: the plain forecast
+export function surgeFactor({ orders, now, rate, c, apo, openAt }) {
+  if (!c.surge) return { factor: 1 }
+  const W = c.surgeWin * MIN
+  const ts = orders.filter((o) => o.n > 0 && o.t <= now).map((o) => o.t)
+  const ratioAt = (s) => {
+    if (openAt != null && s - openAt < W) return null
+    let cnt = 0; for (const t of ts) if (t > s - W && t <= s) cnt++
+    let exp = 0; for (let T = s - W; T < s; T += MIN) exp += rate(T)
+    return exp >= 10 ? (cnt * apo) / exp : null
+  }
+  for (let s = now; s >= now - c.surgeStay * MIN; s -= MIN) {
+    const r = ratioAt(s)
+    if (r != null && r >= c.surgeTrig) return { factor: Math.min(c.surgeCap, 1 + (c.surgeStr / 100) * (r - 1)), ratio: r, at: s }
+  }
+  return { factor: 1 }
+}
+// the forecast with the surge applied to the next `surgeAhead` minutes from `now`
+export const surged = (rate, now, sf, c) => (sf.factor > 1 ? (T) => rate(T) * (T < now + c.surgeAhead * MIN ? sf.factor : 1) : rate)
 
 // rate(T): pieces per minute at time T (ms). batches: [{ qty, left, ready, exp, drop }] (as the station sees them)
 export function decide2({ now, batches, owed, rate, c, openAt, closeAt, lastDrop }) {
@@ -119,7 +152,7 @@ export function nextDrop2({ now, batches, owed, rate, c, openAt, closeAt, lastDr
 
 // replay a day: orders [{ t, n }], returns drops and the result counted order by order
 // (served at once, or the time it waited until chicken was there)
-export function simulateDay2({ orders, rate, c, openAt, closeAt }) {
+export function simulateDay2({ orders, rate, c, openAt, closeAt, apo = null }) {
   const lead = (c.cook + c.handling) * MIN, hold = c.hold * MIN
   const os = [...orders].sort((a, b) => a.t - b.t)
   let batches = [], owedQ = [], oi = 0, made = 0, waste = 0, lastDrop = 0
@@ -132,7 +165,8 @@ export function simulateDay2({ orders, rate, c, openAt, closeAt }) {
     while (oi < os.length && os[oi].t <= T) { const o = os[oi++]; const rest = owedQ.length ? o.n : take(T, o.n); if (rest > 1e-9) owedQ.push({ t: o.t, n: rest }); else waits.push(0) }
     if (T >= closeAt) continue
     const owed = owedQ.reduce((a, w) => a + w.n, 0)
-    const d = decide2({ now: T, batches, owed, rate, c, openAt, closeAt, lastDrop })
+    const r = apo ? surged(rate, T, surgeFactor({ orders: os.slice(0, oi), now: T, rate, c, apo, openAt }), c) : rate
+    const d = decide2({ now: T, batches, owed, rate: r, c, openAt, closeAt, lastDrop })
     if (d.qty > 0) { const b = { qty: d.qty, left: d.qty, drop: T, ready: T + lead, exp: T + lead + hold }; batches.push(b); drops.push({ t: T, qty: d.qty, why: d.why, b }); made += d.qty; lastDrop = T }
   }
   for (const w of owedQ) waits.push(15 * MIN)
