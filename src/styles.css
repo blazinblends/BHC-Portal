@@ -1136,3 +1136,9 @@ button:not(.primary):not(.on):not(.oresumehead):hover, .btn:not(.primary):hover 
 button.oresumehead, button.oresumehead:hover, button.oresumehead:active, button.oresumehead:focus { background: var(--red); color: #fff; }
 .invsubbtns { display: inline-flex; gap: 6px; flex-wrap: wrap; }
 .pltable tr.invedited td { background: #fffbea; }
+
+/* Count & Orders and New Order: the same count table (plain inputs, actual order in red border, to order in red when needed) */
+.invgrid input.oh, .invgrid input.ao { background: #fff; }
+.invgrid td.invto { font-weight: 800; color: #888; } .invgrid td.invto.pos { color: var(--red); font-size: 17px; }
+.invgrid tr.need td.strong { color: inherit; }
+.grid.orderform { max-width: none; }

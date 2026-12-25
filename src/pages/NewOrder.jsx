@@ -43,18 +43,18 @@ export default function NewOrder({ me, ref_ }) {
       {['Seasoning', 'Sauce'].map((cat) => (
         <div className="plcard" key={cat}>
         <div className="plcardhead"><div><h3>{cat === 'Seasoning' ? 'Seasonings' : 'Sauce concentrates'}</h3><span className="small">{cat === 'Seasoning' ? 'In bags' : 'In buckets'}</span></div></div>
-        <div className="scroll"><table className="grid pltable orderform">
+        <div className="scroll"><table className="grid pltable orderform invgrid">
           <thead>
-            <tr><th className="left">Item</th><th>PAR</th><th>On hand</th><th>Suggested</th><th>Order</th></tr>
+            <tr><th className="left">Item</th><th>PAR</th><th>On hand</th><th>To order</th><th>Actual order</th></tr>
           </thead>
           <tbody>
             {group(cat).map((p) => (
               <tr key={p.id}>
                 <td className="left strong">{p.name}</td>
                 <td>{par(p.id)}</td>
-                <td><input className="num" type="number" min="0" step="0.5" inputMode="decimal" value={onHand[p.id] ?? ''} onChange={(e) => setOnHand({ ...onHand, [p.id]: e.target.value })} /></td>
-                <td className="muted">{suggested(p) ?? '–'}</td>
-                <td><input className="num order" type="number" min="0" step="1" inputMode="numeric" placeholder={suggested(p) ?? ''} value={qty[p.id] ?? ''} onChange={(e) => setQty({ ...qty, [p.id]: e.target.value })} /></td>
+                <td><input className="num sm" type="number" min="0" step="0.5" inputMode="decimal" value={onHand[p.id] ?? ''} onChange={(e) => setOnHand({ ...onHand, [p.id]: e.target.value })} /></td>
+                <td className={'invto' + ((suggested(p) || 0) > 0 ? ' pos' : '')}>{suggested(p) ?? '—'}</td>
+                <td><input className="num sm order" type="number" min="0" step="1" inputMode="numeric" placeholder={suggested(p) ?? ''} value={qty[p.id] ?? ''} onChange={(e) => setQty({ ...qty, [p.id]: e.target.value })} /></td>
               </tr>
             ))}
           </tbody>

@@ -51,7 +51,7 @@ export default function Inventory({ me, ref_, route }) {
   const canCount = role === 'admin' || role === 'store'
   const [sub] = route
   const tabs = []
-  if (canCount) tabs.push(['count', 'Count & Order'])
+  if (canCount) tabs.push(['count', 'Count & Orders'])
   tabs.push(['status', 'Inventory Status'])
   tabs.push(['history', 'History'])
   if (isAdmin) tabs.push(['settings', 'Settings', true])
@@ -124,7 +124,7 @@ function Count({ ref_, isAdmin, myStore }) {
   return (
     <section>
       <div className="row">
-        <h2>Count &amp; Order</h2>
+        <h2>Count &amp; Orders</h2>
         {isAdmin && <label className="inline">Store <select value={store} onChange={(e) => { setStore(e.target.value); setV({}); setOn({}); setMsg(null) }}>
           <option value="">Choose a store…</option>
           {stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>}
@@ -136,10 +136,6 @@ function Count({ ref_, isAdmin, myStore }) {
         <div className="scroll">{msg.order.length ? <OrderByVendor lines={msg.order} /> : <p className="muted">Count saved. Nothing to order this time.</p>}</div></div>}
       {cat && <>
         <p className="muted small">Count every item (ON HAND, type 0 if there is none) — each count is the store’s full inventory. Then tick the vendors you will order from today: only those go into the order. TO ORDER is PAR − ON HAND, rounded up. Type ACTUAL ORDER only when you need a different quantity — or 0 to skip an item.</p>
-        <div className="inline invhead">
-          <label style={{ flex: '1 1 220px' }}>Your name<input value={manager} onChange={(e) => setManager(e.target.value)} placeholder="Manager on duty" /></label>
-          <span className="muted small">{counted.length} of {items.length} counted · {vendors.filter((x) => on[x]).length ? `${toBuy.length} to order` : 'no vendor ticked for the order'}</span>
-        </div>
         {vendors.map((vend) => {
           const its = items.filter((i) => i.vendor === vend)
           const done = its.filter((i) => line(i).oh != null).length
@@ -158,13 +154,17 @@ function Count({ ref_, isAdmin, myStore }) {
                     <td className="left strong">{i.name}</td><td>{i.unit}</td><td>{parOf[i.id] ?? 0}</td>
                     <td><input className={'num sm oh' + (l.oh == null ? ' empty' : '')} type="number" min="0" step="0.5" inputMode="decimal" value={v[i.id]?.oh ?? ''} onChange={(e) => set(i.id, 'oh', e.target.value)} aria-label={'On hand ' + i.name} /></td>
                     <td className={'invto' + ((l.to || 0) > 0 ? ' pos' : '')}>{l.to ?? '—'}</td>
-                    <td><input className="num sm ao" type="number" min="0" step="1" inputMode="numeric" disabled={!on[vend]} value={v[i.id]?.ao ?? ''} onChange={(e) => set(i.id, 'ao', e.target.value)} aria-label={'Actual order ' + i.name} /></td>
+                    <td><input className="num sm ao order" type="number" min="0" step="1" inputMode="numeric" disabled={!on[vend]} value={v[i.id]?.ao ?? ''} onChange={(e) => set(i.id, 'ao', e.target.value)} aria-label={'Actual order ' + i.name} /></td>
                   </tr>) })}</tbody>
               </table></div>}
             </div>)
         })}
-        <div className="actions"><button className="primary" disabled={busy} onClick={submit}>{busy ? 'Submitting…' : 'Submit count'}</button>
-          {!!missing.length && <span className="muted small">{missing.length} item(s) left to count</span>}</div>
+        <div className="submitbar">
+          <label>Your name<input value={manager} onChange={(e) => setManager(e.target.value)} placeholder="Manager name" /></label>
+          <div><div className="big">{counted.length} / {items.length}</div><div className="muted small">counted{vendors.filter((x) => on[x]).length ? ` · ${toBuy.length} to order` : ''}</div></div>
+          <button className="primary" disabled={busy} onClick={submit}>{busy ? 'Submitting…' : 'Submit count'}</button>
+        </div>
+        {!!missing.length && <p className="muted small">{missing.length} item(s) left to count</p>}
       </>}
     </section>
   )
