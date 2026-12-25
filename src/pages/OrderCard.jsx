@@ -2,6 +2,24 @@ import React from 'react'
 import { fmt, total } from '../lib.js'
 import Icon from '../Icon.jsx'
 
+// the order's way, step by step: a green line that fills as the order moves on
+const STEPS = [['Submitted', 'placed_at'], ['Prepared', 'prepared_at'], ['Shipped', 'shipped_at'], ['Delivered', 'delivered_at'], ['Received', 'received_at'], ['Closed', 'closed_at']]
+const short = (d) => d ? new Date(d).toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''
+export function StatusTrack({ o }) {
+  const cancelled = o.status === 'Cancelled'
+  let at = STEPS.findIndex(([n]) => n === o.status)
+  if (at < 0) at = STEPS.reduce((k, [, f], i) => o[f] ? i : k, 0)   // cancelled: up to the last step it reached
+  const pct = (100 * at) / (STEPS.length - 1)
+  return (
+    <div className={'track' + (cancelled ? ' cancelled' : '')} aria-label={'Status: ' + o.status}>
+      <div className="trackline"><i style={{ width: pct + '%' }} /></div>
+      <ol>{STEPS.map(([n, f], i) => (
+        <li key={n} className={i < at || (i === at && i === STEPS.length - 1 && !cancelled) ? 'done' : i === at ? (cancelled ? 'stop' : 'now') : ''}>
+          <span className="dot" /><b>{i === at && cancelled ? 'Cancelled' : n}</b><small>{i === at && cancelled ? short(o.cancelled_at) : short(o[f])}</small>
+        </li>))}</ol>
+    </div>)
+}
+
 export function StatusPill({ s }) {
   return <span className={'pill ' + s.toLowerCase()}>{s}</span>
 }

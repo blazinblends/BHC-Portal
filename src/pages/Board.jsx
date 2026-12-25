@@ -3,7 +3,7 @@ import Icon from '../Icon.jsx'
 import React, { useEffect, useState } from 'react'
 import { sb, check, loadOrders, OPEN, orderMatches, total, fmt } from '../lib.js'
 import { SearchBox } from './IngredientCost.jsx'
-import { StatusPill } from './OrderCard.jsx'
+import { StatusPill, StatusTrack } from './OrderCard.jsx'
 
 // who can do what is enforced in the database; the buttons just mirror it
 const NEXT = { Submitted: ['Prepared', 'prod'], Prepared: ['Shipped', 'prod'], Shipped: ['Delivered', 'admin'], Received: ['Closed', 'admin'] }
@@ -176,6 +176,7 @@ function OrderRow({ o, ref_, children }) {
         {o.notes && <div className="small muted orownote">{o.notes}</div>}
       </div>
       <div className="orowtotal"><b>{total(o)}</b><span>units</span></div>
+      <StatusTrack o={o} />
       {children && <div className="orowact">{children}</div>}
     </article>
   )
