@@ -201,13 +201,11 @@ function List({ ref_, readAll, canScore, me, isAdmin }) {
         <div className="draftgrid">{draftList.map((r) => (
           <div key={r.id} className="plcard draftcard">
             <div className="plcardhead"><div><h3>{r.store_code} · {storeName(r.store_code)}</h3><span className="small">{periodLabel(r.period_start, r.period_end)} · draft</span></div></div>
-            <div className="detailsbody">
-              <div className="small">Visit {dmy(r.eval_date)}</div>
-              <div className="small">Manager: {r.manager_name || '—'}</div>
-              {r.evaluator_email !== me.email && <div className="muted small">By {r.evaluator_name || r.evaluator_email}</div>}
+            <div className="draftbody">
+              <span className="small">Visit {dmy(r.eval_date)} · Manager: {r.manager_name || '—'}{r.evaluator_email !== me.email ? ' · By ' + (r.evaluator_name || r.evaluator_email) : ''}</span>
+              <span className="draftbtns"><button className="small danger" onClick={() => delDraft(r)} aria-label={'Delete draft for ' + r.store_code}>Delete</button>
+                <a className="btn small primary" href={'#eval/card/' + r.id}>Continue</a></span>
             </div>
-            <div className="plcardfoot"><button className="small danger" onClick={() => delDraft(r)} aria-label={'Delete draft for ' + r.store_code}>Delete</button>
-              <a className="btn small primary" href={'#eval/card/' + r.id}>Continue</a></div>
           </div>))}</div>
       </>}
       {(readAll || canScore) && <div className="filters">

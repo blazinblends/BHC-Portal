@@ -1115,6 +1115,7 @@ button.integcard, button.integcard:hover, button.integcard:focus { display: flex
 
 /* Evaluations: each open draft in its own standard card */
 .drafttitle { margin: 12px 0 6px; }
-.draftgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin-bottom: 14px; }
-.draftgrid .plcard { margin: 0; display: flex; flex-direction: column; }
-.draftcard .detailsbody { padding: 10px 14px; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.draftgrid { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; max-width: 860px; }
+.draftgrid .plcard { margin: 0; }
+.draftbody { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 14px; }
+.draftbtns { display: flex; gap: 8px; }
