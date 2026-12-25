@@ -165,9 +165,8 @@ export default function Evaluations({ me, ref_, route }) {
 }
 
 /* ── Scorecards Resume: like the spice Orders Resume, for the scorecards in the filters ── */
-function ScoreResume({ rows, storeName }) {
+function ScoreResume({ rows, storeName, label }) {
   const [open, setOpen] = useState(false)
-  if (!rows.length) return null
   const sub = rows.filter((r) => r.status === 'submitted'), dr = rows.length - sub.length
   const ps = sub.map(pctOf).filter((x) => x != null)
   const avg = ps.length ? ps.reduce((a, b) => a + b, 0) / ps.length : null
@@ -178,13 +177,14 @@ function ScoreResume({ rows, storeName }) {
     <div className={'oresume' + (open ? ' open' : '')}>
       <button className="oresumehead" onClick={() => setOpen(!open)} aria-expanded={open} title={open ? 'Hide' : 'Show'}>
         <span className="oresumetitle">Scorecards Resume</span>
-        <span className="oresumesub"><b>{rows.length}</b> {rows.length === 1 ? 'scorecard' : 'scorecards'}
+        <span className="oresumesub"><b>{rows.length}</b> {label ? label + ' ' : ''}{rows.length === 1 ? 'scorecard' : 'scorecards'}
           {sub.length > 0 && dr > 0 ? <> · {sub.length} submitted · {dr} {dr === 1 ? 'draft' : 'drafts'}</> : ''}
           {avg != null ? <> · average <b>{pctTxt(avg, 0)}</b></> : ''}{unread ? <> · <b>{unread}</b> not read by the store</> : ''}</span>
         <span className="oresumetoggle">{open ? 'Hide' : 'Show'}
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></span>
       </button>
-      {open && <div className="oresumeitems">{stores.map((c) => { const list = per[c], last = list.find((r) => r.status === 'submitted'); return (
+      {open && !stores.length && <div className="oresumeitems"><span className="muted small">Nothing to show with these filters.</span></div>}
+      {open && stores.length > 0 && <div className="oresumeitems">{stores.map((c) => { const list = per[c], last = list.find((r) => r.status === 'submitted'); return (
         <div key={c} className="oresumeitem" title={`${c} · ${storeName(c)}`}><span>{c}</span><b>{list.length}</b>{last && <span className="muted">· last {pctTxt(pctOf(last), 0)}</span>}</div>) })}</div>}
     </div>
   )
@@ -233,7 +233,7 @@ function List({ ref_, readAll, canScore, me, isAdmin }) {
       </Filters>
       <div className="row listtools"><SearchBox value={q} onChange={setQ} placeholder="Search store, manager, evaluator, month" /></div>
       {msg && <p className="ok">{msg}</p>}
-      <ScoreResume rows={shown} storeName={storeName} />
+      <ScoreResume rows={shown} storeName={storeName} label={status === 'submitted' ? 'submitted' : status === 'draft' ? 'draft' : ''} />
       {canScore && draftList.length > 0 && <>
         <h3 className="drafttitle">Open drafts ({draftList.length})</h3>
         <div className="draftgrid">{draftList.map((r) => (
