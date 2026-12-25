@@ -365,7 +365,7 @@ function Status({ ref_, role, myStore }) {
       <h2>Inventory Status</h2>
       <p className="muted">{role === 'store' ? 'Your store’s last count against its PAR.' : 'Each store’s last count against its PAR.'} Red: below PAR. Counts older than a week are marked.</p>
       <div className="plcard">
-        <div className="plcardhead"><div><h3>{role === 'store' ? `${myStore} · ${ref_.stores.find((x) => x.code === myStore)?.name || ''}` : 'All stores'}</h3><span className="small">{role === 'store' ? 'Your last count' : 'Last count of each store'}</span></div></div>
+        <div className="plcardhead"><div><h3>Inventory Summary</h3><span className="small">{role === 'store' ? `${myStore} · ${ref_.stores.find((x) => x.code === myStore)?.name || ''} · your last count` : 'All stores · last count of each store'}</span></div></div>
         <div className="scroll"><table className="grid pltable">
           <thead><tr><th className="left">Store</th><th className="left">Last count</th><th>Days ago</th><th>Items</th><th>Below PAR</th><th>Out</th><th></th></tr></thead>
           <tbody>{info.map(({ s, x, ls, low: lo, out: ou, d }) => (
@@ -385,7 +385,7 @@ function Status({ ref_, role, myStore }) {
         const vendors = [...new Set(shown.map((l) => l.vendor))]
         return (
           <div key={s.code} className="plcard">
-            <div className="plcardhead"><div><h3>{s.code} · {s.name}</h3><span className="small">Counted {fmt(x.created_at)} by {x.manager} · {lo.length} below PAR</span></div></div>
+            <div className="plcardhead"><div><h3>Last Count Details</h3><span className="small">{s.code} · {s.name} · counted {fmt(x.created_at)} by {x.manager} · {lo.length} below PAR</span></div></div>
             <div className="invsubbar"><span className="muted small">{x.code}</span>
               <label className="check small"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Show every item</label></div>
             <div className="scroll">{!shown.length ? <p className="muted">Everything is at or above PAR.</p> : <table className="grid pltable">

@@ -176,7 +176,7 @@ function ScoreResume({ rows, storeName, label }) {
   return (
     <div className={'oresume' + (open ? ' open' : '')}>
       <button className="oresumehead" onClick={() => setOpen(!open)} aria-expanded={open} title={open ? 'Hide' : 'Show'}>
-        <span className="oresumetitle">Scorecards Resume</span>
+        <span className="oresumetitle">Scorecards Summary</span>
         <span className="oresumesub"><b>{rows.length}</b> {label ? label + ' ' : ''}{rows.length === 1 ? 'scorecard' : 'scorecards'}
           {sub.length > 0 && dr > 0 ? <> · {sub.length} submitted · {dr} {dr === 1 ? 'draft' : 'drafts'}</> : ''}
           {avg != null ? <> · average <b>{pctTxt(avg, 0)}</b></> : ''}{unread ? <> · <b>{unread}</b> not read by the store</> : ''}</span>

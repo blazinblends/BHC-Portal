@@ -145,7 +145,7 @@ function OrdersResume({ orders, ref_ }) {
   return (
     <div className={'oresume' + (open ? ' open' : '')}>
       <button className="oresumehead" onClick={() => setOpen(!open)} aria-expanded={open} title={open ? 'Hide' : 'Show'}>
-        <span className="oresumetitle">Orders Resume</span>
+        <span className="oresumetitle">Orders Summary</span>
         <span className="oresumesub">{orders.length} {orders.length === 1 ? 'order' : 'orders'} · <b>{grand}</b> units</span>
         <span className="oresumetoggle">{open ? 'Hide' : 'Show'}
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></span>
