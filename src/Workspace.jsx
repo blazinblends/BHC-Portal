@@ -6,8 +6,10 @@ import { sb, check } from './lib.js'
 import ModuleArt, { hasArt } from './ModuleArt.jsx'
 
 // where each module opens (its first page is chosen by the module itself)
-const MENU_ICON = { production: 'truck', evaluations: 'clipboard', inventory: 'box' }
-export const MODULE_HOME = { production: '#prod', evaluations: '#eval', inventory: '#inv' }
+const MENU_ICON = { production: 'truck', evaluations: 'clipboard', inventory: 'box', finances: 'wallet' }
+export const MODULE_HOME = { production: '#prod', evaluations: '#eval', inventory: '#inv', finances: '#fin' }
+// management-only modules: green tile so they stand out
+const MGMT = ['finances']
 // fallback when the workspace tables are not there yet
 export const FALLBACK_MODULES = [{ key: 'production', name: 'Production & Supply', description: 'Spice & sauce orders, supply orders, production list, stock and ingredient cost', icon: 'box', sort: 1, active: true }]
 
@@ -48,9 +50,9 @@ export function Desktop({ me, ws }) {
       {!mods.length && <p className="notice">You don't have access to any module yet. Ask management to give you access.</p>}
       <div className="tiles">
         {mods.map((m) => (
-          <a key={m.key} className="tile" href={MODULE_HOME[m.key] || '#home'}>
-            <span className="tileicon">{hasArt(m.key) ? <ModuleArt name={m.key} size={58} /> : <Icon name={m.icon || 'grid'} size={38} />}</span>
-            <span className="tilename">{m.name}</span>
+          <a key={m.key} className={'tile' + (MGMT.includes(m.key) ? ' mgmttile' : '')} href={MODULE_HOME[m.key] || '#home'}>
+            <span className={'tileicon' + (MGMT.includes(m.key) ? ' mgmt' : '')}>{hasArt(m.key) ? <ModuleArt name={m.key} size={58} /> : <Icon name={m.icon || 'grid'} size={38} />}</span>
+            <span className="tilename">{m.name}{MGMT.includes(m.key) && <span className="tag mgmttag">Management</span>}</span>
             {m.description && <span className="tiledesc">{m.description}</span>}
           </a>
         ))}

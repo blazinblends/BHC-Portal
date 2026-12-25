@@ -1,0 +1,616 @@
+// Finances (management only): P&L report, sales, labor, food cost, goals and analytics.
+// Sales, orders and labor come from Toast (toast_daily, one row per store per business day).
+// Purchases and expenses are recorded in fin_expenses (by hand for now; later from the purchases mailbox and card alerts).
+// Company-wide expenses (no store) are shared among the stores by their share of sales in the period.
+import { ask } from '../dialog.jsx'
+import React, { useEffect, useMemo, useState } from 'react'
+import Icon from '../Icon.jsx'
+import { sb, check } from '../lib.js'
+import { money } from '../cost.js'
+
+const TZ = 'America/Chicago'
+const todayCT = () => new Date().toLocaleDateString('en-CA', { timeZone: TZ })
+const addDay = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10) }
+const daysBetween = (a, b) => Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / 864e5) + 1
+const dowOf = (d) => (new Date(d + 'T12:00:00Z').getUTCDay() + 6) % 7   // Monday = 0
+const mondayOf = (d) => addDay(d, -dowOf(d))
+const dshort = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+const dlong = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+const rangeLabel = (a, b) => (a === b ? dlong(a) : `${dshort(a)} – ${dlong(b)}`)
+const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+
+const PERIODS = [['thisweek', 'This week'], ['lastweek', 'Last week'], ['thismonth', 'This month'], ['lastmonth', 'Last month'], ['12w', 'Last 12 weeks'], ['ytd', 'This year'], ['custom', 'Custom']]
+function periodRange(p, cFrom, cTo) {
+  const t = todayCT(), mon = mondayOf(t), m1 = t.slice(0, 8) + '01'
+  const pm = new Date(m1 + 'T12:00:00Z'); pm.setUTCMonth(pm.getUTCMonth() - 1)
+  if (p === 'thisweek') return [mon, t]
+  if (p === 'lastweek') return [addDay(mon, -7), addDay(mon, -1)]
+  if (p === 'thismonth') return [m1, t]
+  if (p === 'lastmonth') return [pm.toISOString().slice(0, 10), addDay(m1, -1)]
+  if (p === '12w') return [addDay(mon, -77), t]
+  if (p === 'ytd') return [t.slice(0, 4) + '-01-01', t]
+  if (cFrom && cTo && cFrom <= cTo) return [cFrom, cTo]
+  return [addDay(t, -27), t]
+}
+
+export const CATS = [
+  ['food', 'Food', 'cogs'], ['beverage', 'Beverage', 'cogs'], ['packaging', 'Paper & Packaging', 'cogs'],
+  ['rent', 'Rent', 'opex'], ['utilities', 'Utilities', 'opex'], ['repairs', 'Repairs & Maintenance', 'opex'], ['marketing', 'Marketing', 'opex'],
+  ['supplies', 'Cleaning & Supplies', 'opex'], ['fees', 'Fees & Royalties', 'opex'], ['other', 'Other', 'opex'],
+]
+const catName = (k) => CATS.find((c) => c[0] === k)?.[1] || k
+const isCogs = (k) => CATS.find((c) => c[0] === k)?.[2] === 'cogs'
+const SOURCES = { manual: 'Entered by hand', email: 'From e-mail', card: 'Card charge', import: 'Imported' }
+
+const GOALS = [
+  ['sales_week', 'Weekly sales', '$', 'up'], ['avg_ticket', 'Average ticket', '$', 'up'],
+  ['food_pct', 'Food cost %', '%', 'down'], ['labor_pct', 'Labor %', '%', 'down'],
+  ['prime_pct', 'Prime cost %', '%', 'down'], ['profit_pct', 'Operating profit %', '%', 'up'],
+]
+
+const m0 = (v) => money(v, 0)
+const pct = (v, d = 1) => (v == null || !isFinite(v) ? '—' : v.toFixed(d) + '%')
+const share = (a, b) => (b > 0 ? (100 * a) / b : null)
+const delta = (cur, prev) => (prev > 0 && cur != null ? (100 * (cur - prev)) / prev : null)
+
+/* ── data ─────────────────────────────────────────── */
+async function loadAll(from, to) {
+  const days = []
+  for (let i = 0; i < 30; i++) {
+    const r = check(await sb.from('toast_daily').select('store_code,business_date,net_sales,orders,labor_hours,labor_cost')
+      .gte('business_date', from).lte('business_date', to).order('business_date').order('store_code').range(i * 1000, i * 1000 + 999))
+    days.push(...r); if (r.length < 1000) break
+  }
+  const exps = []
+  for (let i = 0; i < 30; i++) {
+    const r = check(await sb.from('fin_expenses').select('*').gte('spent_on', from).lte('spent_on', to)
+      .order('spent_on', { ascending: false }).order('id', { ascending: false }).range(i * 1000, i * 1000 + 999))
+    exps.push(...r); if (r.length < 1000) break
+  }
+  return { days, exps }
+}
+
+// totals for one store (or 'all') between two dates
+function totals({ days, exps }, from, to, store, burden) {
+  const inR = (d) => d >= from && d <= to
+  const ds = days.filter((r) => inR(r.business_date))
+  const mine = store === 'all' ? ds : ds.filter((r) => r.store_code === store)
+  const n = (v) => Number(v) || 0
+  const sales = mine.reduce((a, r) => a + n(r.net_sales), 0)
+  const allSales = ds.reduce((a, r) => a + n(r.net_sales), 0)
+  const orders = mine.reduce((a, r) => a + n(r.orders), 0)
+  const hours = mine.reduce((a, r) => a + n(r.labor_hours), 0)
+  const wages = mine.reduce((a, r) => a + n(r.labor_cost), 0)
+  const dayset = new Set(mine.filter((r) => n(r.net_sales) > 0).map((r) => r.business_date))
+  // expenses: the store's own + its share (by sales) of company-wide ones
+  const part = store === 'all' ? 1 : allSales > 0 ? sales / allSales : 0
+  const byCat = {}
+  let nExp = 0
+  for (const e of exps) {
+    if (!inR(e.spent_on)) continue
+    const k = store === 'all' || e.store_code === store ? 1 : e.store_code == null ? part : 0
+    if (!k) continue
+    byCat[e.category] = (byCat[e.category] || 0) + n(e.amount) * k
+    nExp++
+  }
+  const cogs = CATS.filter((c) => c[2] === 'cogs').reduce((a, c) => a + (byCat[c[0]] || 0), 0)
+  const opex = CATS.filter((c) => c[2] === 'opex').reduce((a, c) => a + (byCat[c[0]] || 0), 0)
+  const burdenAmt = wages * (burden / 100)
+  const labor = wages + burdenAmt
+  const prime = cogs + labor
+  const days_ = dayset.size
+  return {
+    sales, orders, hours, wages, burdenAmt, labor, byCat, cogs, opex, prime, nExp, days: days_,
+    profit: sales - prime - opex, avgTicket: orders ? sales / orders : null, splh: hours ? sales / hours : null,
+    wage: hours ? wages / hours : null, perDay: days_ ? sales / days_ : null, perWeek: days_ ? (sales / days_) * 7 : null,
+    laborPct: share(labor, sales), foodPct: nExp ? share(cogs, sales) : null, primePct: nExp ? share(prime, sales) : null,
+    profitPct: nExp ? share(sales - prime - opex, sales) : null, opexPct: share(opex, sales),
+  }
+}
+
+/* ── module ───────────────────────────────────────── */
+export default function Finances({ me, ref_, route }) {
+  const [sub] = route
+  const tabs = [['pl', 'P&L Report'], ['sales', 'Sales'], ['labor', 'Labor'], ['food', 'Food Cost'], ['goals', 'Goals'], ['analytics', 'Analytics']]
+  const cur = tabs.find((t) => t[0] === sub) ? sub : 'pl'
+  const [preset, setPreset] = useState(() => { try { return sessionStorage.getItem('finPeriod') || 'thismonth' } catch { return 'thismonth' } })
+  const [cFrom, setCFrom] = useState(''), [cTo, setCTo] = useState('')
+  const [store, setStore] = useState('all')
+  const [data, setData] = useState(null)
+  const [cfg, setCfg] = useState(null)
+  const [err, setErr] = useState('')
+  const [tick, setTick] = useState(0)
+  const [from, to] = periodRange(preset, cFrom, cTo)
+  const len = daysBetween(from, to)
+  const pFrom = addDay(from, -len), pTo = addDay(from, -1)                 // the period just before, same length
+  const lyFrom = addDay(from, -364), lyTo = addDay(to, -364)               // same weekdays last year
+  const loadFrom = [lyFrom, pFrom, addDay(mondayOf(to), -7 * 25)].sort()[0]
+  useEffect(() => { try { sessionStorage.setItem('finPeriod', preset) } catch {} }, [preset])
+  useEffect(() => {
+    let live = true
+    ;(async () => {
+      try {
+        setData(null)
+        const [d, g, s] = await Promise.all([loadAll(loadFrom, to), sb.from('fin_goals').select('*'), sb.from('fin_settings').select('*').maybeSingle()])
+        if (!live) return
+        setData(d); setCfg({ goals: check(g), burden: Number(check(s)?.labor_burden_pct) || 0 })
+      } catch (e) { if (live) setErr(e.message) }
+    })()
+    return () => { live = false }
+  }, [loadFrom, to, tick])
+
+  const stores = ref_.stores.filter((s) => s.active !== false)
+  const storeName = (c) => (c == null ? 'All stores' : `${c} · ${ref_.stores.find((s) => s.code === c)?.name || ''}`)
+  const goal = (scope, metric) => {
+    const g = cfg?.goals.find((x) => x.scope === (scope === 'all' ? 'ALL' : scope) && x.metric === metric) || (scope !== 'all' ? cfg?.goals.find((x) => x.scope === 'ALL' && x.metric === metric) : null)
+    return g ? Number(g.target) : null
+  }
+  const ctx = { ref_, stores, storeName, store, from, to, pFrom, pTo, lyFrom, lyTo, data, cfg, goal, reload: () => setTick((t) => t + 1), setCfg, me }
+  return (
+    <>
+      <nav className="tabs">
+        {tabs.map(([k, l]) => <a key={k} href={'#fin/' + k} className={k === cur ? 'on' : ''}>{l}</a>)}
+      </nav>
+      <main className="fin">
+        <div className="ofilters finfilter">
+          <div className="ofilterbar">
+            <div className="seg">{PERIODS.map(([k, l]) => <button key={k} className={preset === k ? 'on' : ''} onClick={() => setPreset(k)}>{l}</button>)}</div>
+            <div className="ofilterbtns">
+              <select value={store} onChange={(e) => setStore(e.target.value)} aria-label="Store">
+                <option value="all">All stores</option>
+                {stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}
+              </select>
+              <button className="iconbtn refreshbtn" onClick={() => setTick((t) => t + 1)} aria-label="Refresh" title="Refresh"><Icon name="refresh" size={18} /></button>
+            </div>
+          </div>
+          {preset === 'custom' && <div className="ofields finfields">
+            <label>From<input type="date" value={cFrom} max={cTo || undefined} onChange={(e) => setCFrom(e.target.value)} /></label>
+            <label>To<input type="date" value={cTo} min={cFrom || undefined} onChange={(e) => setCTo(e.target.value)} /></label>
+          </div>}
+          <div className="finrange"><b>{rangeLabel(from, to)}</b> · {store === 'all' ? 'All stores' : storeName(store)} <span className="muted">· compared with {rangeLabel(pFrom, pTo)}</span></div>
+        </div>
+        {err && <p className="error">{err}</p>}
+        {!err && (!data || !cfg) && <p className="muted">Loading…</p>}
+        {!err && data && cfg && <>
+          {cur === 'pl' && <PL {...ctx} />}
+          {cur === 'sales' && <Sales {...ctx} />}
+          {cur === 'labor' && <Labor {...ctx} />}
+          {cur === 'food' && <Food {...ctx} />}
+          {cur === 'goals' && <Goals {...ctx} />}
+          {cur === 'analytics' && <Analytics {...ctx} />}
+        </>}
+      </main>
+    </>
+  )
+}
+
+/* ── shared pieces ────────────────────────────────── */
+function Card({ title, sub, right, children, foot }) {
+  return (
+    <div className="plcard">
+      <div className="plcardhead"><div><h3>{title}</h3>{sub && <span className="small">{sub}</span>}</div>{right && <div className="finheadright">{right}</div>}</div>
+      {children}
+      {foot && <div className="plcardfoot">{foot}</div>}
+    </div>
+  )
+}
+function Stat({ label, value, note, main, bad }) {
+  return <div className={'plstat' + (main ? ' main' : '')}><span>{label}</span><b className={bad ? 'bad' : ''}>{value}</b>{note && <small>{note}</small>}</div>
+}
+// change vs the previous period: green when it moves the good way
+function Change({ v, good = 'up', pts }) {
+  if (v == null || !isFinite(v)) return <span className="muted">—</span>
+  const ok = good === 'up' ? v >= 0 : v <= 0
+  return <span className={'spill ' + (Math.abs(v) < 0.05 ? 'even' : ok ? 'ok' : 'bad')}>{v > 0 ? '+' : ''}{v.toFixed(1)}{pts ? ' pts' : '%'}</span>
+}
+const changeNote = (cur, prev, word = 'previous period') => { const d = delta(cur, prev); return d == null ? `no data for the ${word}` : `${d > 0 ? '+' : ''}${d.toFixed(1)}% vs ${word}` }
+function GoalPill({ v, goal, dir, money: isMoney }) {
+  if (goal == null || v == null) return null
+  const ok = dir === 'up' ? v >= goal : v <= goal
+  return <span className={'spill ' + (ok ? 'ok' : 'bad')} title={`Goal ${isMoney ? m0(goal) : pct(goal)}`}>{ok ? 'On goal' : 'Off goal'} · {isMoney ? m0(goal) : pct(goal, 0)}</span>
+}
+function NoExpenses() {
+  return <p className="finnote"><Icon name="wallet" size={16} /> No purchases or expenses recorded for this period yet, so food cost, prime cost and profit can’t be calculated. Add them in <a href="#fin/food">Food Cost</a>.</p>
+}
+function useTip() {
+  const [tip, setTip] = useState(null)
+  return [tip ? <div className="tip" style={{ left: tip.x + 12, top: tip.y + 12 }}>{tip.text}</div> : null, setTip]
+}
+function csvDownload(name, rows) {
+  const esc = (v) => (v == null ? '' : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v))
+  const blob = new Blob([rows.map((r) => r.map(esc).join(',')).join('\n')], { type: 'text/csv' })
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}
+
+/* ── P&L Report ───────────────────────────────────── */
+function PL({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal }) {
+  const T = totals(data, from, to, store, cfg.burden)
+  const P = totals(data, pFrom, pTo, store, cfg.burden)
+  const has = T.nExp > 0
+  const g = (m) => goal(store, m)
+  const line = (label, cur, prev, opts = {}) => ({ label, cur, prev, ...opts })
+  const L = [
+    { head: 'Sales' },
+    line('Net sales', T.sales, P.sales, { bold: true }),
+    line('Orders', T.orders, P.orders, { count: true }),
+    line('Average ticket', T.avgTicket, P.avgTicket, { cents: true, noPct: true }),
+    { head: 'Cost of goods sold' },
+    ...CATS.filter((c) => c[2] === 'cogs').map((c) => line(c[1], T.byCat[c[0]] || 0, P.byCat[c[0]] || 0, { cost: true, needs: true })),
+    line('Total cost of goods', T.cogs, P.cogs, { bold: true, cost: true, goal: 'food_pct', needs: true }),
+    { head: 'Labor' },
+    line('Wages (Toast)', T.wages, P.wages, { cost: true }),
+    line(`Payroll taxes & benefits (${cfg.burden}%)`, T.burdenAmt, P.burdenAmt, { cost: true }),
+    line('Total labor', T.labor, P.labor, { bold: true, cost: true, goal: 'labor_pct' }),
+    line('Prime cost', T.prime, P.prime, { bold: true, cost: true, goal: 'prime_pct', hi: true, needs: true }),
+    { head: 'Operating expenses' },
+    ...CATS.filter((c) => c[2] === 'opex').map((c) => line(c[1], T.byCat[c[0]] || 0, P.byCat[c[0]] || 0, { cost: true })),
+    line('Total operating expenses', T.opex, P.opex, { bold: true, cost: true }),
+    line('Operating profit', T.profit, P.profit, { bold: true, hi: true, goal: 'profit_pct', profit: true, needs: true }),
+  ]
+  const pctOf = (l, v, S) => (l.count || l.noPct ? null : share(v, S))
+  const per = stores.map((s) => ({ s, t: totals(data, from, to, s.code, cfg.burden) })).filter((x) => x.t.sales > 0 || x.t.nExp > 0)
+  const all = totals(data, from, to, 'all', cfg.burden)
+  const csv = () => csvDownload(`BHC P&L ${from} to ${to}.csv`, [
+    ['Store', 'Net sales', 'Orders', 'Avg ticket', 'Food cost', 'Food %', 'Labor', 'Labor %', 'Prime cost', 'Prime %', 'Operating expenses', 'Operating profit', 'Profit %'],
+    ...[...per, { s: { code: 'ALL', name: 'All stores' }, t: all }].map(({ s, t }) => [`${s.code} ${s.name}`, t.sales.toFixed(2), t.orders, t.avgTicket?.toFixed(2), t.cogs.toFixed(2), t.foodPct?.toFixed(1), t.labor.toFixed(2), t.laborPct?.toFixed(1), t.prime.toFixed(2), t.primePct?.toFixed(1), t.opex.toFixed(2), has ? t.profit.toFixed(2) : '', t.profitPct?.toFixed(1)]),
+  ])
+  return (
+    <section>
+      <div className="plstats">
+        <Stat main label="Net sales" value={m0(T.sales)} note={changeNote(T.sales, P.sales)} />
+        <Stat label="Food cost" value={has ? pct(T.foodPct) : '—'} note={has ? `${m0(T.cogs)}${g('food_pct') != null ? ` · goal ${pct(g('food_pct'), 0)}` : ''}` : 'no purchases yet'} bad={has && g('food_pct') != null && T.foodPct > g('food_pct')} />
+        <Stat label="Labor" value={pct(T.laborPct)} note={`${m0(T.labor)}${g('labor_pct') != null ? ` · goal ${pct(g('labor_pct'), 0)}` : ''}`} bad={g('labor_pct') != null && T.laborPct > g('labor_pct')} />
+        <Stat label="Prime cost" value={has ? pct(T.primePct) : '—'} note={has ? `${m0(T.prime)}${g('prime_pct') != null ? ` · goal ${pct(g('prime_pct'), 0)}` : ''}` : 'needs food cost'} bad={has && g('prime_pct') != null && T.primePct > g('prime_pct')} />
+      </div>
+      {!has && <NoExpenses />}
+      <Card title="P&L Statement" sub={`${store === 'all' ? 'All stores' : storeName(store)} · ${rangeLabel(from, to)}`}>
+        <div className="scroll"><table className="grid pltable fintable">
+          <thead><tr><th className="left">Line</th><th>Amount</th><th>% of sales</th><th>Previous period</th><th>% of sales</th><th>Change</th></tr></thead>
+          <tbody>{L.map((l, i) => l.head ? <tr key={i} className="finsec"><td className="left" colSpan={6}>{l.head}</td></tr> : (
+            <tr key={i} className={(l.bold ? 'finbold' : '') + (l.hi ? ' finhi' : '')}>
+              <td className="left">{l.label}{l.goal && g(l.goal) != null && <span className="muted small"> · goal {pct(g(l.goal), 0)}</span>}</td>
+              <td className={l.profit && has && l.cur < 0 ? 'neg' : ''}>{l.needs && !has ? '—' : l.count ? (l.cur || 0).toLocaleString('en-US') : l.cents ? money(l.cur) : m0(l.cur)}</td>
+              <td>{l.needs && !has ? '—' : pct(pctOf(l, l.cur, T.sales))}</td>
+              <td className="muted">{(l.needs && !P.nExp) || !(P.sales || P.nExp) ? '—' : l.count ? (l.prev || 0).toLocaleString('en-US') : l.cents ? money(l.prev) : m0(l.prev)}</td>
+              <td className="muted">{(l.needs && !P.nExp) || !P.sales ? '—' : pct(pctOf(l, l.prev, P.sales))}</td>
+              <td>{(l.needs && !(has && P.nExp)) ? <span className="muted">—</span> : <Change v={delta(l.cur, l.prev)} good={l.cost ? 'down' : 'up'} />}</td>
+            </tr>))}</tbody>
+        </table></div>
+      </Card>
+      <Card title="P&L by Store" sub={rangeLabel(from, to)} right={<button className="small" onClick={csv}><Icon name="download" size={15} /> Download CSV</button>}>
+        <div className="scroll"><table className="grid pltable fintable">
+          <thead><tr><th className="left">Store</th><th>Net sales</th><th>Orders</th><th>Avg ticket</th><th>Food %</th><th>Labor %</th><th>Prime %</th><th>Operating profit</th><th>Profit %</th></tr></thead>
+          <tbody>
+            {per.map(({ s, t }) => (
+              <tr key={s.code}>
+                <td className="left"><b>{s.code}</b> · {s.name}</td>
+                <td>{m0(t.sales)}</td><td>{t.orders.toLocaleString('en-US')}</td><td>{money(t.avgTicket)}</td>
+                <td>{pct(t.foodPct)}</td>
+                <td className={goal(s.code, 'labor_pct') != null && t.laborPct > goal(s.code, 'labor_pct') ? 'neg' : ''}>{pct(t.laborPct)}</td>
+                <td>{pct(t.primePct)}</td>
+                <td className={t.profit < 0 && has ? 'neg' : ''}>{has ? m0(t.profit) : '—'}</td><td>{pct(t.profitPct)}</td>
+              </tr>))}
+            <tr className="finbold"><td className="left">All stores</td><td>{m0(all.sales)}</td><td>{all.orders.toLocaleString('en-US')}</td><td>{money(all.avgTicket)}</td><td>{pct(all.foodPct)}</td><td>{pct(all.laborPct)}</td><td>{pct(all.primePct)}</td><td>{has ? m0(all.profit) : '—'}</td><td>{pct(all.profitPct)}</td></tr>
+          </tbody>
+        </table></div>
+      </Card>
+      <p className="muted small">Sales are net of discounts, before tax and tips. Labor is Toast wages (overtime at 1.5×) plus the payroll taxes &amp; benefits percentage set in Goals. Expenses without a store are shared among the stores by their sales.</p>
+    </section>
+  )
+}
+
+/* ── Sales ────────────────────────────────────────── */
+function Sales({ data, cfg, store, stores, from, to, pFrom, pTo, lyFrom, lyTo, goal }) {
+  const [tipEl, setTip] = useTip()
+  const T = totals(data, from, to, store, cfg.burden), P = totals(data, pFrom, pTo, store, cfg.burden), LY = totals(data, lyFrom, lyTo, store, cfg.burden)
+  const series = bucketSeries(data, from, to, store, cfg.burden, (t) => t.sales)
+  const per = stores.map((s) => ({ s, t: totals(data, from, to, s.code, cfg.burden), p: totals(data, pFrom, pTo, s.code, cfg.burden), ly: totals(data, lyFrom, lyTo, s.code, cfg.burden) })).filter((x) => x.t.sales > 0 || x.p.sales > 0)
+  const wk = goal(store, 'sales_week')
+  // average sales by weekday (days with sales only)
+  const wd = (code) => { const sum = Array(7).fill(0), n = Array(7).fill(0); for (const r of data.days) { if (r.business_date < from || r.business_date > to || (code !== 'all' && r.store_code !== code) || !(Number(r.net_sales) > 0)) continue; const k = dowOf(r.business_date); sum[k] += Number(r.net_sales) } const seen = {}; for (const r of data.days) { if (r.business_date < from || r.business_date > to || (code !== 'all' && r.store_code !== code) || !(Number(r.net_sales) > 0)) continue; const key = r.business_date; if (!seen[key]) { seen[key] = 1; n[dowOf(key)]++ } } return sum.map((s, i) => (n[i] ? s / n[i] : null)) }
+  const wdRows = [...(store === 'all' ? stores.filter((s) => per.some((x) => x.s.code === s.code)) : stores.filter((s) => s.code === store)).map((s) => ({ k: s.code, label: `${s.code} · ${s.name}`, v: wd(s.code) })), ...(store === 'all' ? [{ k: 'all', label: 'All stores', v: wd('all'), bold: true }] : [])]
+  return (
+    <section>
+      <div className="plstats">
+        <Stat main label="Net sales" value={m0(T.sales)} note={changeNote(T.sales, P.sales)} />
+        <Stat label="Orders" value={T.orders.toLocaleString('en-US')} note={changeNote(T.orders, P.orders)} />
+        <Stat label="Average ticket" value={money(T.avgTicket)} note={changeNote(T.avgTicket, P.avgTicket)} />
+        <Stat label="Sales per week" value={m0(T.perWeek)} note={wk != null ? `goal ${m0(wk)}` : LY.sales ? changeNote(T.sales, LY.sales, 'same days last year') : `${T.days} day(s) with sales`} bad={wk != null && T.perWeek < wk} />
+      </div>
+      <Card title="Sales Trend" sub={`${series.byWeek ? 'Week by week (Monday start)' : 'Day by day'} · ${rangeLabel(from, to)}`}>
+        <div className="finchart"><Columns data={series.pts} color="#e30b0b" fmt={m0} onTip={setTip} tipText={(d) => `${d.long}: ${m0(d.v)}`} /></div>
+      </Card>
+      <Card title="Sales by Store" sub={`${rangeLabel(from, to)} · vs ${rangeLabel(pFrom, pTo)} and the same days last year`}>
+        <div className="scroll"><table className="grid pltable fintable">
+          <thead><tr><th className="left">Store</th><th>Net sales</th><th>Share</th><th>Orders</th><th>Avg ticket</th><th>Per week</th><th>Previous period</th><th>Change</th><th>Last year</th><th>Change</th></tr></thead>
+          <tbody>
+            {per.map(({ s, t, p, ly }) => (
+              <tr key={s.code}><td className="left"><b>{s.code}</b> · {s.name}</td><td>{m0(t.sales)}</td><td>{pct(share(t.sales, totals(data, from, to, 'all', cfg.burden).sales))}</td>
+                <td>{t.orders.toLocaleString('en-US')}</td><td>{money(t.avgTicket)}</td><td>{m0(t.perWeek)}</td>
+                <td className="muted">{p.sales ? m0(p.sales) : '—'}</td><td><Change v={delta(t.sales, p.sales)} /></td>
+                <td className="muted">{ly.sales ? m0(ly.sales) : '—'}</td><td><Change v={delta(t.sales, ly.sales)} /></td></tr>))}
+            {store === 'all' && <tr className="finbold"><td className="left">All stores</td><td>{m0(T.sales)}</td><td>100%</td><td>{T.orders.toLocaleString('en-US')}</td><td>{money(T.avgTicket)}</td><td>{m0(T.perWeek)}</td><td className="muted">{P.sales ? m0(P.sales) : '—'}</td><td><Change v={delta(T.sales, P.sales)} /></td><td className="muted">{LY.sales ? m0(LY.sales) : '—'}</td><td><Change v={delta(T.sales, LY.sales)} /></td></tr>}
+          </tbody>
+        </table></div>
+      </Card>
+      <Card title="Average Sales by Weekday" sub="Average net sales on the days each store sold, in this period">
+        <div className="scroll"><table className="grid pltable fintable">
+          <thead><tr><th className="left">Store</th>{WEEKDAYS.map((d) => <th key={d}>{d}</th>)}</tr></thead>
+          <tbody>{wdRows.map((r) => { const mx = Math.max(...r.v.filter((x) => x != null)); return (
+            <tr key={r.k} className={r.bold ? 'finbold' : ''}><td className="left">{r.label}</td>{r.v.map((v, i) => <td key={i} className={v != null && v === mx ? 'finbest' : ''}>{v == null ? '—' : m0(v)}</td>)}</tr>) })}</tbody>
+        </table></div>
+        <p className="muted small finpad">The best day of each store is marked.</p>
+      </Card>
+      {tipEl}
+    </section>
+  )
+}
+
+/* ── Labor ────────────────────────────────────────── */
+function Labor({ data, cfg, store, stores, from, to, pFrom, pTo, goal }) {
+  const [tipEl, setTip] = useTip()
+  const T = totals(data, from, to, store, cfg.burden), P = totals(data, pFrom, pTo, store, cfg.burden)
+  const g = goal(store, 'labor_pct')
+  const series = bucketSeries(data, from, to, store, cfg.burden, (t) => t.laborPct)
+  const per = stores.map((s) => ({ s, t: totals(data, from, to, s.code, cfg.burden), p: totals(data, pFrom, pTo, s.code, cfg.burden) })).filter((x) => x.t.sales > 0 || x.t.wages > 0)
+  return (
+    <section>
+      <div className="plstats">
+        <Stat main label="Labor %" value={pct(T.laborPct)} note={P.laborPct != null ? `${(T.laborPct - P.laborPct) > 0 ? '+' : ''}${(T.laborPct - P.laborPct).toFixed(1)} pts vs previous period` : 'no data for the previous period'} />
+        <Stat label="Labor cost" value={m0(T.labor)} note={changeNote(T.labor, P.labor)} />
+        <Stat label="Hours" value={Math.round(T.hours).toLocaleString('en-US')} note={changeNote(T.hours, P.hours)} />
+        <Stat label="Sales per labor hour" value={money(T.splh)} note={changeNote(T.splh, P.splh)} />
+      </div>
+      <Card title="Labor % Trend" sub={`${series.byWeek ? 'Week by week' : 'Day by day'} · labor cost as % of net sales${g != null ? ` · goal ${pct(g, 0)}` : ''}`}>
+        <div className="finchart"><Lines labels={series.pts.map((p) => p.label)} longs={series.pts.map((p) => p.long)} series={[{ name: 'Labor %', color: '#e30b0b', v: series.pts.map((p) => p.v) }]} goal={g} fmt={(v) => pct(v)} onTip={setTip} /></div>
+      </Card>
+      <Card title="Labor by Store" sub={`${rangeLabel(from, to)} · payroll taxes & benefits ${cfg.burden}%`}>
+        <div className="scroll"><table className="grid pltable fintable">
+          <thead><tr><th className="left">Store</th><th>Hours</th><th>Wages</th><th>Taxes &amp; benefits</th><th>Total labor</th><th>Labor %</th><th>Change</th><th>Sales / labor hr</th><th>Avg wage / hr</th><th>Goal</th></tr></thead>
+          <tbody>
+            {per.map(({ s, t, p }) => (
+              <tr key={s.code}><td className="left"><b>{s.code}</b> · {s.name}</td><td>{Math.round(t.hours).toLocaleString('en-US')}</td><td>{m0(t.wages)}</td><td>{m0(t.burdenAmt)}</td><td>{m0(t.labor)}</td>
+                <td><b>{pct(t.laborPct)}</b></td><td><Change v={t.laborPct != null && p.laborPct != null ? t.laborPct - p.laborPct : null} good="down" pts /></td>
+                <td>{money(t.splh)}</td><td>{money(t.wage)}</td><td><GoalPill v={t.laborPct} goal={goal(s.code, 'labor_pct')} dir="down" /></td></tr>))}
+            {store === 'all' && <tr className="finbold"><td className="left">All stores</td><td>{Math.round(T.hours).toLocaleString('en-US')}</td><td>{m0(T.wages)}</td><td>{m0(T.burdenAmt)}</td><td>{m0(T.labor)}</td><td>{pct(T.laborPct)}</td><td><Change v={T.laborPct != null && P.laborPct != null ? T.laborPct - P.laborPct : null} good="down" pts /></td><td>{money(T.splh)}</td><td>{money(T.wage)}</td><td><GoalPill v={T.laborPct} goal={goal('all', 'labor_pct')} dir="down" /></td></tr>}
+          </tbody>
+        </table></div>
+      </Card>
+      {tipEl}
+    </section>
+  )
+}
+
+/* ── Food Cost (purchases & expenses) ─────────────── */
+const blank = () => ({ spent_on: todayCT(), store_code: '', vendor: '', category: 'food', amount: '', invoice_no: '', note: '' })
+function Food({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal, reload, me }) {
+  const [form, setForm] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [q, setQ] = useState('')
+  const [kind, setKind] = useState('all')
+  const [more, setMore] = useState(40)
+  const T = totals(data, from, to, store, cfg.burden), P = totals(data, pFrom, pTo, store, cfg.burden)
+  const list = data.exps.filter((e) => e.spent_on >= from && e.spent_on <= to && (store === 'all' || e.store_code === store || e.store_code == null)
+    && (kind === 'all' || (kind === 'cogs') === isCogs(e.category)) && (!q || `${e.vendor} ${e.invoice_no || ''} ${e.note || ''}`.toLowerCase().includes(q.toLowerCase())))
+  const vendors = [...new Set(data.exps.map((e) => e.vendor))].sort()
+  async function save() {
+    const f = form
+    if (!f.vendor.trim()) return ask.alert('Write the vendor.')
+    const amt = Number(f.amount)
+    if (!(amt >= 0) || f.amount === '') return ask.alert('Write the amount.')
+    const row = { spent_on: f.spent_on, store_code: f.store_code || null, vendor: f.vendor.trim(), category: f.category, amount: amt, invoice_no: f.invoice_no.trim() || null, note: f.note.trim() || null, updated_at: new Date().toISOString() }
+    setBusy(true)
+    try {
+      if (f.id) check(await sb.from('fin_expenses').update(row).eq('id', f.id))
+      else check(await sb.from('fin_expenses').insert(row))
+      setForm(null); reload()
+    } catch (e) { ask.alert(e.message) } finally { setBusy(false) }
+  }
+  async function del(e) {
+    if (!await ask.confirm(`Delete ${e.vendor} · ${money(e.amount)} from ${dlong(e.spent_on)}? This can’t be undone.`)) return
+    try { check(await sb.from('fin_expenses').delete().eq('id', e.id)); reload() } catch (x) { ask.alert(x.message) }
+  }
+  const set = (k) => (ev) => setForm({ ...form, [k]: ev.target.value })
+  return (
+    <section>
+      <div className="finactions"><button className="primary" onClick={() => setForm(blank())}>+ Add expense</button></div>
+      {form && <Card title={form.id ? 'Edit Expense' : 'New Expense'} sub="An invoice, a bill or a card charge" foot={<><button className="small" onClick={() => setForm(null)}>Cancel</button><button className="small" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button></>}>
+        <div className="finform">
+          <label>Date<input type="date" value={form.spent_on} onChange={set('spent_on')} /></label>
+          <label>Store<select value={form.store_code} onChange={set('store_code')}><option value="">Whole company (shared)</option>{stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>
+          <label>Vendor<input list="finvendors" value={form.vendor} onChange={set('vendor')} placeholder="e.g. Sysco" /><datalist id="finvendors">{vendors.map((v) => <option key={v} value={v} />)}</datalist></label>
+          <label>Category<select value={form.category} onChange={set('category')}>
+            <optgroup label="Cost of goods (food cost)">{CATS.filter((c) => c[2] === 'cogs').map((c) => <option key={c[0]} value={c[0]}>{c[1]}</option>)}</optgroup>
+            <optgroup label="Operating expenses">{CATS.filter((c) => c[2] === 'opex').map((c) => <option key={c[0]} value={c[0]}>{c[1]}</option>)}</optgroup></select></label>
+          <label>Amount ($)<input type="number" min="0" step="0.01" inputMode="decimal" value={form.amount} onChange={set('amount')} /></label>
+          <label>Invoice #<input value={form.invoice_no} onChange={set('invoice_no')} placeholder="optional" /></label>
+          <label className="finwide">Note<input value={form.note} onChange={set('note')} placeholder="optional" /></label>
+        </div>
+      </Card>}
+      <div className="plstats">
+        <Stat main label="Food cost %" value={T.nExp ? pct(T.foodPct) : '—'} note={T.nExp ? `${m0(T.cogs)} cost of goods${goal(store, 'food_pct') != null ? ` · goal ${pct(goal(store, 'food_pct'), 0)}` : ''}` : 'no purchases yet'} />
+        <Stat label="Cost of goods" value={m0(T.cogs)} note={changeNote(T.cogs, P.cogs)} />
+        <Stat label="Operating expenses" value={m0(T.opex)} note={`${pct(T.opexPct)} of sales`} />
+        <Stat label="Entries" value={T.nExp} note={rangeLabel(from, to)} />
+      </div>
+      <Card title="Cost by Category" sub={`${store === 'all' ? 'All stores' : storeName(store) + ' · own costs + its share of company costs'} · ${rangeLabel(from, to)}`}>
+        <div className="scroll"><table className="grid pltable fintable">
+          <thead><tr><th className="left">Category</th><th>Amount</th><th>% of sales</th><th>Previous period</th><th>Change</th></tr></thead>
+          <tbody>
+            {CATS.map((c, i) => <React.Fragment key={c[0]}>
+              {(i === 0 || CATS[i - 1][2] !== c[2]) && <tr className="finsec"><td className="left" colSpan={5}>{c[2] === 'cogs' ? 'Cost of goods (food cost)' : 'Operating expenses'}</td></tr>}
+              <tr><td className="left">{c[1]}</td><td>{m0(T.byCat[c[0]] || 0)}</td><td>{pct(share(T.byCat[c[0]] || 0, T.sales))}</td><td className="muted">{m0(P.byCat[c[0]] || 0)}</td><td><Change v={delta(T.byCat[c[0]] || 0, P.byCat[c[0]] || 0)} good="down" /></td></tr>
+            </React.Fragment>)}
+            <tr className="finbold"><td className="left">Total</td><td>{m0(T.cogs + T.opex)}</td><td>{pct(share(T.cogs + T.opex, T.sales))}</td><td className="muted">{m0(P.cogs + P.opex)}</td><td><Change v={delta(T.cogs + T.opex, P.cogs + P.opex)} good="down" /></td></tr>
+          </tbody>
+        </table></div>
+      </Card>
+      <h2 className="finh2">Purchases &amp; Expenses</h2>
+      <div className="ofilters"><div className="ofilterbar">
+        <div className="seg">{[['all', 'All'], ['cogs', 'Food cost'], ['opex', 'Operating']].map(([k, l]) => <button key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{l}</button>)}</div>
+        <div className="ofilterbtns"><input className="finsearch" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search vendor, invoice or note" aria-label="Search" /></div>
+      </div></div>
+      {!list.length && <p className="muted">No purchases or expenses in this period{q || kind !== 'all' ? ' with these filters' : ''}. Use “+ Add expense” to record one. Soon, invoices sent to the purchases mailbox and card charges will show up here by themselves.</p>}
+      <div className="finlist">{list.slice(0, more).map((e) => (
+        <article key={e.id} className={'orow finrow ' + (isCogs(e.category) ? 'fin-cogs' : 'fin-opex')}>
+          <div className="finrowtop"><div><b>{e.vendor}</b><div className="muted small">{dlong(e.spent_on)} · {e.store_code ? storeName(e.store_code) : 'Whole company (shared)'}</div></div>
+            <div className="finamt">{money(e.amount)}</div></div>
+          <div className="finrowmid"><span className="spill even">{catName(e.category)}</span>{e.invoice_no && <span className="muted small">Invoice {e.invoice_no}</span>}<span className="muted small">{SOURCES[e.source] || e.source}</span>{e.note && <span className="small">{e.note}</span>}</div>
+          <div className="finrowbtns"><button className="small" onClick={() => { setForm({ ...e, store_code: e.store_code || '', amount: String(e.amount), invoice_no: e.invoice_no || '', note: e.note || '' }); scrollTo({ top: 0, behavior: 'smooth' }) }}>Edit</button><button className="small" onClick={() => del(e)}>Delete</button></div>
+        </article>))}</div>
+      {list.length > more && <p><button className="small" onClick={() => setMore(more + 40)}>Show more ({list.length - more} left)</button></p>}
+    </section>
+  )
+}
+
+/* ── Goals ────────────────────────────────────────── */
+function Goals({ data, cfg, setCfg, stores, from, to, goal, reload }) {
+  const scopes = [{ k: 'ALL', label: 'All stores' }, ...stores.map((s) => ({ k: s.code, label: s.code }))]
+  const init = () => Object.fromEntries(cfg.goals.map((g) => [g.scope + '|' + g.metric, String(Number(g.target))]))
+  const [vals, setVals] = useState(init)
+  const [burden, setBurden] = useState(String(cfg.burden))
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  async function save() {
+    setBusy(true); setMsg('')
+    try {
+      const up = [], del = []
+      for (const sc of scopes) for (const [m] of GOALS) { const v = vals[sc.k + '|' + m]; if (v === undefined || v === '') del.push([sc.k, m]); else up.push({ scope: sc.k, metric: m, target: Number(v), updated_at: new Date().toISOString() }) }
+      if (up.length) check(await sb.from('fin_goals').upsert(up))
+      for (const [s, m] of del) if (cfg.goals.some((g) => g.scope === s && g.metric === m)) check(await sb.from('fin_goals').delete().eq('scope', s).eq('metric', m))
+      check(await sb.from('fin_settings').update({ labor_burden_pct: Number(burden) || 0, updated_at: new Date().toISOString() }).eq('id', 1))
+      setMsg('Saved.'); reload()
+    } catch (e) { ask.alert(e.message) } finally { setBusy(false) }
+  }
+  const rows = [{ k: 'all', label: 'All stores', bold: true }, ...stores.map((s) => ({ k: s.code, label: `${s.code} · ${s.name}` }))]
+  const actual = (t, m) => ({ sales_week: t.perWeek, avg_ticket: t.avgTicket, food_pct: t.foodPct, labor_pct: t.laborPct, prime_pct: t.primePct, profit_pct: t.profitPct }[m])
+  return (
+    <section>
+      <Card title="Business Goals" sub="Targets for the whole company and for each store. A blank store cell uses the company goal." foot={<>{msg && <span className="pwok">{msg}</span>}<button className="small" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save goals'}</button></>}>
+        <div className="scroll"><table className="grid pltable fintable fingoals">
+          <thead><tr><th className="left">Goal</th>{scopes.map((s) => <th key={s.k}>{s.label}</th>)}</tr></thead>
+          <tbody>{GOALS.map(([m, label, unit, dir]) => (
+            <tr key={m}><td className="left">{label}<div className="muted small">{dir === 'up' ? 'at least' : 'at most'} · {unit === '$' ? 'dollars' : '% of sales'}</div></td>
+              {scopes.map((s) => <td key={s.k}><input type="number" step={unit === '$' ? '1' : '0.1'} min="0" value={vals[s.k + '|' + m] ?? ''} placeholder={s.k === 'ALL' ? '—' : vals['ALL|' + m] || '—'}
+                onChange={(e) => setVals({ ...vals, [s.k + '|' + m]: e.target.value })} aria-label={`${label} · ${s.label}`} /></td>)}</tr>))}</tbody>
+        </table></div>
+        <div className="finform finburden">
+          <label>Payroll taxes &amp; benefits (% on top of Toast wages)<input type="number" min="0" step="0.1" value={burden} onChange={(e) => setBurden(e.target.value)} /></label>
+          <p className="muted small">Toast only gives wages. Employer payroll taxes, workers’ comp and benefits usually add 10–15%. It is added to labor in every report.</p>
+        </div>
+      </Card>
+      <Card title="Goal Tracking" sub={`${rangeLabel(from, to)} · each store against its goals`}>
+        <div className="scroll"><table className="grid pltable fintable">
+          <thead><tr><th className="left">Store</th>{GOALS.map(([m, l]) => <th key={m}>{l}</th>)}</tr></thead>
+          <tbody>{rows.map((r) => { const t = totals(data, from, to, r.k, cfg.burden); return (
+            <tr key={r.k} className={r.bold ? 'finbold' : ''}><td className="left">{r.label}</td>
+              {GOALS.map(([m, , unit, dir]) => { const v = actual(t, m), g = goal(r.k, m); return (
+                <td key={m}><div>{unit === '$' ? (m === 'avg_ticket' ? money(v) : m0(v)) : pct(v)}</div>{g != null && v != null && <GoalPill v={v} goal={g} dir={dir} money={unit === '$'} />}</td>) })}</tr>) })}</tbody>
+        </table></div>
+      </Card>
+    </section>
+  )
+}
+
+/* ── Analytics ────────────────────────────────────── */
+const PALETTE = ['#e30b0b', '#111111', '#f08c00', '#1971c2', '#2b8a3e', '#9c36b5', '#0c8599', '#868e96', '#c2255c']
+const METRICS = [
+  ['sales', 'Net sales', (t) => t.sales, m0, 'up'], ['orders', 'Orders', (t) => t.orders, (v) => Math.round(v).toLocaleString('en-US'), 'up'],
+  ['ticket', 'Average ticket', (t) => t.avgTicket, (v) => money(v), 'up'], ['labor', 'Labor %', (t) => t.laborPct, (v) => pct(v), 'down'],
+  ['splh', 'Sales per labor hour', (t) => t.splh, (v) => money(v), 'up'], ['prime', 'Prime cost %', (t) => t.primePct, (v) => pct(v), 'down'],
+]
+function Analytics({ data, cfg, stores, from, to, pFrom, pTo, lyFrom, lyTo }) {
+  const [tipEl, setTip] = useTip()
+  const [metric, setMetric] = useState('sales')
+  const [group, setGroup] = useState('week')
+  const live = stores.filter((s) => data.days.some((r) => r.store_code === s.code && Number(r.net_sales) > 0))
+  const [on, setOn] = useState(() => Object.fromEntries(live.map((s) => [s.code, true])))
+  const M = METRICS.find((m) => m[0] === metric)
+  // trend: the last 26 weeks (or the period's days) per store
+  const end = to
+  const keys = []
+  if (group === 'week') { let w = addDay(mondayOf(end), -7 * 25); while (w <= end) { keys.push([w, addDay(w, 6) > end ? end : addDay(w, 6)]); w = addDay(w, 7) } }
+  else { let d = from; while (d <= end && keys.length < 120) { keys.push([d, d]); d = addDay(d, 1) } }
+  const lines = live.map((s, i) => ({ code: s.code, name: `${s.code} · ${s.name}`, color: PALETTE[i % PALETTE.length], v: keys.map(([a, b]) => { const t = totals(data, a, b, s.code, cfg.burden); return t.sales > 0 ? M[2](t) : null }) }))
+  const shown = lines.filter((l) => on[l.code] !== false)
+  const rank = live.map((s) => { const t = totals(data, from, to, s.code, cfg.burden), p = totals(data, pFrom, pTo, s.code, cfg.burden), ly = totals(data, lyFrom, lyTo, s.code, cfg.burden); return { s, v: t.sales ? M[2](t) : null, p: p.sales ? M[2](p) : null, ly: ly.sales ? M[2](ly) : null } })
+    .sort((a, b) => ((M[4] === 'up' ? -1 : 1) * ((a.v ?? -1e12) - (b.v ?? -1e12))))
+  const max = Math.max(1e-9, ...rank.map((r) => r.v || 0))
+  const pctMetric = M[0] === 'labor' || M[0] === 'prime'
+  return (
+    <section>
+      <div className="ofilters"><div className="ofilterbar">
+        <div className="seg">{METRICS.map(([k, l]) => <button key={k} className={metric === k ? 'on' : ''} onClick={() => setMetric(k)}>{l}</button>)}</div>
+        <div className="seg">{[['week', 'Weekly · 26 weeks'], ['day', 'Daily · this period']].map(([k, l]) => <button key={k} className={group === k ? 'on' : ''} onClick={() => setGroup(k)}>{l}</button>)}</div>
+      </div></div>
+      <Card title={`${M[1]} by Store`} sub={group === 'week' ? `Week by week, the 26 weeks up to ${dlong(end)}` : `Day by day · ${rangeLabel(from, to)}`}>
+        <div className="finlegend">{lines.map((l) => <button key={l.code} className={'chip' + (on[l.code] !== false ? ' on' : '')} onClick={() => setOn({ ...on, [l.code]: on[l.code] === false })}><i style={{ background: l.color }} />{l.code}</button>)}</div>
+        <div className="finchart"><Lines labels={keys.map(([a]) => dshort(a))} longs={keys.map(([a, b]) => group === 'week' ? `Week of ${dshort(a)}` : dlong(a))} series={shown.map((l) => ({ name: l.code, color: l.color, v: l.v }))} fmt={M[3]} onTip={setTip} zero={!pctMetric} /></div>
+        {M[0] === 'prime' && !data.exps.length && <NoExpenses />}
+      </Card>
+      <Card title="Store Ranking" sub={`${M[1]} · ${rangeLabel(from, to)} · ${M[4] === 'up' ? 'highest' : 'lowest'} first`}>
+        <div className="scroll"><table className="grid pltable fintable">
+          <thead><tr><th className="left">#</th><th className="left">Store</th><th className="left finbarcol"></th><th>{M[1]}</th><th>Previous period</th><th>Change</th><th>Same days last year</th><th>Change</th></tr></thead>
+          <tbody>{rank.map((r, i) => (
+            <tr key={r.s.code}><td className="left">{i + 1}</td><td className="left"><b>{r.s.code}</b> · {r.s.name}</td>
+              <td className="left finbarcol"><div className="finbar"><div style={{ width: `${Math.max(0, (100 * (r.v || 0)) / max)}%` }} /></div></td>
+              <td><b>{r.v == null ? '—' : M[3](r.v)}</b></td>
+              <td className="muted">{r.p == null ? '—' : M[3](r.p)}</td><td><Change v={pctMetric ? (r.v != null && r.p != null ? r.v - r.p : null) : delta(r.v, r.p)} good={M[4]} pts={pctMetric} /></td>
+              <td className="muted">{r.ly == null ? '—' : M[3](r.ly)}</td><td><Change v={pctMetric ? (r.v != null && r.ly != null ? r.v - r.ly : null) : delta(r.v, r.ly)} good={M[4]} pts={pctMetric} /></td></tr>))}</tbody>
+        </table></div>
+      </Card>
+      {tipEl}
+    </section>
+  )
+}
+
+/* ── charts ───────────────────────────────────────── */
+// day by day for up to 45 days, otherwise week by week (Monday start)
+function bucketSeries(data, from, to, store, burden, get) {
+  const len = daysBetween(from, to), byWeek = len > 45, pts = []
+  if (byWeek) { let w = mondayOf(from); while (w <= to) { const a = w < from ? from : w, b = addDay(w, 6) > to ? to : addDay(w, 6); const t = totals(data, a, b, store, burden); pts.push({ k: w, label: dshort(w), long: `Week of ${dshort(w)}`, v: t.sales > 0 ? get(t) : null }); w = addDay(w, 7) } }
+  else { let d = from; while (d <= to) { const t = totals(data, d, d, store, burden); pts.push({ k: d, label: len > 14 ? dshort(d) : `${WEEKDAYS[dowOf(d)]} ${dshort(d)}`, long: `${WEEKDAYS[dowOf(d)]} ${dlong(d)}`, v: t.sales > 0 ? get(t) : null }); d = addDay(d, 1) } }
+  return { byWeek, pts }
+}
+function niceMax(v) { if (!(v > 0)) return 1; const p = 10 ** Math.floor(Math.log10(v)); for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p; return v }
+// axis and bar labels: $12.5k instead of $12,500
+const short = (fmt) => (v) => { const s = fmt(v); if (s[0] !== '$' || !(Math.abs(v) >= 1000)) return s; const k = v / 1000; return '$' + (Math.abs(k) >= 100 || Number.isInteger(k) ? Math.round(k) : k.toFixed(1)) + 'k' }
+function Columns({ data, color, fmt, onTip, tipText }) {
+  const W = 900, H = 250, B = 30, T = 14
+  const max = niceMax(Math.max(0, ...data.map((d) => d.v || 0)))
+  const L = 64, n = Math.max(1, data.length), slot = (W - L - 10) / n, bw = Math.max(3, Math.min(40, slot - 6))
+  const y = (v) => T + (H - T - B) * (1 - v / max), every = Math.ceil(n / 12)
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="chart" role="img" aria-label="Chart">
+      {[0, max / 2, max].map((t) => <g key={t}><line x1={L} x2={W - 10} y1={y(t)} y2={y(t)} stroke="#ececec" /><text x={L - 8} y={y(t) + 4} textAnchor="end" className="ax">{short(fmt)(t)}</text></g>)}
+      {data.map((d, i) => { const x = L + i * slot + (slot - bw) / 2; return (
+        <g key={d.k} onMouseMove={(e) => onTip({ x: e.clientX, y: e.clientY, text: d.v == null ? `${d.long}: no sales` : tipText(d) })} onMouseLeave={() => onTip(null)}>
+          <rect x={L + i * slot} y={T} width={slot} height={H - T - B} fill="transparent" />
+          {d.v > 0 && <path d={`M${x},${y(0)} V${y(d.v) + 3} q0,-3 3,-3 h${bw - 6} q3,0 3,3 V${y(0)} Z`} fill={color} />}
+          {d.v > 0 && n <= 16 && <text x={x + bw / 2} y={y(d.v) - 5} textAnchor="middle" className="vl">{short(fmt)(d.v)}</text>}
+          {i % every === 0 && <text x={x + bw / 2} y={H - 10} textAnchor="middle" className="ax">{d.label}</text>}
+        </g>) })}
+    </svg>
+  )
+}
+function Lines({ labels, longs, series, fmt, onTip, goal = null, zero = true }) {
+  const W = 900, H = 260, B = 30, T = 14, L = 64
+  const all = series.flatMap((s) => s.v).filter((v) => v != null).concat(goal != null ? [goal] : [])
+  if (!all.length) return <p className="muted small finpad">No data for this period.</p>
+  const hi = niceMax(Math.max(...all) * 1.05), lo0 = Math.min(...all)
+  const lo = zero ? 0 : Math.max(0, Math.floor((lo0 * 0.9) / (hi / 10)) * (hi / 10))
+  const n = labels.length, x = (i) => L + (n === 1 ? (W - L - 10) / 2 : (i * (W - L - 20)) / (n - 1))
+  const y = (v) => T + (H - T - B) * (1 - (v - lo) / (hi - lo || 1)), every = Math.ceil(n / 12)
+  const path = (vs) => { let d = '', pen = false; vs.forEach((v, i) => { if (v == null) { pen = false; return } d += `${pen ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)} `; pen = true }); return d }
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="chart" role="img" aria-label="Chart">
+      {[lo, (lo + hi) / 2, hi].map((t) => <g key={t}><line x1={L} x2={W - 10} y1={y(t)} y2={y(t)} stroke="#ececec" /><text x={L - 8} y={y(t) + 4} textAnchor="end" className="ax">{short(fmt)(t)}</text></g>)}
+      {goal != null && <g><line x1={L} x2={W - 10} y1={y(goal)} y2={y(goal)} stroke="#2b8a3e" strokeWidth="2" strokeDasharray="6 5" /><text x={W - 12} y={y(goal) - 6} textAnchor="end" className="ax" fill="#2b8a3e">Goal {fmt(goal)}</text></g>}
+      {labels.map((l, i) => i % every === 0 && <text key={i} x={x(i)} y={H - 10} textAnchor="middle" className="ax">{l}</text>)}
+      {series.map((s) => <g key={s.name}><path d={path(s.v)} fill="none" stroke={s.color} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
+        {s.v.map((v, i) => v != null && (n <= 40 || s.v[i - 1] == null) && <circle key={i} cx={x(i)} cy={y(v)} r={n <= 40 ? 3 : 2} fill={s.color} />)}</g>)}
+      {labels.map((l, i) => { const w = (W - L - 10) / Math.max(1, n); return <rect key={i} x={x(i) - w / 2} y={T} width={w} height={H - T - B} fill="transparent"
+        onMouseMove={(e) => onTip({ x: e.clientX, y: e.clientY, text: `${longs[i]} · ` + series.map((s) => `${series.length > 1 ? s.name + ' ' : ''}${s.v[i] == null ? '—' : fmt(s.v[i])}`).join(' · ') })} onMouseLeave={() => onTip(null)} /> })}
+    </svg>
+  )
+}

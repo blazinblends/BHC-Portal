@@ -1147,3 +1147,45 @@ button.oresumehead, button.oresumehead:hover, button.oresumehead:active, button.
 .surgemark line { stroke: var(--red); stroke-width: 1.5; stroke-dasharray: 3 3; }
 .surgemark text { font-size: 11px; font-weight: 800; fill: var(--red); }
 .surgenote { margin: 6px 0; padding: 6px 10px; border-left: 4px solid var(--red); background: #fff; }
+
+/* ── Finances (management only) ─────────────────────── */
+.tileicon.mgmt { background: linear-gradient(145deg, #2fa84f, #1e7b36); }
+.tag.mgmttag { background: var(--green-l); color: var(--green); font-size: 11px; vertical-align: middle; margin-left: 8px; border-radius: 99px; padding: 2px 8px; }
+.ofilters.finfilter { display: block; margin-bottom: 4px; }
+.finrange { font-size: 13px; margin-top: 8px; }
+.finfields { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.finfields label { flex: 0 1 180px; margin: 0; }
+.finheadright { margin-left: auto; display: flex; gap: 8px; }
+.fintable td, .fintable th { white-space: nowrap; }
+.fintable tr.finsec td { background: #fafafa; font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); }
+.fintable tr.finbold td { font-weight: 800; }
+.fintable tr.finhi td { background: #fffbea; }
+.fintable td.finbest { font-weight: 800; color: var(--green); }
+.fintable .spill { display: inline-block; margin-top: 2px; }
+.finnote { display: flex; align-items: center; gap: 8px; background: #fff; border: 1.5px dashed var(--line); border-radius: 12px; padding: 10px 14px; font-size: 13.5px; margin: 6px 0 10px; }
+.finchart { padding: 10px 12px 6px; }
+.finchart .chart { width: 100%; height: auto; display: block; }
+.finpad { padding: 0 16px 12px; }
+.finactions { display: flex; justify-content: flex-end; margin: 4px 0 6px; }
+.finform { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px 14px; padding: 12px 16px 6px; }
+.finform label { margin: 0; }
+.finform .finwide { grid-column: 1 / -1; }
+.finburden { border-top: 1px solid var(--line); padding-top: 12px; grid-template-columns: minmax(240px, 360px) 1fr; align-items: end; }
+.finburden p { margin: 0 0 8px; }
+.fingoals input { width: 92px; min-height: 36px; padding: 4px 8px; text-align: right; }
+.finh2 { margin: 18px 0 6px; }
+.finsearch { min-height: 40px; min-width: 240px; }
+.finlist { display: flex; flex-direction: column; gap: 10px; }
+.orow.finrow { display: grid; grid-template-columns: 1fr; gap: 8px; padding: 12px 16px; }
+.orow.finrow:hover { border-color: var(--line); box-shadow: none; }
+.orow.fin-cogs { border-left-color: var(--red); }
+.orow.fin-opex { border-left-color: #adb5bd; }
+.finrowtop { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.finamt { font-size: 20px; font-weight: 900; white-space: nowrap; }
+.finrowmid { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.finrowbtns { display: flex; gap: 8px; justify-content: flex-end; }
+.finlegend { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 16px 0; }
+.finbarcol { width: 22%; min-width: 120px; }
+.finbar { height: 10px; background: #f1f3f5; border-radius: 99px; overflow: hidden; }
+.finbar > div { height: 100%; background: var(--red); border-radius: 99px; }
+@media (max-width: 700px) { .finburden { grid-template-columns: 1fr; } .finsearch { min-width: 0; width: 100%; } }

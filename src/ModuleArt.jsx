@@ -43,6 +43,20 @@ const ART = {
       <path d="M50.5 39.5h6M50.5 48.5h6" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" />
     </>
   ),
+  // Finances (management): a P&L sheet with rising bars, a trend line and a dollar coin
+  finances: (
+    <>
+      <rect x="6" y="8" width="38" height="46" rx="4" fill="#fff" fillOpacity=".14" stroke="#fff" strokeWidth="2.6" />
+      <path d="M12 16h18M12 22h12" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" />
+      <rect x="12" y="38" width="5" height="10" rx="1.2" fill="#fff" />
+      <rect x="20" y="33" width="5" height="15" rx="1.2" fill="#fff" />
+      <rect x="28" y="29" width="5" height="19" rx="1.2" fill={Y} />
+      <path d="m11 33 8-6 7 3 10-9" stroke={Y} strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+      <path d="M31 21h5v5" stroke={Y} strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+      <circle cx="47" cy="45" r="12" fill={Y} stroke="#1e7b36" strokeWidth="2.5" />
+      <path d="M50.6 40.6c-.8-1-2.1-1.6-3.6-1.6-2.1 0-3.6 1.1-3.6 2.8 0 3.9 7.4 2.1 7.4 5.9 0 1.8-1.6 3-3.8 3-1.6 0-3-.7-3.8-1.8M47 36.8v2.2M47 51.1v2.1" stroke="#1e7b36" strokeWidth="2.4" strokeLinecap="round" fill="none" />
+    </>
+  ),
 }
 export const hasArt = (key) => !!ART[key]
 export default function ModuleArt({ name, size = 64 }) {

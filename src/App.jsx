@@ -18,6 +18,7 @@ import Analytics from './pages/Analytics.jsx'
 import { Desktop, Access, Greeting, Stores, Shell, Integrations, loadWorkspace } from './Workspace.jsx'
 import Evaluations from './modules/Evaluations.jsx'
 import Inventory from './modules/Inventory.jsx'
+import Finances from './modules/Finances.jsx'
 import SupplyOrders from './pages/SupplyOrders.jsx'
 
 function useHash() {
@@ -92,6 +93,7 @@ export default function App() {
     : page === 'fryplanner' && me.is_ws_admin ? 'fryplanner'
     : page === 'eval' && ws.mine.includes('evaluations') ? 'evaluations'
     : page === 'inv' && ws.mine.includes('inventory') ? 'inventory'
+    : page === 'fin' && ws.mine.includes('finances') ? 'finances'
     : canProd && (page === 'prod' || tabs.some((t) => t[0] === page)) ? 'production' : 'home'
   const current = tabs.find((t) => t[0] === page) ? page : tabs[0]?.[0]
   const storeName = me.store_code ? ref.stores.find((s) => s.code === me.store_code)?.name : null
@@ -119,12 +121,12 @@ export default function App() {
           <a href="#home" className="brandlink" aria-label="Go to desktop"><img src="/logo.png" alt="BHC" /></a>
           <div>
             <div className="b1">BLAZIN' HOT CHICKEN</div>
-            <div className="b2">{view === 'production' ? 'Production & Supply' : view === 'evaluations' ? 'Evaluations' : view === 'inventory' ? 'Store Inventory' : view === 'workspace' ? 'Workspace · Users & Permissions' : view === 'stores' ? 'Workspace · Stores' : view === 'integrations' ? 'Workspace · Integrations' : view === 'toastlab' ? 'Toast Lab' : view === 'fryplanner' ? 'Fry Planner' : 'Workspace'}</div>
+            <div className="b2">{view === 'production' ? 'Production & Supply' : view === 'evaluations' ? 'Evaluations' : view === 'inventory' ? 'Store Inventory' : view === 'finances' ? 'Finances' : view === 'workspace' ? 'Workspace · Users & Permissions' : view === 'stores' ? 'Workspace · Stores' : view === 'integrations' ? 'Workspace · Integrations' : view === 'toastlab' ? 'Toast Lab' : view === 'fryplanner' ? 'Fry Planner' : 'Workspace'}</div>
           </div>
         </div>
         <div className="topright">
         <div id="greetslot" className="greetslot">
-          {view !== 'evaluations' && view !== 'inventory' && <Greeting me={me} roles={view === 'production' ? roles : view === 'home' && me.is_ws_admin ? ['Master account'] : []} />}
+          {view !== 'evaluations' && view !== 'inventory' && <Greeting me={me} roles={view === 'production' ? roles : view === 'finances' ? ['Management'] : view === 'home' && me.is_ws_admin ? ['Master account'] : []} />}
         </div>
         </div>
       </header>
@@ -138,6 +140,7 @@ export default function App() {
       {view === 'fryplanner' && <FryPlanner ref_={ref} reloadRef={reloadRef} route={hash.split('/').slice(1)} />}
       {view === 'evaluations' && <Evaluations me={me} ref_={ref} route={hash.split('/').slice(1)} />}
       {view === 'inventory' && <Inventory me={me} ref_={ref} route={hash.split('/').slice(1)} />}
+      {view === 'finances' && <Finances me={me} ref_={ref} route={hash.split('/').slice(1)} />}
       {view === 'production' && <>
         <nav className="tabs">
           {tabs.filter((t) => !t[2]).map(([k, label]) => (
