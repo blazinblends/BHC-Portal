@@ -138,8 +138,8 @@ export default function Evaluations({ me, ref_, route }) {
   const [sub, id] = route
   const tabs = [['list', readAll ? 'Scorecards' : 'My scorecards']]
   if (canScore) tabs.push(['new', 'New scorecard'])
-  tabs.push(['trends', 'Analytics'])
   tabs.push(['team', 'Team'])
+  tabs.push(['trends', 'Analytics'])
   if (role === 'admin') tabs.push(['settings', 'Settings', true])  // opens from the gear in the top bar
   const cur = sub === 'card' ? 'card' : sub === 'emp' ? 'emp' : tabs.find((t) => t[0] === sub) ? sub : 'list'
   return (
