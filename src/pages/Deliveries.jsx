@@ -37,7 +37,7 @@ export default function Deliveries({ ref_ }) {
       {!toDeliver.length && <p className="muted">Nothing to deliver right now.</p>}
       <div className="cards">
         {toDeliver.map((o) => (
-          <OrderCard key={o.id} o={o} ref_={ref_}>
+          <OrderCard key={o.id} o={o} ref_={ref_} stop>
             <a className="btn" href={'#receipt/' + encodeURIComponent(o.id)} target="_blank">Receipt</a>
             <button className="primary" onClick={() => deliver(o)}>Mark DELIVERED</button>
           </OrderCard>

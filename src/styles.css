@@ -1061,3 +1061,10 @@ button.integcard, button.integcard:hover, button.integcard:focus { display: flex
 .toastlogo { background: #ff4c00; color: #fff; text-transform: lowercase; }
 .integhead { display: flex; align-items: center; gap: 14px; margin-bottom: 8px; } .integhead h2 { margin: 0; } .integhead p { margin: 2px 0 0; }
 .crumbs { margin: 0 0 8px; } .crumbs .link { display: inline-flex; align-items: center; gap: 4px; }
+
+/* Driver: store address, maps and call on each stop */
+.stopbox { border: 1.5px solid var(--line, #e5e1dc); border-left: 5px solid var(--red); border-radius: 12px; background: #fff; padding: 10px 12px; margin: 10px 0; display: flex; flex-direction: column; gap: 10px; }
+.stopaddr { display: flex; gap: 8px; align-items: flex-start; font-weight: 700; line-height: 1.3; } .stopaddr svg { color: var(--red); flex: 0 0 auto; margin-top: 1px; }
+.stopbtns { display: flex; gap: 8px; flex-wrap: wrap; }
+.stopbtns a.btn { display: inline-flex; align-items: center; gap: 6px; flex: 1 1 140px; justify-content: center; min-height: 44px; }
+.stopbtns a.btn:hover { background: #fff; color: var(--ink); } .stopbtns a.btn.primary:hover { background: var(--red); color: #fff; border-color: var(--red); }
