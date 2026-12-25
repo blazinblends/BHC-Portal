@@ -363,9 +363,9 @@ function Status({ ref_, role, myStore }) {
   return (
     <section>
       <h2>Inventory Status</h2>
-      <p className="muted">Each store’s last count against its PAR. Red: below PAR. Counts older than a week are marked.</p>
+      <p className="muted">{role === 'store' ? 'Your store’s last count against its PAR.' : 'Each store’s last count against its PAR.'} Red: below PAR. Counts older than a week are marked.</p>
       <div className="plcard">
-        <div className="plcardhead"><div><h3>All stores</h3><span className="small">Last count of each store</span></div></div>
+        <div className="plcardhead"><div><h3>{role === 'store' ? `${myStore} · ${ref_.stores.find((x) => x.code === myStore)?.name || ''}` : 'All stores'}</h3><span className="small">{role === 'store' ? 'Your last count' : 'Last count of each store'}</span></div></div>
         <div className="scroll"><table className="grid pltable">
           <thead><tr><th className="left">Store</th><th className="left">Last count</th><th>Days ago</th><th>Items</th><th>Below PAR</th><th>Out</th><th></th></tr></thead>
           <tbody>{info.map(({ s, x, ls, low: lo, out: ou, d }) => (
