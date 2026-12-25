@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import Icon from '../Icon.jsx'
 import { sb, check, fmtDate } from '../lib.js'
 import { SearchBox } from '../pages/IngredientCost.jsx'
+import { Filters } from '../pages/Board.jsx'
 import Photos, { removePhotos, BUCKET } from './Photos.jsx'
 import { Greeting } from '../Workspace.jsx'
 import { TeamList, Employee, ReviewAspects, JobsToEvaluate } from './Team.jsx'
@@ -192,6 +193,8 @@ function List({ ref_, readAll, canScore, me, isAdmin }) {
   const [store, setStore] = useState('all')
   const [status, setStatus] = useState('submitted')
   const [q, setQ] = useState('')
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
   const [err, setErr] = useState('')
   const [msg, setMsg] = useState(() => { try { const m = sessionStorage.getItem('evalMsg'); sessionStorage.removeItem('evalMsg'); return m } catch { return null } })
   const load = async () => {
@@ -211,6 +214,7 @@ function List({ ref_, readAll, canScore, me, isAdmin }) {
   if (!rows) return <p className="muted">Loading…</p>
   const storeName = (c) => ref_.stores.find((s) => s.code === c)?.name || c
   const shown = rows.filter((r) => (store === 'all' || r.store_code === store) && (status === 'all' || r.status === status)
+    && (!from || (r.eval_date || '') >= from) && (!to || (r.eval_date || '') <= to)
     && (!q || `${r.store_code} ${storeName(r.store_code)} ${r.manager_name} ${r.evaluator_name} ${r.evaluator_email} ${dmy(r.eval_date)} ${periodLabel(r.period_start, r.period_end)}`.toLowerCase().includes(q.toLowerCase())))
   const draftList = rows.filter((r) => r.status === 'draft' && (isAdmin || r.evaluator_email === me.email))
   const drafts = draftList.length
@@ -219,7 +223,7 @@ function List({ ref_, readAll, canScore, me, isAdmin }) {
       <div className="row"><h2>{readAll ? 'Scorecards' : 'My scorecards'}</h2>
         {canScore && <a className="btn primary" href="#eval/new">+ New scorecard</a>}</div>
       {msg && <p className="ok">{msg}</p>}
-      <ScoreResume rows={rows.filter((r) => r.status === 'submitted' && (store === 'all' || r.store_code === store))} drafts={draftList.length} storeName={storeName} />
+      <ScoreResume rows={rows.filter((r) => r.status === 'submitted' && (store === 'all' || r.store_code === store) && (!from || (r.eval_date || '') >= from) && (!to || (r.eval_date || '') <= to))} drafts={draftList.length} storeName={storeName} />
       {canScore && draftList.length > 0 && <>
         <h3 className="drafttitle">Open drafts ({draftList.length})</h3>
         <div className="draftgrid">{draftList.map((r) => (
@@ -230,12 +234,12 @@ function List({ ref_, readAll, canScore, me, isAdmin }) {
               <button className="small" onClick={() => delDraft(r)} aria-label={'Delete draft for ' + r.store_code}>Delete</button></div>
           </article>))}</div>
       </>}
-      {(readAll || canScore) && <div className="filters">
+      <Filters show={status} setShow={setStatus} from={from} setFrom={setFrom} to={to} setTo={setTo} onRefresh={load}
+        sets={canScore ? [['submitted', 'Submitted'], ['draft', `Drafts (${drafts})`], ['all', 'All']] : []}
+        active={store !== 'all' ? 1 : 0} onClear={() => setStore('all')}>
         {readAll && <label>Store<select value={store} onChange={(e) => setStore(e.target.value)}><option value="all">All stores</option>
           {ref_.stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>}
-        {canScore && <label>Status<select value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="submitted">Submitted</option><option value="draft">Drafts ({drafts})</option><option value="all">All</option></select></label>}
-      </div>}
+      </Filters>
       <div className="row listtools"><SearchBox value={q} onChange={setQ} placeholder="Search store, manager, evaluator, month" /></div>
       {!shown.length && <p className="muted">No scorecards yet.</p>}
       <div className="evallist">

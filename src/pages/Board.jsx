@@ -30,7 +30,7 @@ function useOrders(show) {
 }
 
 // status buttons always visible; dates and the rest open from the filter icon
-function Filters({ show, setShow, from, setFrom, to, setTo, onRefresh, active = 0, onClear, children }) {
+export function Filters({ show, setShow, from, setFrom, to, setTo, onRefresh, active = 0, onClear, children, sets = STATUS_SETS }) {
   const [open, setOpen] = useState(false)
   const n = (from ? 1 : 0) + (to ? 1 : 0) + active
   const quick = (k) => {
@@ -44,7 +44,7 @@ function Filters({ show, setShow, from, setFrom, to, setTo, onRefresh, active = 
   return (
     <div className={'ofilters' + (open ? ' open' : '')}>
       <div className="ofilterbar">
-        <div className="seg">{STATUS_SETS.map(([k, l]) => <button key={k} className={show === k ? 'on' : ''} onClick={() => setShow(k)}>{l}</button>)}</div>
+        {sets.length > 0 && <div className="seg">{sets.map(([k, l]) => <button key={k} className={show === k ? 'on' : ''} onClick={() => setShow(k)}>{l}</button>)}</div>}
         <div className="ofilterbtns">
           <button className={'filterbtn' + (n ? ' has' : '')} onClick={() => setOpen(!open)} aria-expanded={open}>
             <Icon name="filter" size={17} /> Filters{n > 0 && <span className="fcount">{n}</span>}</button>
