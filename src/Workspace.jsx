@@ -542,14 +542,17 @@ export function Stores({ ref_, reloadRef }) {
             {(() => {
               const cur = byGuid(emps, card.manager_employee)
               const here = emps.filter((e) => e.store_code === card.code && e.active)
-              const mgrs = here.filter(isMgrJob).sort((a, b) => empName(a).localeCompare(empName(b)))
+              const srt = (a, b) => empName(a).localeCompare(empName(b))
+              const mgrs = here.filter(isMgrJob).sort(srt), rest = here.filter((e) => !isMgrJob(e)).sort(srt)
               return <>
                 <div className="permsec">Manager in Toast <span className={'toastsync ' + (cur ? 'on' : 'off')}><Icon name="refresh" size={13} />{cur ? 'Linked to Toast' : 'Not linked to Toast'}</span></div>
                 {cur ? <div className="storelink"><Icon name="user" size={18} /><ToastPerson e={cur} emps={emps} />
                     <button type="button" className="link small" onClick={() => setCard({ ...card, manager_employee: '' })}>Unlink</button></div>
                   : !empsReady ? <p className="muted small">Loading Toast employees…</p> : <>
-                    {mgrs.length > 0 && <label>Managers of this store in Toast<select value="" onChange={(e) => { const x = byGuid(emps, e.target.value); if (x) setCard({ ...card, manager_employee: x.guid, manager_name: empName(x) }) }}>
-                      <option value="">Choose…</option>{mgrs.map((e) => <option key={e.guid} value={e.guid}>{empName(e)} · {(e.jobs || []).join(', ')}</option>)}</select></label>}
+                    {here.length > 0 && <label>This store’s employees in Toast ({here.length})<select value="" onChange={(e) => { const x = byGuid(emps, e.target.value); if (x) setCard({ ...card, manager_employee: x.guid, manager_name: empName(x) }) }}>
+                      <option value="">Choose…</option>
+                      {mgrs.length > 0 && <optgroup label="Managers">{mgrs.map((e) => <option key={e.guid} value={e.guid}>{empName(e)} · {(e.jobs || []).join(', ')}</option>)}</optgroup>}
+                      {rest.length > 0 && <optgroup label="Everyone else">{rest.map((e) => <option key={e.guid} value={e.guid}>{empName(e)}{(e.jobs || []).length ? ' · ' + e.jobs.join(', ') : ''}</option>)}</optgroup>}</select></label>}
                     <ToastSearch emps={emps} store={here.length ? card.code : undefined} onPick={(x) => setCard({ ...card, manager_employee: x.guid, manager_name: empName(x) })}
                       placeholder={here.length ? 'Or search this store’s Toast employees' : 'Search Toast employees by name or e-mail'} />
                   </>}
