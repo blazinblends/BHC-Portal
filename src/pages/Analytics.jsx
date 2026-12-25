@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { sb, check, TZ } from '../lib.js'
 import { loadCosts, money } from '../cost.js'
 
-const CAT = { Seasoning: '#257de0', Sauce: '#f47230' } // validated categorical slots 1–2
+const CAT = { Seasoning: '#e30b0b', Sauce: '#f9b21e' }  // brand red and yellow: seasonings, sauces
 const BAR = '#e30b0b'                                   // single-series bars: brand red
 const DAY = 86400000
 
@@ -177,10 +177,10 @@ export default function Analytics({ ref_ }) {
           </div>
         </div>
 
-        <div className="chartcard">
-          <div className="row"><h3>Store × item table</h3><button onClick={csv}>Download CSV</button></div>
+        <div className="plcard">
+          <div className="plcardhead"><div><h3>Store × item table</h3><span className="small">Units each store ordered of each item</span></div><button className="small" style={{ marginLeft: 'auto' }} onClick={csv}>Download CSV</button></div>
           <div className="scroll">
-            <table className="grid matrix">
+            <table className="grid pltable matrix storeitem">
               <thead><tr><th className="left">Store</th>{prodsShown.map((p) => <th key={p.id}>{p.name.replace(' Concentrate', '').replace(' Seasoning', '')}</th>)}<th>Total</th></tr></thead>
               <tbody>
                 {storesShown.map((s) => (
@@ -191,7 +191,7 @@ export default function Analytics({ ref_ }) {
               </tbody>
             </table>
           </div>
-          {!lines.length && <p className="muted">No orders match these filters.</p>}
+          {!lines.length && <p className="muted" style={{ padding: '0 16px 12px' }}>No orders match these filters.</p>}
         </div>
         {costs && <CostSection costs={costs} lines={lines} batches={batches} ref_={ref_} storeName={storeName} onTip={setTip} />}
       </>}
@@ -274,7 +274,7 @@ function CostSection({ costs, lines, batches, ref_, storeName, onTip }) {
         </div>
         <div className="chartcard">
           <h3>Cost per unit</h3>
-          <div className="scroll"><table className="grid">
+          <div className="scroll"><table className="grid pltable">
             <thead><tr><th className="left">Item</th><th>Cost / unit</th><th>Units</th><th>Total</th></tr></thead>
             <tbody>
               {prods.map((x) => <tr key={x.p.id}><td className="left">{x.p.name} <span className="muted small">({x.p.unit.toLowerCase()})</span></td>
