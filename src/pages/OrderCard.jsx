@@ -14,9 +14,9 @@ export function StatusTrack({ o }) {
     <div className={'track' + (cancelled ? ' cancelled' : '')} aria-label={'Status: ' + o.status}>
       <div className="trackline"><i style={{ width: pct + '%' }} /></div>
       <ol>{STEPS.map(([n, f], i) => (
-        <li key={n} className={i < at || (i === at && i === STEPS.length - 1 && !cancelled) ? 'done' : i === at ? (cancelled ? 'stop' : 'now') : ''}>
-          <span className="dot" /><b>{i === at && cancelled ? 'Cancelled' : n}</b><small>{i === at && cancelled ? short(o.cancelled_at) : short(o[f])}</small>
-        </li>))}</ol>
+        <li key={n} title={(i === at && cancelled ? 'Cancelled ' + short(o.cancelled_at) : n + (o[f] ? ' · ' + short(o[f]) : ''))}
+          className={i < at || (i === at && i === STEPS.length - 1 && !cancelled) ? 'done' : i === at ? (cancelled ? 'stop' : 'now') : ''}>
+          <span className="dot" /><b>{i === at && cancelled ? 'Cancelled' : n}</b></li>))}</ol>
     </div>)
 }
 

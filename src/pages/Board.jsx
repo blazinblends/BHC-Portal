@@ -165,8 +165,8 @@ function OrderRow({ o, ref_, children }) {
     : o.shipped_at ? `Shipped ${fmt(o.shipped_at)}` : o.prepared_at ? `Prepared ${fmt(o.prepared_at)}` : ''
   return (
     <article className={'orow st-' + o.status.toLowerCase()}>
+      <div className="orowtop"><div><b>{o.store_code}</b> · {store?.name} <StatusPill s={o.status} /></div><StatusTrack o={o} /></div>
       <div className="orowwho">
-        <div><b>{o.store_code}</b> · {store?.name} <StatusPill s={o.status} /></div>
         <div className="muted small">{o.id} · placed {fmt(o.placed_at)} by {o.placed_by}</div>
         {last && <div className={'small ' + (o.cancelled_at ? 'error' : 'muted')}>{last}</div>}
       </div>
@@ -176,7 +176,6 @@ function OrderRow({ o, ref_, children }) {
         {o.notes && <div className="small muted orownote">{o.notes}</div>}
       </div>
       <div className="orowtotal"><b>{total(o)}</b><span>units</span></div>
-      <StatusTrack o={o} />
       {children && <div className="orowact">{children}</div>}
     </article>
   )

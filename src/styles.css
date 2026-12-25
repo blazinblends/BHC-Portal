@@ -1082,18 +1082,19 @@ button.integcard, button.integcard:hover, button.integcard:focus { display: flex
 .ordercard.closed, .ordercard.cancelled { opacity: .8; }
 .submitbar { background: #fff; border: 1px solid var(--line); border-radius: 12px; }
 
-/* Order status track: dots joined by a line that fills in green */
-.track { grid-column: 1 / -1; position: relative; padding: 4px 0 0; }
+/* Order status track: small dots joined by a line that fills in green, a short name under each */
+.track { position: relative; width: 340px; max-width: 100%; flex: 0 0 auto; }
 .track ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(6, 1fr); position: relative; }
-.track li { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; font-size: 12px; color: var(--muted); }
-.track li b { font-weight: 700; } .track li small { font-size: 11px; min-height: 13px; }
-.track .dot { width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 2.5px solid #d6d2cc; position: relative; z-index: 1; }
-.track li.done .dot { background: var(--green); border-color: var(--green); }
-.track li.now .dot { background: #fff; border-color: var(--green); box-shadow: 0 0 0 4px var(--green-l); }
-.track li.done, .track li.now { color: var(--ink); } .track li.now b { color: var(--green); font-weight: 800; }
+.track li { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 10px; color: var(--muted); line-height: 1.1; }
+.track li b { font-weight: 700; }
+.track .dot { display: block; width: 10px; height: 10px; border-radius: 50%; background: #fff; border: 2px solid #d6d2cc; position: relative; z-index: 1; }
+.track li.done .dot { background: var(--green); border-color: var(--green); } .track li.done { color: var(--ink); }
+.track li.now .dot { border-color: var(--green); box-shadow: 0 0 0 3px var(--green-l); } .track li.now b { color: var(--green); font-weight: 800; }
 .track li.stop .dot { background: var(--red); border-color: var(--red); } .track li.stop b { color: var(--red); font-weight: 800; }
-.trackline { position: absolute; top: 10px; left: calc(100% / 12); right: calc(100% / 12); height: 4px; border-radius: 4px; background: #e9e6e1; }
-.trackline i { display: block; height: 100%; border-radius: 4px; background: var(--green); }
+.trackline { position: absolute; top: 4px; left: calc(100% / 12); right: calc(100% / 12); height: 2px; border-radius: 2px; background: #e9e6e1; }
+.trackline i { display: block; height: 100%; background: var(--green); }
 .track.cancelled .trackline i { background: #c9c5bf; }
-@media (max-width: 640px) { .track li b { font-size: 10px; } .track li small { display: none; } }
-.ordercard .track { margin: 6px 0 4px; } .ordercard .track li b { font-size: 10.5px; } .ordercard .track li small { font-size: 10px; }
+.orowtop { grid-column: 1 / -1; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.orowtop .pill { margin-left: 6px; vertical-align: middle; }
+.ordercard .track { width: 100%; margin: 8px 0 2px; }
+@media (max-width: 640px) { .orowtop .track { width: 100%; } }
