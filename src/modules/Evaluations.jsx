@@ -138,7 +138,7 @@ export default function Evaluations({ me, ref_, route }) {
   const [sub, id] = route
   const tabs = [['list', readAll ? 'Scorecards' : 'My scorecards']]
   if (canScore) tabs.push(['new', 'New scorecard'])
-  tabs.push(['trends', 'Trends'])
+  tabs.push(['trends', 'Analytics'])
   tabs.push(['team', 'Team'])
   if (role === 'admin') tabs.push(['settings', 'Settings', true])  // opens from the gear in the top bar
   const cur = sub === 'card' ? 'card' : sub === 'emp' ? 'emp' : tabs.find((t) => t[0] === sub) ? sub : 'list'
@@ -577,7 +577,7 @@ function Trends({ ref_, readAll, myStore }) {
   }, [])
   if (err) return <p className="error">{err}</p>
   if (!rows) return <p className="muted">Loading…</p>
-  if (!rows.length) return <section className="analytics"><h2>Trends</h2><p className="muted">No submitted scorecards yet.</p></section>
+  if (!rows.length) return <section className="analytics"><h2>Analytics</h2><p className="muted">No submitted scorecards yet.</p></section>
 
   const name = (c) => ref_.stores.find((s) => s.code === c)?.name || c
   const color = (c) => PALETTE[Math.max(0, ref_.stores.findIndex((s) => s.code === c)) % PALETTE.length]
@@ -639,7 +639,7 @@ function Trends({ ref_, readAll, myStore }) {
 
   return (
     <section className="analytics">
-      <h2>Trends</h2>
+      <h2>Analytics</h2>
       <div className="filters">
         <label>Period<select value={months} onChange={(e) => setMonths(Number(e.target.value))}><option value={3}>Last 3 months</option><option value={6}>Last 6 months</option><option value={12}>Last 12 months</option><option value={0}>All time</option></select></label>
         <label>Show<select value={aspect} onChange={(e) => setAspect(e.target.value)}><option value="">Total score</option>{aspects.map((a) => <option key={a} value={a}>{a}</option>)}</select></label>
