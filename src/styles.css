@@ -1134,3 +1134,5 @@ article.draftitem { grid-template-columns: 1fr; border-left-color: var(--yellow)
 button.primary:hover, a.btn.primary:hover { background: var(--red); color: #fff; border-color: var(--red); }
 button:not(.primary):not(.on):not(.oresumehead):hover, .btn:not(.primary):hover { background: #fff; }
 button.oresumehead, button.oresumehead:hover, button.oresumehead:active, button.oresumehead:focus { background: var(--red); color: #fff; }
+.invsubbtns { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.pltable tr.invedited td { background: #fffbea; }

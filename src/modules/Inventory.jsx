@@ -171,6 +171,46 @@ function Count({ ref_, isAdmin, myStore }) {
 }
 
 // the detail of one count: the order (vendors ticked that day) and the full count, grouped by vendor in catalog order
+// admin only: change ON HAND and ACTUAL ORDER of a submitted count; every change is kept with who and when
+function EditCount({ s, ls, rank, onCancel, onSaved }) {
+  const pos = (l) => rank[l.vendor + '|' + l.item] ?? 99999
+  const sorted = [...ls].sort((a, b) => pos(a) - pos(b) || a.item.localeCompare(b.item))
+  const vendors = [...new Set(sorted.map((l) => l.vendor))]
+  const k = (l) => l.vendor + '|' + l.item
+  const [v, setV] = useState(() => Object.fromEntries(ls.map((l) => [k(l), { oh: l.on_hand ?? '', ao: l.actual_order ?? '' }])))
+  const [busy, setBusy] = useState(false)
+  const num = (x) => (x === '' || x == null ? null : Number(x))
+  const changed = ls.filter((l) => num(v[k(l)].oh) !== num(l.on_hand) || num(v[k(l)].ao) !== num(l.actual_order))
+  async function save() {
+    if (!changed.length) return onCancel()
+    if (changed.some((l) => v[k(l)].oh === '')) return ask.alert('On hand can\'t be empty (type 0 if there is none).')
+    setBusy(true)
+    try {
+      check(await sb.rpc('inv_edit_count', { p_id: s.id, p_lines: changed.map((l) => ({ vendor: l.vendor, item: l.item, on_hand: v[k(l)].oh, actual_order: v[k(l)].ao })) }))
+      const fresh = check(await sb.from('inv_lines').select('*').eq('submission_id', s.id))
+      const sub = check(await sb.from('inv_submissions').select('edited_at,edited_by').eq('id', s.id).single())
+      onSaved(fresh, sub)
+    } catch (e) { ask.alert(e.message) } finally { setBusy(false) }
+  }
+  const set = (l, f, x) => setV({ ...v, [k(l)]: { ...v[k(l)], [f]: x } })
+  return (
+    <div>
+      <p className="muted small">Change what was on hand or the actual order. TO ORDER is worked out again from the PAR. Every change is saved with your name and the time.</p>
+      <div className="scroll"><table className="grid pltable"><thead><tr><th className="left">Item</th><th>Unit</th><th>PAR</th><th>On hand</th><th>To order</th><th>Actual order</th></tr></thead>
+        <tbody>{vendors.map((vd) => <React.Fragment key={vd}>
+          <tr className="invvrow"><td className="left" colSpan={6}>{vd}</td></tr>
+          {sorted.filter((l) => l.vendor === vd).map((l) => { const x = v[k(l)], oh = num(x.oh); return (
+            <tr key={l.item} className={changed.includes(l) ? 'invedited' : ''}><td className="left">{l.item}</td><td>{l.unit}</td><td>{Number(l.par)}</td>
+              <td><input className="num sm" type="number" min="0" step="any" value={x.oh} onChange={(e) => set(l, 'oh', e.target.value)} /></td>
+              <td>{oh == null ? '—' : Math.max(0, Math.ceil(Number(l.par || 0) - oh))}</td>
+              <td><input className="num sm" type="number" min="0" step="any" value={x.ao} placeholder="—" onChange={(e) => set(l, 'ao', e.target.value)} /></td></tr>) })}
+        </React.Fragment>)}</tbody></table></div>
+      <div className="plcardfoot"><span className="muted small" style={{ marginRight: 'auto' }}>{changed.length} item(s) changed</span>
+        <button className="small" onClick={onCancel} disabled={busy}>Cancel</button>
+        <button className="small" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</button></div>
+    </div>)
+}
+
 function InvDetail({ ls, rank, order }) {
   const pos = (l) => rank[l.vendor + '|' + l.item] ?? 99999
   const sorted = [...ls].sort((a, b) => pos(a) - pos(b) || a.item.localeCompare(b.item))
@@ -220,6 +260,11 @@ function History({ ref_, role, myStore }) {
   const [lines, setLines] = useState({})
   const [err, setErr] = useState('')
   const [rank, setRank] = useState({})   // "vendor|item" -> catalog position, to show lines in count order
+  const [editing, setEditing] = useState(null)
+  async function del(s) {
+    if (!await ask.confirm(`Delete the count ${s.code} (${s.store_code}, ${fmt(s.created_at)})? Its order and every line go too. This can't be undone.`)) return
+    try { check(await sb.from('inv_submissions').delete().eq('id', s.id)); setRows(rows.filter((x) => x.id !== s.id)) } catch (e) { ask.alert(e.message) }
+  }
   useEffect(() => { sb.from('inv_items').select('vendor,name,sort,id').order('sort').order('id').then((r) => { if (!r.error) setRank(Object.fromEntries(r.data.map((x, k) => [x.vendor + '|' + x.name, k]))) }) }, [])
   useEffect(() => {
     let live = true
@@ -266,11 +311,16 @@ function History({ ref_, role, myStore }) {
         const order = ls ? ls.filter((l) => l.ordered !== false).map((l) => ({ ...l, name: l.item, qty: l.actual_order != null ? Number(l.actual_order) : Number(l.to_order || 0) })).filter((l) => l.qty > 0) : null
         return (
           <div key={s.id} className="plcard invsub">
-            <div className="plcardhead"><div><h3>{s.store_code} · {storeName(s.store_code)}</h3><span className="small">{fmt(s.created_at)} · by {s.manager}</span></div></div>
+            <div className="plcardhead"><div><h3>{s.store_code} · {storeName(s.store_code)}</h3><span className="small">{fmt(s.created_at)} · by {s.manager}{s.edited_at ? ` · edited ${fmt(s.edited_at)} by ${s.edited_by}` : ''}</span></div></div>
             <div className="invsubbar"><span className="muted small">{s.code}</span>
-              <button className="small" onClick={() => toggle(s)} aria-expanded={open === s.id}>{open === s.id ? 'Hide' : 'Show order and count'}</button></div>
+              <span className="invsubbtns">
+                {role === 'admin' && open === s.id && ls && editing !== s.id && <button className="small" onClick={() => setEditing(s.id)}>Edit</button>}
+                {role === 'admin' && <button className="small" onClick={() => del(s)}>Delete</button>}
+                <button className="small" onClick={() => { setEditing(null); toggle(s) }} aria-expanded={open === s.id}>{open === s.id ? 'Hide' : 'Show order and count'}</button></span></div>
             {open === s.id && <div className="invdetail">
-              {!ls ? <p className="muted">Loading…</p> : <InvDetail ls={ls} rank={rank} order={order} />}
+              {!ls ? <p className="muted">Loading…</p> : editing === s.id
+                ? <EditCount s={s} ls={ls} rank={rank} onCancel={() => setEditing(null)} onSaved={(fresh, sub) => { setLines({ ...lines, [s.id]: fresh }); setRows(rows.map((x) => x.id === s.id ? { ...x, ...sub } : x)); setEditing(null) }} />
+                : <InvDetail ls={ls} rank={rank} order={order} />}
             </div>}
           </div>)
       })}
