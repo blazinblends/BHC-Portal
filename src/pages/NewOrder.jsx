@@ -41,9 +41,11 @@ export default function NewOrder({ me, ref_ }) {
       <h2>New Order</h2>
       <p className="muted">Count what you have on hand. The order is suggested to bring you back to PAR — you can change it.</p>
       {['Seasoning', 'Sauce'].map((cat) => (
-        <table className="grid orderform" key={cat}>
+        <div className="plcard" key={cat}>
+        <div className="plcardhead"><div><h3>{cat === 'Seasoning' ? 'Seasonings' : 'Sauce concentrates'}</h3><span className="small">{cat === 'Seasoning' ? 'In bags' : 'In buckets'}</span></div></div>
+        <div className="scroll"><table className="grid pltable orderform">
           <thead>
-            <tr><th className="left">{cat === 'Seasoning' ? 'Seasonings (bags)' : 'Sauce concentrates (buckets)'}</th><th>PAR</th><th>On hand</th><th>Suggested</th><th>Order</th></tr>
+            <tr><th className="left">Item</th><th>PAR</th><th>On hand</th><th>Suggested</th><th>Order</th></tr>
           </thead>
           <tbody>
             {group(cat).map((p) => (
@@ -56,7 +58,8 @@ export default function NewOrder({ me, ref_ }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
+        </div>
       ))}
       <div className="submitbar">
         <label>Your name<input value={name} onChange={(e) => setName(e.target.value)} placeholder="Manager name" /></label>

@@ -1068,3 +1068,16 @@ button.integcard, button.integcard:hover, button.integcard:focus { display: flex
 .stopbtns { display: flex; gap: 8px; flex-wrap: wrap; }
 .stopbtns a.btn { display: inline-flex; align-items: center; gap: 6px; flex: 1 1 140px; justify-content: center; min-height: 44px; }
 .stopbtns a.btn:hover { background: #fff; color: var(--ink); } .stopbtns a.btn.primary:hover { background: var(--red); color: #fff; border-color: var(--red); }
+
+/* Order cards (store managers, driver, production): the portal's standard card */
+.cards .plcard.ordercard { margin: 0; display: flex; flex-direction: column; }
+.ordercard .plcardhead { justify-content: space-between; align-items: flex-start; }
+.ordercard .ohtitle { display: flex; flex-direction: column; min-width: 0; } .ordercard .ohtitle .small { color: #ffe3e3; }
+.ordercard .ohright { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: 0 0 auto; }
+.ordercard .ohtotal { color: #fff; font-weight: 900; font-size: 20px; line-height: 1; } .ordercard .ohtotal small { font-size: 12px; font-weight: 700; }
+.ordercard .detailsbody { padding: 10px 14px; flex: 1; }
+.ordercard .olines { width: 100%; margin: 4px 0 8px; } .ordercard .olines td.qty { text-align: right; white-space: nowrap; }
+.ordercard .ofoot { flex-wrap: wrap; justify-content: flex-end; }
+.ordercard .ofoot a.btn:hover { background: #fff; color: var(--ink); } .ordercard .ofoot a.btn.primary:hover { background: var(--red); color: #fff; }
+.ordercard.closed, .ordercard.cancelled { opacity: .8; }
+.submitbar { background: #fff; border: 1px solid var(--line); border-radius: 12px; }
