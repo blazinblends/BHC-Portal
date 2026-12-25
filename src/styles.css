@@ -1112,3 +1112,9 @@ button.integcard, button.integcard:hover, button.integcard:focus { display: flex
 /* Analytics: KPI boxes like the other stat boxes; store column on one line */
 .kpi .muted.small { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .5px; }
 .storeitem td.left { white-space: nowrap; }
+
+/* Evaluations: each open draft in its own standard card */
+.drafttitle { margin: 12px 0 6px; }
+.draftgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin-bottom: 14px; }
+.draftgrid .plcard { margin: 0; display: flex; flex-direction: column; }
+.draftcard .detailsbody { padding: 10px 14px; flex: 1; display: flex; flex-direction: column; gap: 2px; }
