@@ -1112,4 +1112,3 @@ button.integcard, button.integcard:hover, button.integcard:focus { display: flex
 /* Analytics: KPI boxes like the other stat boxes; store column on one line */
 .kpi .muted.small { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .5px; }
 .storeitem td.left { white-space: nowrap; }
-.plcardhead button.small, .plcardhead button.small:hover { background: #fff; color: var(--ink); border-color: #fff; }

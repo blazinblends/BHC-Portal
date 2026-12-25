@@ -178,7 +178,7 @@ export default function Analytics({ ref_ }) {
         </div>
 
         <div className="plcard">
-          <div className="plcardhead"><div><h3>Store × item table</h3><span className="small">Units each store ordered of each item</span></div><button className="small" style={{ marginLeft: 'auto' }} onClick={csv}>Download CSV</button></div>
+          <div className="plcardhead"><div><h3>Store × item table</h3><span className="small">Units each store ordered of each item</span></div><button style={{ marginLeft: "auto" }} onClick={csv}>Download CSV</button></div>
           <div className="scroll">
             <table className="grid pltable matrix storeitem">
               <thead><tr><th className="left">Store</th>{prodsShown.map((p) => <th key={p.id}>{p.name.replace(' Concentrate', '').replace(' Seasoning', '')}</th>)}<th>Total</th></tr></thead>
