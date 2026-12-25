@@ -1,5 +1,6 @@
 import { ask } from './dialog.jsx'
 import Icon from './Icon.jsx'
+import ErrorBoundary from './ErrorBoundary.jsx'
 import React, { useEffect, useState, useCallback } from 'react'
 import { sb, loadRef } from './lib.js'
 import Login, { NewPassword } from './pages/Login.jsx'
@@ -128,6 +129,7 @@ export default function App() {
         </div>
       </header>
       <Shell me={me} ws={ws} current={view === 'home' ? 'home' : view} onPassword={changePassword}>
+      <ErrorBoundary k={hash}>
       {view === 'home' && <main><Desktop me={me} ws={ws} /></main>}
       {view === 'workspace' && <main><Access ws={ws} reloadWs={reloadWs} ref_={ref} /></main>}
       {view === 'stores' && <main><Stores ref_={ref} reloadRef={reloadRef} /></main>}
@@ -156,6 +158,7 @@ export default function App() {
           {current === 'admin' && <Admin {...props} />}
         </main>
       </>}
+      </ErrorBoundary>
       </Shell>
     </div>
   )
