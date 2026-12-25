@@ -222,6 +222,13 @@ function List({ ref_, readAll, canScore, me, isAdmin }) {
     <section>
       <div className="row"><h2>{readAll ? 'Scorecards' : 'My scorecards'}</h2>
         {canScore && <a className="btn primary" href="#eval/new">+ New scorecard</a>}</div>
+      <Filters show={status} setShow={setStatus} from={from} setFrom={setFrom} to={to} setTo={setTo} onRefresh={load}
+        sets={canScore ? [['submitted', 'Submitted'], ['draft', `Drafts (${drafts})`], ['all', 'All']] : []}
+        active={store !== 'all' ? 1 : 0} onClear={() => setStore('all')}>
+        {readAll && <label>Store<select value={store} onChange={(e) => setStore(e.target.value)}><option value="all">All stores</option>
+          {ref_.stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>}
+      </Filters>
+      <div className="row listtools"><SearchBox value={q} onChange={setQ} placeholder="Search store, manager, evaluator, month" /></div>
       {msg && <p className="ok">{msg}</p>}
       <ScoreResume rows={rows.filter((r) => r.status === 'submitted' && (store === 'all' || r.store_code === store) && (!from || (r.eval_date || '') >= from) && (!to || (r.eval_date || '') <= to))} drafts={draftList.length} storeName={storeName} />
       {canScore && draftList.length > 0 && <>
@@ -234,13 +241,6 @@ function List({ ref_, readAll, canScore, me, isAdmin }) {
               <button className="small" onClick={() => delDraft(r)} aria-label={'Delete draft for ' + r.store_code}>Delete</button></div>
           </article>))}</div>
       </>}
-      <Filters show={status} setShow={setStatus} from={from} setFrom={setFrom} to={to} setTo={setTo} onRefresh={load}
-        sets={canScore ? [['submitted', 'Submitted'], ['draft', `Drafts (${drafts})`], ['all', 'All']] : []}
-        active={store !== 'all' ? 1 : 0} onClear={() => setStore('all')}>
-        {readAll && <label>Store<select value={store} onChange={(e) => setStore(e.target.value)}><option value="all">All stores</option>
-          {ref_.stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>}
-      </Filters>
-      <div className="row listtools"><SearchBox value={q} onChange={setQ} placeholder="Search store, manager, evaluator, month" /></div>
       {!shown.length && <p className="muted">No scorecards yet.</p>}
       <div className="evallist">
         {shown.map((r) => {
