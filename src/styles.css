@@ -1044,3 +1044,20 @@ button.plcardhead.invsubhead, button.plcardhead.invsubhead:hover, button.plcardh
 .invdetail .pltable { margin: 0; }
 .pltable tr.invvrow td { background: #fafafa; font-weight: 800; font-size: 12px; letter-spacing: .4px; text-transform: uppercase; color: var(--red-d, #a01418); }
 .invdetail td.strong { white-space: nowrap; }
+
+/* Toast links: people and store managers, Integrations cards */
+.toastwho { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.toastsearch { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 8px; }
+.toastsearch .searchbox { max-width: none; }
+.toasthits { display: flex; flex-direction: column; border: 1.5px solid var(--line, #e5e1dc); border-radius: 12px; overflow: hidden; background: #fff; }
+.toasthits p { margin: 8px 12px; }
+button.toasthit, button.toasthit:hover, button.toasthit:focus { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: #fff; color: var(--ink); border: 0; border-bottom: 1px solid var(--line, #eee); border-radius: 0; padding: 8px 12px; box-shadow: none; transform: none; font-weight: 400; }
+button.toasthit:last-child { border-bottom: 0; }
+.storelink .link { margin-left: auto; }
+.integgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; margin-top: 12px; }
+button.integcard, button.integcard:hover, button.integcard:focus { display: flex; align-items: center; gap: 14px; text-align: left; background: #fff; color: var(--ink); border: 1.5px solid var(--line, #e5e1dc); border-radius: 16px; padding: 16px; box-shadow: none; transform: none; font-weight: 400; cursor: pointer; }
+.integtext { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; } .integtext b { font-size: 18px; font-weight: 800; }
+.integlogo { flex: 0 0 auto; width: 58px; height: 58px; border-radius: 14px; display: grid; place-items: center; font-weight: 900; font-size: 17px; letter-spacing: -.5px; }
+.toastlogo { background: #ff4c00; color: #fff; text-transform: lowercase; }
+.integhead { display: flex; align-items: center; gap: 14px; margin-bottom: 8px; } .integhead h2 { margin: 0; } .integhead p { margin: 2px 0 0; }
+.crumbs { margin: 0 0 8px; } .crumbs .link { display: inline-flex; align-items: center; gap: 4px; }

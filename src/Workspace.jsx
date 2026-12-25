@@ -161,6 +161,52 @@ function rolesOf(u, grants, evalRoles, invRoles = {}) {
   return { production: prod, evaluations: ev, inventory: inv }
 }
 
+/* ── Toast employees (brought from Toast every night), shared by Users, Stores and Integrations ── */
+export const empName = (e) => e ? `${e.chosen_name || e.first_name || ''} ${e.last_name || ''}`.trim() || 'No name' : ''
+async function loadEmployees() {
+  const out = []
+  for (let i = 0; i < 20; i++) {
+    const { data, error } = await sb.from('employees').select('guid,store_code,first_name,last_name,chosen_name,email,jobs,active,synced_at').order('guid').range(i * 1000, i * 1000 + 999)
+    if (error) return []
+    out.push(...data); if (data.length < 1000) break
+  }
+  return out
+}
+function useEmployees() {
+  const [emps, setEmps] = useState(null)
+  const reload = () => loadEmployees().then(setEmps)
+  useEffect(() => { reload() }, [])
+  return [emps || [], !!emps, reload]
+}
+const isMgrJob = (e) => (e.jobs || []).some((j) => /manager|gm\b|general/i.test(j))
+// one person can be in Toast once per store: the same guid in several stores is the same person
+const byGuid = (emps, g) => g ? emps.find((e) => e.guid === g) : null
+const byEmail = (emps, email) => { const x = (email || '').trim().toLowerCase(); return x ? emps.find((e) => e.email === x) : null }
+const storesOfGuid = (emps, g) => [...new Set(emps.filter((e) => e.guid === g).map((e) => e.store_code))]
+function ToastPerson({ e, emps, note }) {
+  if (!e) return null
+  const sts = storesOfGuid(emps, e.guid)
+  return <span className="toastwho"><b>{empName(e)}</b><span className="pemail">{[sts.join(', '), (e.jobs || []).join(', '), e.email].filter(Boolean).join(' · ')}</span>{note && <span className="pemail">{note}</span>}</span>
+}
+// search Toast employees by name or e-mail; onPick(employee)
+function ToastSearch({ emps, onPick, store, placeholder = 'Search Toast employees by name or e-mail', autoFocus }) {
+  const [q, setQ] = useState('')
+  const f = (t) => (t || '').toLowerCase()
+  const words = f(q).split(/\s+/).filter(Boolean)
+  const seen = new Set()
+  const hits = !words.length ? [] : emps.filter((e) => (!store || e.store_code === store) && words.every((w) => f(`${e.first_name} ${e.last_name} ${e.chosen_name} ${e.email}`).includes(w)))
+    .sort((a, b) => (b.active - a.active) || empName(a).localeCompare(empName(b))).filter((e) => !seen.has(e.guid) && seen.add(e.guid)).slice(0, 8)
+  return (
+    <div className="toastsearch">
+      <label className="searchbox"><Icon name="search" size={18} /><input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder} aria-label={placeholder} autoFocus={autoFocus} /></label>
+      {words.length > 0 && <div className="toasthits">
+        {hits.map((e) => <button type="button" key={e.guid} className="toasthit" onClick={() => { onPick(e); setQ('') }}>
+          <ToastPerson e={e} emps={emps} />{!e.active && <span className="muted small">Inactive in Toast</span>}</button>)}
+        {!hits.length && <p className="muted small">Nobody in Toast matches “{q}”.</p>}
+      </div>}
+    </div>)
+}
+
 // master account: add people and set, in one card, their modules and their role in each
 export function Access({ ws, reloadWs, ref_ }) {
   const [users, setUsers] = useState(null)
@@ -172,8 +218,9 @@ export function Access({ ws, reloadWs, ref_ }) {
   const [fMod, setFMod] = useState('')     // '' = all, a module key, or 'none'
   const [fRole, setFRole] = useState('')
   const [fActive, setFActive] = useState('active')
-  const [card, setCard] = useState(null)   // { isNew, email, name, active, roles: { production, evaluations } }
+  const [card, setCard] = useState(null)   // { isNew, email, name, active, roles: { production, evaluations }, toast }
   const [m, setM] = useState(null)
+  const [emps, empsReady] = useEmployees()
   const load = async () => {
     try {
       const [u, g, r, a, ir] = await Promise.all([sb.from('app_users').select('*').order('name'), sb.from('user_modules').select('*'), sb.from('eval_roles').select('*'), sb.rpc('admin_accounts'), sb.from('inv_roles').select('*')])
@@ -189,9 +236,17 @@ export function Access({ ws, reloadWs, ref_ }) {
   const mods = ws.modules.filter((mo) => MODULE_ROLES[mo.key])
   // a store's e-mail belongs to the store: its Store Manager's name and store come from the store card
   const storeOf = (email) => { const e = (email || '').trim().toLowerCase(); return e ? ref_.stores.find((s) => s.email === e) : null }
+  // who a user is in Toast: a store's e-mail is its manager; anyone else is linked by hand or found by e-mail
+  const toastOf = (email, guid) => {
+    const st = storeOf(email)
+    if (st) return { e: byGuid(emps, st.manager_employee), via: 'store', st }
+    const e = guid === '' ? null : byGuid(emps, guid) || (guid == null ? byEmail(emps, email) : null)
+    return { e, via: guid ? 'linked' : e ? 'email' : '' }
+  }
 
-  const openNew = () => { setM(null); setCard({ isNew: true, email: '', name: '', active: true, roles: {} }) }
-  const openEdit = (u) => { setM(null); setCard({ isNew: false, email: u.email, name: u.name || '', active: !!u.active, roles: rolesOf(u, grants, evalRoles, invRoles) }) }
+  // card.toast: undefined = not chosen (found by e-mail if it matches), '' = not linked, guid = linked
+  const openNew = () => { setM(null); setCard({ isNew: true, email: '', name: '', active: true, roles: {}, toast: undefined, was: null }) }
+  const openEdit = (u) => { setM(null); setCard({ isNew: false, email: u.email, name: u.name || '', active: !!u.active, roles: rolesOf(u, grants, evalRoles, invRoles), toast: u.toast_employee || undefined, was: u.toast_employee || null }) }
   async function save() {
     try {
       const c = card
@@ -208,6 +263,8 @@ export function Access({ ws, reloadWs, ref_ }) {
       if (!c.active && !c.isNew && !await ask.confirm(`Deactivate ${who}? They won’t be able to sign in to any module.`)) return
       check(await sb.rpc('save_person', { p_email: email, p_name: who, p_store: st?.code || null, p_active: c.active,
         p_prod: c.roles.production || null, p_eval: c.roles.evaluations || null, p_inv: c.roles.inventory || null }))
+      const link = isStore ? null : toastOf(email, c.toast).e?.guid || null
+      if (link !== (c.was || null)) check(await sb.rpc('set_user_toast', { p_email: email, p_guid: link }))
       setCard(null)
       setM({ ok: c.isNew ? `${who} added. They create their own password with "First time here? Create your password".` : `${who} saved.` })
       await load(); reloadWs()
@@ -266,7 +323,10 @@ export function Access({ ws, reloadWs, ref_ }) {
               <span className="pwho">
                 <b>{u.name || u.email}</b>
                 <span className="pemail">{u.email}</span>
-                <span className={'status ' + (u.active ? 'on' : 'off')}><i />{u.active ? 'Active' : 'Inactive'}</span>
+                <span className="storetags"><span className={'status ' + (u.active ? 'on' : 'off')}><i />{u.active ? 'Active' : 'Inactive'}</span>
+                  {!u.is_ws_admin && empsReady && (() => { const t = toastOf(u.email, u.toast_employee); return t.e
+                    ? <span className="toastsync on" title={empName(t.e) + (t.via === 'store' ? ' · store manager in Toast' : '')}><Icon name="refresh" size={13} />Linked to Toast</span>
+                    : <span className="toastsync off"><Icon name="refresh" size={13} />Not linked to Toast</span> })()}</span>
               </span>
               <span className="pmods">
                 {u.is_ws_admin ? <span className="pmod"><Icon name="key" size={16} /><span className="pmodname">All modules</span><span className="rolepill r-master">Master · full access</span></span>
@@ -304,6 +364,23 @@ export function Access({ ws, reloadWs, ref_ }) {
                 : <input value={card.name} onChange={(e) => setCard({ ...card, name: e.target.value })} placeholder="e.g. Maria Lopez" autoFocus={card.isNew} />}</label>
               <label style={{ flex: '1 1 240px' }}>E-mail<input type="email" value={card.email} disabled={!card.isNew} onChange={(e) => setCard({ ...card, email: e.target.value })} placeholder="name@blazinhotchicken.com" /></label>
             </div>
+            {(() => {
+              if (needsStore || storeOf(card.email)) { const t = toastOf(card.email); return <>
+                <div className="permsec">Toast <span className={'toastsync ' + (t.e ? 'on' : 'off')}><Icon name="refresh" size={13} />{t.e ? 'Linked to Toast' : 'Not linked to Toast'}</span></div>
+                {t.e ? <div className="storelink"><Icon name="user" size={18} /><ToastPerson e={t.e} emps={emps} note={`Manager of ${t.st.code} in Toast. It changes with the store’s manager in Stores.`} /></div>
+                  : <p className="muted small">This is a store’s e-mail: it links through the store’s manager. Pick the manager from Toast in the <a href="#stores">store’s card</a>.</p>}
+              </> }
+              const t = toastOf(card.email, card.toast)
+              return <>
+                <div className="permsec">Toast <span className={'toastsync ' + (t.e ? 'on' : 'off')}><Icon name="refresh" size={13} />{t.e ? 'Linked to Toast' : 'Not linked to Toast'}</span></div>
+                {t.e ? <div className="storelink"><Icon name="user" size={18} />
+                    <ToastPerson e={t.e} emps={emps} note={t.via === 'email' ? 'Found in Toast by the e-mail.' : ''} />
+                    <button type="button" className="link small" onClick={() => setCard({ ...card, toast: '' })}>Unlink</button></div>
+                  : <>{card.toast === '' && <p className="muted small">Not linked. Search to link this person to their Toast profile.</p>}
+                    <ToastSearch emps={emps} onPick={(e) => setCard({ ...card, toast: e.guid, name: card.name || empName(e), email: card.isNew && !card.email && e.email ? e.email : card.email })}
+                      placeholder={card.isNew ? 'Bring from Toast: search by name or e-mail' : 'Search Toast employees by name or e-mail'} />
+                    {!empsReady ? <p className="muted small">Loading Toast employees…</p> : !emps.length && <p className="muted small">No Toast employees yet. Bring them in Integrations › Toast.</p>}</>}
+              </> })()}
             <div className="permsec">Modules &amp; roles <span>Tick a module to give access, then pick one role</span></div>
             {mods.map((mo) => {
               const on = card.roles[mo.key] != null
@@ -370,6 +447,7 @@ export function Stores({ ref_, reloadRef }) {
   const [card, setCard] = useState(null)   // { isNew, code, name, address, email, manager_name, active, sort }
   const [m, setM] = useState(null)
   const [syncing, setSyncing] = useState('')
+  const [emps, empsReady] = useEmployees()
   useEffect(() => { setRows(ref_.stores) }, [ref_.stores])
   async function syncToast(code) {
     setSyncing(code || 'all'); setM(null)
@@ -401,7 +479,7 @@ export function Stores({ ref_, reloadRef }) {
       if (taken) throw new Error(`${email} already belongs to ${taken.code} · ${taken.name}.`)
       const before = c.isNew ? '' : rows.find((r) => r.code === code)?.manager_name || ''
       if (!c.active && !c.isNew && !await ask.confirm(`Deactivate ${code} · ${name}? It stays in the history but won’t appear for new orders or scorecards.`)) return
-      check(await sb.from('stores').upsert({ code, name, address: (c.address || '').trim() || null, email: email || null, manager_name: manager || null, active: c.active, sort: c.isNew ? Math.max(0, ...rows.map((r) => Number(r.sort) || 0)) + 1 : c.sort }))
+      check(await sb.from('stores').upsert({ code, name, address: (c.address || '').trim() || null, email: email || null, manager_name: manager || null, manager_employee: c.manager_employee || null, active: c.active, sort: c.isNew ? Math.max(0, ...rows.map((r) => Number(r.sort) || 0)) + 1 : c.sort }))
       await reloadRef(); setCard(null); setM({ ok: `${code} · ${name} ${c.isNew ? 'added' : 'saved'}.`,
         pw: before && before !== manager ? `If ${before} no longer manages this store, change the password of ${email || 'the store’s e-mail'} and reset its portal password in Users & Permissions, so they can’t sign in anymore.` : '' })
     } catch (e) { ask.alert(e.message) }
@@ -419,7 +497,7 @@ export function Stores({ ref_, reloadRef }) {
       <div className="row listtools">
         <label className="searchbox"><Icon name="search" size={18} /><input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search stores or managers" aria-label="Search stores" /></label>
         <button onClick={() => syncToast()} disabled={!!syncing}>{syncing === 'all' ? 'Syncing…' : 'Sync with Toast'}</button>
-        <button className="primary" onClick={() => { setM(null); setCard({ isNew: true, code: '', name: '', address: '', email: '', manager_name: '', active: true }) }}>+ Add store</button>
+        <button className="primary" onClick={() => { setM(null); setCard({ isNew: true, code: '', name: '', address: '', email: '', manager_name: '', manager_employee: '', active: true }) }}>+ Add store</button>
       </div>
       {m && <p className={m.err ? 'error' : 'ok'}>{m.err || m.ok}</p>}
       {m?.pw && <p className="notice">{m.pw}</p>}
@@ -433,10 +511,11 @@ export function Stores({ ref_, reloadRef }) {
                 {(r.phone || todayHours(r)) && <span className="pemail">{[phoneFmt(r.phone), todayHours(r)].filter(Boolean).join(' · ')}</span>}
                 <span className="storetags"><span className={'status ' + (r.active ? 'on' : 'off')}><i />{r.active ? 'Active' : 'Inactive'}</span><ToastSync r={r} /></span></span>
               <span className="pmods">
-                <span className="pmod"><Icon name="user" size={16} /><span className="pmodname">{r.manager_name || <span className="muted">Unassigned</span>}</span>{r.manager_name && <span className="rolepill r-store">Store Manager</span>}</span>
+                <span className="pmod"><Icon name="user" size={16} /><span className="pmodname">{r.manager_name || <span className="muted">Unassigned</span>}</span>{r.manager_name && <span className="rolepill r-store">Store Manager</span>}
+                  {r.manager_name && empsReady && <span className={'toastsync ' + (byGuid(emps, r.manager_employee) ? 'on' : 'off')}><Icon name="refresh" size={13} />{byGuid(emps, r.manager_employee) ? 'Linked to Toast' : 'Not linked to Toast'}</span>}</span>
                 <span className="pemail">{r.email ? r.email + (mg.some((u) => u.email === r.email) ? '' : ' · no portal access yet') : 'No store e-mail yet'}</span>
               </span>
-              <span className="pedit"><button className="small editbtn" onClick={() => { setM(null); setCard({ isNew: false, code: r.code, name: r.name, address: r.address || '', email: r.email || '', manager_name: r.manager_name || '', active: !!r.active, sort: r.sort }) }} aria-label={'Edit ' + r.code}><Icon name="edit" size={15} /> Edit</button></span>
+              <span className="pedit"><button className="small editbtn" onClick={() => { setM(null); setCard({ isNew: false, code: r.code, name: r.name, address: r.address || '', email: r.email || '', manager_name: r.manager_name || '', manager_employee: r.manager_employee || '', active: !!r.active, sort: r.sort }) }} aria-label={'Edit ' + r.code}><Icon name="edit" size={15} /> Edit</button></span>
             </article>)
         })}
       </div>
@@ -457,9 +536,24 @@ export function Stores({ ref_, reloadRef }) {
             </div>
             <label>Address<input value={card.address} placeholder="Street, city, ZIP" onChange={(e) => setCard({ ...card, address: e.target.value })} /></label>
             <div className="inline">
-              <label style={{ flex: '1 1 200px' }}>Store manager<input value={card.manager_name} placeholder="Unassigned" onChange={(e) => setCard({ ...card, manager_name: e.target.value })} /></label>
+              <label style={{ flex: '1 1 200px' }}>Store manager<input value={card.manager_name} placeholder="Unassigned" disabled={!!byGuid(emps, card.manager_employee)} onChange={(e) => setCard({ ...card, manager_name: e.target.value, manager_employee: '' })} /></label>
               <label style={{ flex: '1 1 240px' }}>Store e-mail<input type="email" value={card.email} placeholder="bhc010@blazinhotchicken.com" onChange={(e) => setCard({ ...card, email: e.target.value })} /></label>
             </div>
+            {(() => {
+              const cur = byGuid(emps, card.manager_employee)
+              const here = emps.filter((e) => e.store_code === card.code && e.active)
+              const mgrs = here.filter(isMgrJob).sort((a, b) => empName(a).localeCompare(empName(b)))
+              return <>
+                <div className="permsec">Manager in Toast <span className={'toastsync ' + (cur ? 'on' : 'off')}><Icon name="refresh" size={13} />{cur ? 'Linked to Toast' : 'Not linked to Toast'}</span></div>
+                {cur ? <div className="storelink"><Icon name="user" size={18} /><ToastPerson e={cur} emps={emps} />
+                    <button type="button" className="link small" onClick={() => setCard({ ...card, manager_employee: '' })}>Unlink</button></div>
+                  : !empsReady ? <p className="muted small">Loading Toast employees…</p> : <>
+                    {mgrs.length > 0 && <label>Managers of this store in Toast<select value="" onChange={(e) => { const x = byGuid(emps, e.target.value); if (x) setCard({ ...card, manager_employee: x.guid, manager_name: empName(x) }) }}>
+                      <option value="">Choose…</option>{mgrs.map((e) => <option key={e.guid} value={e.guid}>{empName(e)} · {(e.jobs || []).join(', ')}</option>)}</select></label>}
+                    <ToastSearch emps={emps} store={here.length ? card.code : undefined} onPick={(x) => setCard({ ...card, manager_employee: x.guid, manager_name: empName(x) })}
+                      placeholder={here.length ? 'Or search this store’s Toast employees' : 'Search Toast employees by name or e-mail'} />
+                  </>}
+              </> })()}
             {card.isNew && <p className="muted small">The store number can’t be changed once the store is saved.</p>}
             {!card.isNew && (() => { const r = rows.find((x) => x.code === card.code) || {}; return <>
               <div className="permsec">From Toast <ToastSync r={r} /></div>
@@ -500,7 +594,33 @@ const money = (n) => n == null ? '—' : '$' + Number(n).toLocaleString('en-US',
 const mmss = (s) => s == null ? '—' : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`
 const yesterday = () => { const d = new Date(new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }) + 'T12:00:00'); d.setDate(d.getDate() - 1); return d.toLocaleDateString('en-CA') }
 
+// Integrations: one card per connected system; open a card to see and manage it
 export function Integrations({ ref_, reloadRef }) {
+  const [open, setOpen] = useState(() => location.hash.split('/')[1] || '')
+  const [emps, empsReady, reloadEmps] = useEmployees()
+  useEffect(() => { const f = () => setOpen(location.hash.split('/')[1] || ''); window.addEventListener('hashchange', f); return () => window.removeEventListener('hashchange', f) }, [])
+  const go = (k) => { location.hash = k ? '#integrations/' + k : '#integrations' }
+  if (open === 'toast') return <ToastIntegration ref_={ref_} reloadRef={reloadRef} emps={emps} empsReady={empsReady} reloadEmps={reloadEmps} back={() => go('')} />
+  const linked = ref_.stores.filter((s) => s.toast_guid).length
+  const people = new Set(emps.filter((e) => e.active).map((e) => e.guid)).size
+  return (
+    <section>
+      <h2>Integrations</h2>
+      <p className="muted">Systems connected to the portal. Open one to see its data and settings. Only the master account sees this page.</p>
+      <div className="integgrid">
+        <button type="button" className="integcard" onClick={() => go('toast')}>
+          <span className="integlogo toastlogo" aria-hidden="true">toast</span>
+          <span className="integtext"><b>Toast</b><span className="muted small">Point of sale: stores, orders, sales, labor and employees</span>
+            <span className="storetags"><span className={'toastsync ' + (linked ? 'on' : 'off')}><Icon name="refresh" size={13} />{linked ? 'Connected' : 'Not connected'}</span>
+              <span className="pill">{linked} of {ref_.stores.length} stores</span>{empsReady && <span className="pill">{people} employees</span>}</span></span>
+          <Icon name="right" size={20} />
+        </button>
+      </div>
+    </section>
+  )
+}
+
+function ToastIntegration({ ref_, reloadRef, emps, empsReady, reloadEmps, back }) {
   const [locs, setLocs] = useState(null)       // Toast locations, if Toast lists them
   const [note, setNote] = useState('')
   const [links, setLinks] = useState(() => Object.fromEntries(ref_.stores.map((s) => [s.code, s.toast_guid || ''])))
@@ -549,14 +669,24 @@ export function Integrations({ ref_, reloadRef }) {
     } catch (e) { setM({ err: e.message }) }
     setBusy('')
   }
+  async function bringStaff() {
+    setBusy('staff'); setM(null)
+    try {
+      const r = await call({ action: 'staff' })
+      const bad = (r.stores || []).filter((x) => x.error)
+      await reloadEmps()
+      setM(bad.length ? { err: 'Not brought for: ' + bad.map((x) => `${x.store_code} (${x.error})`).join(', ') } : { ok: `Employees brought from Toast for ${(r.stores || []).length} stores.` })
+    } catch (e) { setM({ err: e.message }) }
+    setBusy('')
+  }
   const linked = ref_.stores.filter((s) => s.toast_guid).length
   const byStore = Object.fromEntries((rows || []).map((r) => [r.store_code, r]))
   const tot = (k) => (rows || []).reduce((t, r) => t + Number(r[k] || 0), 0)
   const shownStores = ref_.stores.filter((s) => s.toast_guid || byStore[s.code])
   return (
     <section>
-      <h2>Integrations</h2>
-      <p className="muted">Connections to other systems. Only the master account sees this page.</p>
+      <p className="crumbs"><button type="button" className="link" onClick={back}><Icon name="left" size={15} /> All integrations</button></p>
+      <div className="integhead"><span className="integlogo toastlogo" aria-hidden="true">toast</span><div><h2>Toast</h2><p className="muted">Point of sale. Stores, orders, sales, labor and employees come from here every night.</p></div></div>
       {m && <p className={m.err ? 'error' : 'ok'}>{m.err || m.ok}</p>}
 
       <div className="plcard">
@@ -581,6 +711,23 @@ export function Integrations({ ref_, reloadRef }) {
           </table></div>
         </div>
         <div className="plcardfoot"><button className="primary" onClick={saveLinks} disabled={busy === 'links'}>Save links</button></div>
+      </div>
+
+      <div className="plcard">
+        <div className="plcardhead"><div><h3>Toast · employees</h3><span className="muted small">Brought from Toast every night. Users and store managers link to them.</span></div>
+          <span className="spill ok" style={{ marginLeft: 'auto' }}>{new Set(emps.filter((e) => e.active).map((e) => e.guid)).size} active</span></div>
+        <div className="detailsbody">
+          {!empsReady ? <p className="muted">Loading…</p> : <div className="scroll"><table className="grid pltable">
+            <thead><tr><th className="left">Store</th><th>Active</th><th>Inactive</th><th>With e-mail</th><th>Managers</th><th className="left">Store manager in the portal</th><th className="left">Last brought</th></tr></thead>
+            <tbody>{ref_.stores.filter((s) => s.toast_guid).map((s) => { const e = emps.filter((x) => x.store_code === s.code), a = e.filter((x) => x.active), mg = byGuid(emps, s.manager_employee)
+              const last = e.reduce((t, x) => x.synced_at > t ? x.synced_at : t, '')
+              return <tr key={s.code}><td className="left"><b>{s.code}</b> · {s.name}</td><td>{a.length}</td><td>{e.length - a.length}</td><td>{a.filter((x) => x.email).length}</td><td>{a.filter(isMgrJob).length}</td>
+                <td className="left">{mg ? <span className="toastsync on"><Icon name="refresh" size={13} />{empName(mg)}</span> : <span className="toastsync off"><Icon name="refresh" size={13} />{s.manager_name ? s.manager_name + ' · not linked' : 'Unassigned'}</span>}</td>
+                <td className="left small muted">{last ? new Date(last).toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—'}</td></tr> })}</tbody>
+          </table></div>}
+          <p className="muted small">Link each store’s manager in Stores, and each person in Users &amp; Permissions (people are found by their e-mail in Toast).</p>
+        </div>
+        <div className="plcardfoot"><button onClick={bringStaff} disabled={busy === 'staff'}>{busy === 'staff' ? 'Asking Toast…' : 'Bring employees from Toast now'}</button></div>
       </div>
 
       <div className="plcard">

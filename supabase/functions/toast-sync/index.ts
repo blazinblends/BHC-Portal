@@ -228,7 +228,7 @@ async function staffFor(token: string, admin: any, s: any) {
   const jobs = new Map<string, string>();
   for (const x of (j.status === 200 && Array.isArray(j.body) ? j.body : [])) if (x?.guid) jobs.set(x.guid, x.title || "");
   const rows = (Array.isArray(e.body) ? e.body : []).filter((x: any) => x?.guid).map((x: any) => ({
-    store_code: s.code, guid: x.guid, first_name: x.firstName || null, last_name: x.lastName || null, chosen_name: x.chosenName || null,
+    store_code: s.code, guid: x.guid, first_name: x.firstName || null, last_name: x.lastName || null, chosen_name: x.chosenName || null, email: (x.email || "").trim().toLowerCase() || null,
     jobs: (x.jobReferences || []).map((r: any) => jobs.get(r.guid)).filter(Boolean),
     active: !x.deleted && !x.disabled, synced_at: new Date().toISOString() }));
   for (let i = 0; i < rows.length; i += 500) { const { error } = await admin.from("employees").upsert(rows.slice(i, i + 500)); if (error) throw error }
