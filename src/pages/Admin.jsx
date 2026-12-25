@@ -42,9 +42,10 @@ function Pars({ ref_, reloadRef }) {
     } catch (e) { setM({ err: e.message }) }
   }
   return (
-    <>
+    <div className="plcard">
+      <div className="plcardhead"><div><h3>Store PARs</h3><span className="small">How much of each product every store should keep</span></div></div>
       <div className="scroll">
-        <table className="grid matrix">
+        <table className="grid pltable matrix">
           <thead><tr><th className="left">Product</th>{stores.map((s) => <th key={s.code} title={s.name}>{s.code}</th>)}</tr></thead>
           <tbody>
             {products.map((p) => (
@@ -57,9 +58,8 @@ function Pars({ ref_, reloadRef }) {
           </tbody>
         </table>
       </div>
-      <div className="actions"><button className="primary" onClick={save}>Save PARs</button></div>
-      <Msg m={m} />
-    </>
+      <div className="plcardfoot"><Msg m={m} /><button className="primary" onClick={save}>Save PARs</button></div>
+    </div>
   )
 }
 
@@ -79,8 +79,9 @@ function Products({ ref_, reloadRef }) {
     } catch (e) { setM({ err: e.message }) }
   }
   return (
-    <>
-      <div className="scroll"><table className="grid">
+    <div className="plcard">
+      <div className="plcardhead"><div><h3>Products</h3><span className="small">Spices and sauces the stores order</span></div></div>
+      <div className="scroll"><table className="grid pltable">
         <thead><tr><th>#</th><th className="left">Product</th><th>Category</th><th>Unit</th><th>Production PAR</th><th>Active</th></tr></thead>
         <tbody>
           {rows.map((r, i) => (
@@ -95,12 +96,12 @@ function Products({ ref_, reloadRef }) {
           ))}
         </tbody>
       </table></div>
-      <div className="actions">
+      <div className="plcardfoot">
+        <Msg m={m} />
         <button onClick={() => setRows([...rows, { name: '', unit: 'Bag', category: 'Seasoning', sort: rows.length + 1, active: true, westlake_par: 0 }])}>+ Add product</button>
         <button className="primary" onClick={save}>Save products</button>
       </div>
-      <Msg m={m} />
-    </>
+    </div>
   )
 }
 
@@ -125,9 +126,9 @@ function SupplyItems() {
     } catch (e) { setM({ err: e.message }) }
   }
   return (
-    <>
-      <p className="muted small">Products Blazin’ Hot Chicken buys and distributes to the stores. Turn one off to hide it without losing its history.</p>
-      <div className="scroll"><table className="grid">
+    <div className="plcard">
+      <div className="plcardhead"><div><h3>Supply Items</h3><span className="small">Products Blazin’ Hot Chicken buys and distributes to the stores. Turn one off to hide it without losing its history.</span></div></div>
+      <div className="scroll"><table className="grid pltable">
         <thead><tr><th>#</th><th className="left">Product</th><th>Category</th><th>Unit</th><th>Pack</th><th>Active</th></tr></thead>
         <tbody>
           {rows.map((r, i) => (
@@ -142,12 +143,12 @@ function SupplyItems() {
           ))}
         </tbody>
       </table></div>
-      {!rows.length && <p className="muted">No supply products yet. Add the first one.</p>}
-      <div className="actions">
+      {!rows.length && <p className="muted" style={{ padding: '0 16px' }}>No supply products yet. Add the first one.</p>}
+      <div className="plcardfoot">
+        <Msg m={m} />
         <button onClick={() => setRows([...rows, { name: '', category: 'Paper goods', unit: 'CS', pack: '', sort: rows.length + 1, active: true }])}>+ Add product</button>
         <button className="primary" onClick={save}>Save supply items</button>
       </div>
-      <Msg m={m} />
-    </>
+    </div>
   )
 }

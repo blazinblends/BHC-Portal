@@ -1100,3 +1100,11 @@ button.integcard, button.integcard:hover, button.integcard:focus { display: flex
 @media (max-width: 640px) { .orowtop .track { width: 100%; } }
 .spill.warn { background: var(--yellow-l); color: #8a5a00; }
 .pltable tr.invlow td { color: var(--red-d); } .pltable tr.invlow td:first-child { font-weight: 700; }
+
+/* every table header the same: light gray, no yellow (as in the standard cards) */
+.grid th { background: #fafafa; }
+.plcardfoot .ok, .plcardfoot .error { margin: 0 auto 0 0; }
+.grid tr.invvrow td { background: #fafafa; color: var(--red-d, #a01418); }
+.sumprods { background: #fff; border-bottom: 1px solid var(--line); }
+.sumgrid tbody tr:hover { background: inherit; }
+.sumgrid tfoot td { background: #fafafa; }
