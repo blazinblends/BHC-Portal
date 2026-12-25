@@ -7,6 +7,25 @@ import Icon from '../Icon.jsx'
 import { sb, check, fmt } from '../lib.js'
 import { Greeting } from '../Workspace.jsx'
 
+// periods in Chicago calendar days: weeks run Monday to Sunday, months are calendar months
+const TZ = 'America/Chicago'
+const todayCT = () => new Date().toLocaleDateString('en-CA', { timeZone: TZ })
+const addDay = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10) }
+const tzMid = (d) => { const g = Date.parse(d + 'T00:00:00Z'); const h = Number(new Date(g).toLocaleString('en-US', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23' })); return new Date(g + ((24 - h) % 24) * 3600e3) }
+function periodRange(p, cFrom, cTo) {
+  const t = todayCT(), dow = (new Date(t + 'T12:00:00Z').getUTCDay() + 6) % 7   // Monday = 0
+  const mon = addDay(t, -dow), m1 = t.slice(0, 8) + '01'
+  const pm = new Date(m1 + 'T12:00:00Z'); pm.setUTCMonth(pm.getUTCMonth() - 1)
+  if (p === 'thisweek') return [mon, t]
+  if (p === 'lastweek') return [addDay(mon, -7), addDay(mon, -1)]
+  if (p === 'thismonth') return [m1, t]
+  if (p === 'lastmonth') return [pm.toISOString().slice(0, 10), addDay(m1, -1)]
+  if (p === 'custom') return [cFrom || null, cTo || null]
+  return [null, null]
+}
+const dshort = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+const rangeLabel = (a, b) => a && b ? `${dshort(a)} – ${dshort(b)}` : a ? 'from ' + dshort(a) : ''
+
 const UNITS = ['CS', 'BG', 'BK', 'BX', 'PK', 'BT', 'EA', 'ROLL', 'GAL', 'LB']
 const num = (v) => (v === '' || v == null ? null : Number(v))
 const toOrder = (par, onHand) => (onHand == null ? null : Math.max(0, Math.ceil((par || 0) - onHand)))
@@ -192,7 +211,7 @@ function OrderByVendor({ lines }) {
 function History({ ref_, role, myStore }) {
   const [rows, setRows] = useState(null)
   const [store, setStore] = useState(myStore || '')
-  const [period, setPeriod] = useState('all')   // all | 7 | 14 | 30 | custom
+  const [period, setPeriod] = useState('all')   // all | thisweek | lastweek | thismonth | lastmonth | custom
   const [cFrom, setCFrom] = useState('')
   const [cTo, setCTo] = useState('')
   const [open, setOpen] = useState(null)
@@ -201,16 +220,20 @@ function History({ ref_, role, myStore }) {
   const [rank, setRank] = useState({})   // "vendor|item" -> catalog position, to show lines in count order
   useEffect(() => { sb.from('inv_items').select('vendor,name,sort,id').order('sort').order('id').then((r) => { if (!r.error) setRank(Object.fromEntries(r.data.map((x, k) => [x.vendor + '|' + x.name, k]))) }) }, [])
   useEffect(() => {
+    let live = true
     ;(async () => {
       try {
+        setRows(null)
         let q = sb.from('inv_submissions').select('*').order('created_at', { ascending: false }).limit(1000)
         if (store) q = q.eq('store_code', store)
-        if (period !== 'all' && period !== 'custom') q = q.gte('created_at', new Date(Date.now() - Number(period) * 864e5).toISOString())
-        if (period === 'custom' && cFrom) q = q.gte('created_at', new Date(cFrom + 'T00:00:00').toISOString())
-        if (period === 'custom' && cTo) q = q.lt('created_at', new Date(new Date(cTo + 'T00:00:00').getTime() + 864e5).toISOString())
-        setRows(check(await q))
-      } catch (e) { setErr(e.message) }
+        const [a, b] = periodRange(period, cFrom, cTo)
+        if (a) q = q.gte('created_at', tzMid(a).toISOString())
+        if (b) q = q.lt('created_at', tzMid(addDay(b, 1)).toISOString())
+        const r = check(await q)
+        if (live) setRows(r)
+      } catch (e) { if (live) setErr(e.message) }
     })()
+    return () => { live = false }
   }, [store, period, cFrom, cTo])
   async function toggle(s) {
     if (open === s.id) return setOpen(null)
@@ -228,10 +251,10 @@ function History({ ref_, role, myStore }) {
           <option value="">All stores</option>
           {ref_.stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>}
         <label>Period<select value={period} onChange={(e) => setPeriod(e.target.value)}>
-          <option value="all">All counts</option><option value="7">Last week</option><option value="14">Last 2 weeks</option><option value="30">Last month</option><option value="custom">Custom dates</option></select></label>
+          <option value="all">All counts</option><option value="thisweek">This week</option><option value="lastweek">Last week</option><option value="thismonth">This month</option><option value="lastmonth">Last month</option><option value="custom">Custom dates</option></select></label>
         {period === 'custom' && <><label>From<input type="date" value={cFrom} onChange={(e) => setCFrom(e.target.value)} /></label>
           <label>To<input type="date" value={cTo} onChange={(e) => setCTo(e.target.value)} /></label></>}
-        {rows && <span className="muted small">{rows.length} count(s)</span>}
+        {rows && <span className="muted small">{rows.length} count(s){period !== 'all' && periodRange(period, cFrom, cTo)[0] ? ' · ' + rangeLabel(...periodRange(period, cFrom, cTo)) : ''}</span>}
       </div>
       {err && <p className="error">{err}</p>}
       {!rows && !err && <p className="muted">Loading…</p>}
