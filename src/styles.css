@@ -1116,7 +1116,7 @@ button.integcard, button.integcard:hover, button.integcard:focus { display: flex
 /* Evaluations: each open draft in its own standard card */
 .drafttitle { margin: 12px 0 6px; }
 .draftgrid { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; max-width: 860px; }
-.draftgrid .plcard { margin: 0; }
+article.draftitem { grid-template-columns: 1fr; border-left-color: var(--yellow); }
 .draftbody { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 14px; }
 .draftbtns { display: flex; gap: 8px; }
 
@@ -1127,6 +1127,7 @@ button.integcard, button.integcard:hover, button.integcard:focus { display: flex
 :is(.plcard, .orow, .prow, .order, .ordercard, .evalrow, .stopbox) :is(button, a.btn, .btn),
 :is(.plcard, .orow, .prow, .order, .ordercard, .evalrow, .stopbox) :is(button, a.btn, .btn):hover {
   background: #fff; color: var(--ink); border-color: var(--ink); box-shadow: none; transform: none;
+  padding: 4px 10px; font-size: 13px; min-height: 0; border-radius: 8px; border-width: 1.5px;
 }
 :is(.plcard, .orow, .prow, .order, .ordercard, .evalrow, .stopbox) :is(button, a.btn, .btn):disabled { opacity: .5; }
 .plcardhead :is(button, .btn), .plcardhead :is(button, .btn):hover { background: #fff; color: var(--red); border-color: #fff; }

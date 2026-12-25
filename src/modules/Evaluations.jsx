@@ -199,14 +199,12 @@ function List({ ref_, readAll, canScore, me, isAdmin }) {
       {canScore && draftList.length > 0 && <>
         <h3 className="drafttitle">Open drafts ({draftList.length})</h3>
         <div className="draftgrid">{draftList.map((r) => (
-          <div key={r.id} className="plcard draftcard">
-            <div className="plcardhead"><div><h3>{r.store_code} · {storeName(r.store_code)}</h3><span className="small">{periodLabel(r.period_start, r.period_end)} · draft</span></div></div>
-            <div className="draftbody">
-              <span className="small">Visit {dmy(r.eval_date)} · Manager: {r.manager_name || '—'}{r.evaluator_email !== me.email ? ' · By ' + (r.evaluator_name || r.evaluator_email) : ''}</span>
-              <span className="draftbtns"><button className="small danger" onClick={() => delDraft(r)} aria-label={'Delete draft for ' + r.store_code}>Delete</button>
-                <a className="btn small primary" href={'#eval/card/' + r.id}>Continue</a></span>
-            </div>
-          </div>))}</div>
+          <article key={r.id} className="orow draftitem">
+            <div className="orowtop"><div><b>{r.store_code}</b> · {storeName(r.store_code)} <span className="pill prepared">Draft</span></div></div>
+            <div className="orowwho"><div className="muted small">{periodLabel(r.period_start, r.period_end)} · visit {dmy(r.eval_date)} · Manager: {r.manager_name || '—'}{r.evaluator_email !== me.email ? ' · By ' + (r.evaluator_name || r.evaluator_email) : ''}</div></div>
+            <div className="orowact"><a className="btn small" href={'#eval/card/' + r.id}>Continue</a>
+              <button className="small" onClick={() => delDraft(r)} aria-label={'Delete draft for ' + r.store_code}>Delete</button></div>
+          </article>))}</div>
       </>}
       {(readAll || canScore) && <div className="filters">
         {readAll && <label>Store<select value={store} onChange={(e) => setStore(e.target.value)}><option value="all">All stores</option>
