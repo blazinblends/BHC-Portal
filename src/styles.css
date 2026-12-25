@@ -1119,3 +1119,8 @@ button.integcard, button.integcard:hover, button.integcard:focus { display: flex
 .draftgrid .plcard { margin: 0; }
 .draftbody { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 14px; }
 .draftbtns { display: flex; gap: 8px; }
+
+/* Spice order cards: buttons in the portal's colors (red filled = next step, red outline = the rest), no hover change */
+.orowact button:not(.primary), .orowact a.btn:not(.primary),
+.orowact button:not(.primary):hover, .orowact a.btn:not(.primary):hover { background: #fff; color: var(--red); border-color: var(--red); font-weight: 700; }
+.orowact button.primary, .orowact button.primary:hover { background: var(--red); color: #fff; border-color: var(--red); }
