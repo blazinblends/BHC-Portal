@@ -74,7 +74,7 @@ export default function App() {
   const tabs = []
   if (me.store_code) tabs.push(['order', 'New Order'], ['mine', 'My Orders'])
   if (me.is_driver && !me.is_admin) tabs.push(['deliveries', 'My Deliveries'])
-  if (prod || ro) tabs.push(['orders', 'Orders'], ['supply', 'Supply Orders'], ['production', 'Production List'], ['stock', 'Production Stock'])
+  if (prod || ro) tabs.push(['orders', 'Spice Orders'], ['supply', 'Supply Orders'], ['production', 'Production List'], ['stock', 'Production Stock'])
   if (me.is_admin || ro) tabs.push(['analytics', 'Analytics'])
   // module settings open from the gear in the top bar (module admins only)
   if (me.is_admin) tabs.push(['admin', 'Settings', true])

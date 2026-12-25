@@ -100,7 +100,7 @@ export default function Orders({ me, ref_, ro }) {
   const delivered = (orders || []).filter((o) => o.status === 'Delivered')
   return (
     <section>
-      <div className="row"><h2>Orders</h2><span className="muted small">{orders ? `${shown.length} ${shown.length === 1 ? 'order' : 'orders'} · ${shown.reduce((s, o) => s + total(o), 0)} units` : ''}</span></div>
+      <div className="row"><h2>Spice Orders</h2><span className="muted small">{orders ? `${shown.length} ${shown.length === 1 ? 'order' : 'orders'} · ${shown.reduce((s, o) => s + total(o), 0)} units` : ''}</span></div>
       <Filters {...{ show, setShow, from, setFrom, to, setTo }} onRefresh={load} active={(store ? 1 : 0) + (prod ? 1 : 0)} onClear={() => { setStore(''); setProd('') }}>
         <label>Store<select value={store} onChange={(e) => setStore(e.target.value)}><option value="">All stores</option>
           {ref_.stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>
