@@ -52,6 +52,7 @@ export default function Inventory({ me, ref_, route }) {
   const [sub] = route
   const tabs = []
   if (canCount) tabs.push(['count', 'Count & Order'])
+  tabs.push(['status', 'Inventory Status'])
   tabs.push(['history', 'History'])
   if (isAdmin) tabs.push(['settings', 'Settings', true])
   const cur = tabs.find((t) => t[0] === sub) ? sub : tabs[0][0]
@@ -66,6 +67,7 @@ export default function Inventory({ me, ref_, route }) {
       {role === 'viewer' && <div className="viewbar"><Icon name="eye" /> View only — you can see every store’s orders, but you can’t count or change anything.</div>}
       <main>
         {cur === 'count' && <Count {...ctx} />}
+        {cur === 'status' && <Status {...ctx} />}
         {cur === 'history' && <History {...ctx} />}
         {cur === 'settings' && <Settings {...ctx} />}
       </main>
@@ -270,6 +272,84 @@ function History({ ref_, role, myStore }) {
             {open === s.id && <div className="invdetail">
               {!ls ? <p className="muted">Loading…</p> : <InvDetail ls={ls} rank={rank} order={order} />}
             </div>}
+          </div>)
+      })}
+    </section>
+  )
+}
+
+// ---------- Inventory Status: every store's last count against PAR ----------
+const daysAgo = (ts) => Math.max(0, Math.round((tzMid(todayCT()) - tzMid(new Date(ts).toLocaleDateString('en-CA', { timeZone: TZ }))) / 864e5))
+function Status({ ref_, role, myStore }) {
+  const [data, setData] = useState(null)
+  const [err, setErr] = useState('')
+  const [open, setOpen] = useState(null)
+  const [all, setAll] = useState(false)
+  const [rank, setRank] = useState({})
+  useEffect(() => {
+    ;(async () => {
+      try {
+        const it = check(await sb.from('inv_items').select('vendor,name,sort,id').order('sort').order('id'))
+        setRank(Object.fromEntries(it.map((x, k) => [x.vendor + '|' + x.name, k])))
+        let q = sb.from('inv_submissions').select('*').order('created_at', { ascending: false }).limit(1000)
+        if (role === 'store') q = q.eq('store_code', myStore)
+        const subs = check(await q), last = {}, count = {}
+        for (const x of subs) { if (!last[x.store_code]) last[x.store_code] = x; count[x.store_code] = (count[x.store_code] || 0) + 1 }
+        const ids = Object.values(last).map((x) => x.id), lines = []
+        for (let i = 0; ids.length && i < 20; i++) { const r = check(await sb.from('inv_lines').select('*').in('submission_id', ids).order('submission_id').order('vendor').order('item').range(i * 1000, i * 1000 + 999)); lines.push(...r); if (r.length < 1000) break }
+        const by = {}; lines.forEach((l) => (by[l.submission_id] ||= []).push(l))
+        setData({ last, count, by })
+      } catch (e) { setErr(e.message) }
+    })()
+  }, [role, myStore])
+  if (err) return <p className="error">{err}</p>
+  if (!data) return <p className="muted">Loading…</p>
+  const stores = ref_.stores.filter((s) => s.active !== false && (role !== 'store' || s.code === myStore))
+  const low = (l) => l.par != null && Number(l.par) > 0 && l.on_hand != null && Number(l.on_hand) < Number(l.par)
+  const out = (l) => l.on_hand != null && Number(l.on_hand) === 0 && Number(l.par || 0) > 0
+  const info = stores.map((s) => { const x = data.last[s.code]; const ls = x ? data.by[x.id] || [] : []; return { s, x, ls, low: ls.filter(low), out: ls.filter(out), d: x ? daysAgo(x.created_at) : null } })
+  const age = (d) => d == null ? 'even' : d > 7 ? 'bad' : d > 3 ? 'warn' : 'ok'
+  const sortL = (a, b) => (rank[a.vendor + '|' + a.item] ?? 1e9) - (rank[b.vendor + '|' + b.item] ?? 1e9)
+  return (
+    <section>
+      <h2>Inventory Status</h2>
+      <p className="muted">Each store’s last count against its PAR. Red: below PAR. Counts older than a week are marked.</p>
+      <div className="plcard">
+        <div className="plcardhead"><div><h3>All stores</h3><span className="small">Last count of each store</span></div></div>
+        <div className="scroll"><table className="grid pltable">
+          <thead><tr><th className="left">Store</th><th className="left">Last count</th><th>Days ago</th><th>Items</th><th>Below PAR</th><th>Out</th><th></th></tr></thead>
+          <tbody>{info.map(({ s, x, ls, low: lo, out: ou, d }) => (
+            <tr key={s.code}>
+              <td className="left"><b>{s.code}</b> · {s.name}</td>
+              <td className="left">{x ? <>{fmt(x.created_at)}<div className="muted small">by {x.manager} · {data.count[s.code]} count(s) in all</div></> : <span className="muted">No counts yet</span>}</td>
+              <td>{x ? <span className={'spill ' + age(d)}>{d === 0 ? 'Today' : d === 1 ? '1 day' : d + ' days'}</span> : '—'}</td>
+              <td>{x ? ls.length : '—'}</td>
+              <td>{x ? <span className={'spill ' + (lo.length ? 'bad' : 'ok')}>{lo.length}</span> : '—'}</td>
+              <td>{x ? (ou.length ? <b className="error">{ou.length}</b> : 0) : '—'}</td>
+              <td>{x && <button className="small" onClick={() => setOpen(open === s.code ? null : s.code)} aria-expanded={open === s.code}>{open === s.code ? 'Hide' : 'Show items'}</button>}</td>
+            </tr>))}</tbody>
+        </table></div>
+      </div>
+      {info.filter((r) => r.x && (open === r.s.code || role === 'store')).map(({ s, x, ls, low: lo }) => {
+        const shown = (all ? ls : lo).slice().sort(sortL)
+        const vendors = [...new Set(shown.map((l) => l.vendor))]
+        return (
+          <div key={s.code} className="plcard">
+            <div className="plcardhead"><div><h3>{s.code} · {s.name}</h3><span className="small">Counted {fmt(x.created_at)} by {x.manager} · {lo.length} below PAR</span></div></div>
+            <div className="invsubbar"><span className="muted small">{x.code}</span>
+              <label className="check small"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Show every item</label></div>
+            <div className="scroll">{!shown.length ? <p className="muted">Everything is at or above PAR.</p> : <table className="grid pltable">
+              <thead><tr><th className="left">Item</th><th>On hand</th><th>PAR</th><th>Short</th></tr></thead>
+              <tbody>{vendors.map((v) => <React.Fragment key={v}>
+                <tr className="invvrow"><td className="left" colSpan={4}><b>{v}</b></td></tr>
+                {shown.filter((l) => l.vendor === v).map((l) => { const short = low(l) ? Number(l.par) - Number(l.on_hand) : 0; return (
+                  <tr key={l.vendor + l.item} className={short ? 'invlow' : ''}>
+                    <td className="left">{l.item}{l.unit ? <span className="muted small"> · {l.unit}</span> : ''}</td>
+                    <td>{l.on_hand ?? '—'}</td><td>{l.par ?? '—'}</td>
+                    <td>{short ? <b>{Math.round(short * 100) / 100}</b> : <span className="muted">—</span>}</td>
+                  </tr>) })}
+              </React.Fragment>)}</tbody>
+            </table>}</div>
           </div>)
       })}
     </section>

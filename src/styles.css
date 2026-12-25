@@ -1098,3 +1098,5 @@ button.integcard, button.integcard:hover, button.integcard:focus { display: flex
 .orowtop .pill { margin-left: 6px; vertical-align: middle; }
 .ordercard .track { width: 100%; margin: 8px 0 2px; }
 @media (max-width: 640px) { .orowtop .track { width: 100%; } }
+.spill.warn { background: var(--yellow-l); color: #8a5a00; }
+.pltable tr.invlow td { color: var(--red-d); } .pltable tr.invlow td:first-child { font-weight: 700; }
