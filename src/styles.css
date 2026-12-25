@@ -1120,7 +1120,15 @@ button.integcard, button.integcard:hover, button.integcard:focus { display: flex
 .draftbody { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 14px; }
 .draftbtns { display: flex; gap: 8px; }
 
-/* Spice order cards: buttons in the portal's colors (red filled = next step, red outline = the rest), no hover change */
-.orowact button:not(.primary), .orowact a.btn:not(.primary),
-.orowact button:not(.primary):hover, .orowact a.btn:not(.primary):hover { background: #fff; color: var(--red); border-color: var(--red); font-weight: 700; }
-.orowact button.primary, .orowact button.primary:hover { background: var(--red); color: #fff; border-color: var(--red); }
+/* PORTAL STANDARD — buttons
+   Main page actions (outside cards: + New scorecard, + Add person, Submit order…): red filled.
+   Every button inside a card (order cards, drafts, list rows, card footers): white with black border and text.
+   No button changes color on hover. Buttons in a card's red title bar stay white. */
+:is(.plcard, .orow, .prow, .order, .ordercard, .evalrow, .stopbox) :is(button, a.btn, .btn),
+:is(.plcard, .orow, .prow, .order, .ordercard, .evalrow, .stopbox) :is(button, a.btn, .btn):hover {
+  background: #fff; color: var(--ink); border-color: var(--ink); box-shadow: none; transform: none;
+}
+:is(.plcard, .orow, .prow, .order, .ordercard, .evalrow, .stopbox) :is(button, a.btn, .btn):disabled { opacity: .5; }
+.plcardhead :is(button, .btn), .plcardhead :is(button, .btn):hover { background: #fff; color: var(--red); border-color: #fff; }
+button.primary:hover, a.btn.primary:hover { background: var(--red); color: #fff; border-color: var(--red); }
+button:not(.primary):not(.on):hover, .btn:not(.primary):hover { background: #fff; }
