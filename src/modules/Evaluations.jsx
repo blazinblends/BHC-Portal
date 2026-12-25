@@ -163,6 +163,29 @@ export default function Evaluations({ me, ref_, route }) {
   )
 }
 
+/* ── Scorecards Resume: like the spice Orders Resume, for the scorecards in the filters ── */
+function ScoreResume({ rows, storeName }) {
+  const [open, setOpen] = useState(false)
+  if (!rows.length) return null
+  const ps = rows.map(pctOf).filter((x) => x != null)
+  const avg = ps.length ? ps.reduce((a, b) => a + b, 0) / ps.length : null
+  const unread = rows.filter((r) => !r.ack_at).length
+  const last = {}; rows.forEach((r) => { if (!last[r.store_code]) last[r.store_code] = r })   // rows come newest first
+  const stores = Object.keys(last).sort()
+  return (
+    <div className={'oresume' + (open ? ' open' : '')}>
+      <button className="oresumehead" onClick={() => setOpen(!open)} aria-expanded={open} title={open ? 'Hide' : 'Show'}>
+        <span className="oresumetitle">Scorecards Resume</span>
+        <span className="oresumesub">{rows.length} {rows.length === 1 ? 'scorecard' : 'scorecards'} · average <b>{avg != null ? pctTxt(avg, 0) : '—'}</b>{unread ? <> · <b>{unread}</b> not read by the store</> : ''}</span>
+        <span className="oresumetoggle">{open ? 'Hide' : 'Show'}
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></span>
+      </button>
+      {open && <div className="oresumeitems">{stores.map((c) => { const r = last[c]; return (
+        <div key={c} className="oresumeitem" title={`${c} · ${storeName(c)} · ${periodLabel(r.period_start, r.period_end)}`}><span>{c} · {periodLabel(r.period_start, r.period_end)}</span><b>{pctTxt(pctOf(r), 0)}</b></div>) })}</div>}
+    </div>
+  )
+}
+
 /* ── List ─────────────────────────────────────────── */
 function List({ ref_, readAll, canScore, me, isAdmin }) {
   const [rows, setRows] = useState(null)
@@ -196,6 +219,7 @@ function List({ ref_, readAll, canScore, me, isAdmin }) {
       <div className="row"><h2>{readAll ? 'Scorecards' : 'My scorecards'}</h2>
         {canScore && <a className="btn primary" href="#eval/new">+ New scorecard</a>}</div>
       {msg && <p className="ok">{msg}</p>}
+      <ScoreResume rows={shown.filter((r) => r.status === 'submitted')} storeName={storeName} />
       {canScore && draftList.length > 0 && <>
         <h3 className="drafttitle">Open drafts ({draftList.length})</h3>
         <div className="draftgrid">{draftList.map((r) => (
