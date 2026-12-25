@@ -1096,3 +1096,4 @@ button.integcard, button.integcard:hover, button.integcard:focus { display: flex
 .trackline i { display: block; height: 100%; border-radius: 4px; background: var(--green); }
 .track.cancelled .trackline i { background: #c9c5bf; }
 @media (max-width: 640px) { .track li b { font-size: 10px; } .track li small { display: none; } }
+.ordercard .track { margin: 6px 0 4px; } .ordercard .track li b { font-size: 10.5px; } .ordercard .track li small { font-size: 10px; }

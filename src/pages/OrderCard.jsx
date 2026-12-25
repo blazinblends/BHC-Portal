@@ -76,14 +76,12 @@ export default function OrderCard({ o, ref_, children, showStore = true, stop = 
             ))}
           </tbody>
         </table>
-        <div className="times small muted">
-          {o.prepared_at && <span>Prepared {fmt(o.prepared_at)}</span>}
-          {o.shipped_at && <span>Shipped {fmt(o.shipped_at)}</span>}
-          {o.delivered_at && <span>Delivered {fmt(o.delivered_at)}{o.delivered_to ? ` · received by ${o.delivered_to}` : ''}</span>}
-          {o.received_at && <span>Confirmed by store {fmt(o.received_at)}{o.received_by ? ` · ${o.received_by}` : ''}</span>}
-          {o.closed_at && <span>Closed {fmt(o.closed_at)}</span>}
-          {o.cancelled_at && <span className="error">Cancelled {fmt(o.cancelled_at)} — {o.cancel_reason}</span>}
-        </div>
+        <StatusTrack o={o} />
+        {(o.delivered_to || o.received_by || o.cancelled_at) && <div className="times small muted">
+          {o.delivered_to && <span>Delivered to {o.delivered_to}</span>}
+          {o.received_by && <span>Confirmed by {o.received_by}</span>}
+          {o.cancelled_at && <span className="error">Cancelled — {o.cancel_reason}</span>}
+        </div>}
         {o.notes && <pre className="notes">{o.notes}</pre>}
       </div>
       {children && <div className="plcardfoot ofoot">{children}</div>}
