@@ -37,9 +37,11 @@ export const CATS = [
   ['food', 'Food', 'cogs'], ['beverage', 'Beverage', 'cogs'], ['packaging', 'Paper & Packaging', 'cogs'],
   ['rent', 'Rent', 'opex'], ['utilities', 'Utilities', 'opex'], ['repairs', 'Repairs & Maintenance', 'opex'], ['marketing', 'Marketing', 'opex'],
   ['supplies', 'Cleaning & Supplies', 'opex'], ['fees', 'Fees & Royalties', 'opex'], ['other', 'Other', 'opex'],
+  // outside the stores' P&L
+  ['production', 'Production & Supply (spice blends)', 'out'], ['equipment', 'Equipment & Furniture', 'out'],
 ]
+const GROUPS = { cogs: 'Cost of goods (food cost)', opex: 'Operating expenses', out: 'Not in the store P&L' }
 const catName = (k) => CATS.find((c) => c[0] === k)?.[1] || k
-const isCogs = (k) => CATS.find((c) => c[0] === k)?.[2] === 'cogs'
 const SOURCES = { manual: 'Entered by hand', email: 'From e-mail', card: 'Card charge', import: 'Imported' }
 
 const GOALS = [
@@ -91,16 +93,17 @@ function totals({ days, exps }, from, to, store, burden) {
     const k = store === 'all' || e.store_code === store ? 1 : e.store_code == null ? part : 0
     if (!k) continue
     byCat[e.category] = (byCat[e.category] || 0) + n(e.amount) * k
-    nExp++
+    if (CATS.find((c) => c[0] === e.category)?.[2] !== 'out') nExp++
   }
   const cogs = CATS.filter((c) => c[2] === 'cogs').reduce((a, c) => a + (byCat[c[0]] || 0), 0)
   const opex = CATS.filter((c) => c[2] === 'opex').reduce((a, c) => a + (byCat[c[0]] || 0), 0)
+  const outside = CATS.filter((c) => c[2] === 'out').reduce((a, c) => a + (byCat[c[0]] || 0), 0)
   const burdenAmt = wages * (burden / 100)
   const labor = wages + burdenAmt
   const prime = cogs + labor
   const days_ = dayset.size
   return {
-    sales, orders, hours, wages, burdenAmt, labor, byCat, cogs, opex, prime, nExp, days: days_,
+    sales, orders, hours, wages, burdenAmt, labor, byCat, cogs, opex, outside, prime, nExp, days: days_,
     profit: sales - prime - opex, avgTicket: orders ? sales / orders : null, splh: hours ? sales / hours : null,
     wage: hours ? wages / hours : null, perDay: days_ ? sales / days_ : null, perWeek: days_ ? (sales / days_) * 7 : null,
     laborPct: share(labor, sales), foodPct: nExp ? share(cogs, sales) : null, primePct: nExp ? share(prime, sales) : null,
@@ -246,6 +249,8 @@ function PL({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal })
     ...CATS.filter((c) => c[2] === 'opex').map((c) => line(c[1], T.byCat[c[0]] || 0, P.byCat[c[0]] || 0, { cost: true })),
     line('Total operating expenses', T.opex, P.opex, { bold: true, cost: true }),
     line('Operating profit', T.profit, P.profit, { bold: true, hi: true, goal: 'profit_pct', profit: true, needs: true }),
+    { head: 'Not in the store P&L' },
+    ...CATS.filter((c) => c[2] === 'out').map((c) => line(c[1], T.byCat[c[0]] || 0, P.byCat[c[0]] || 0, { cost: true, noPct: true })),
   ]
   const pctOf = (l, v, S) => (l.count || l.noPct ? null : share(v, S))
   const per = stores.map((s) => ({ s, t: totals(data, from, to, s.code, cfg.burden) })).filter((x) => x.t.sales > 0 || x.t.nExp > 0)
@@ -391,7 +396,7 @@ function Food({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal,
   const [more, setMore] = useState(40)
   const T = totals(data, from, to, store, cfg.burden), P = totals(data, pFrom, pTo, store, cfg.burden)
   const list = data.exps.filter((e) => e.spent_on >= from && e.spent_on <= to && (store === 'all' || e.store_code === store || e.store_code == null)
-    && (kind === 'all' || (kind === 'cogs') === isCogs(e.category)) && (!q || `${e.vendor} ${e.invoice_no || ''} ${e.note || ''}`.toLowerCase().includes(q.toLowerCase())))
+    && (kind === 'all' || kind === CATS.find((c) => c[0] === e.category)?.[2]) && (!q || `${e.vendor} ${e.invoice_no || ''} ${e.note || ''}`.toLowerCase().includes(q.toLowerCase())))
   const vendors = [...new Set(data.exps.map((e) => e.vendor))].sort()
   async function save() {
     const f = form
@@ -421,7 +426,8 @@ function Food({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal,
           <label>Vendor<input list="finvendors" value={form.vendor} onChange={set('vendor')} placeholder="e.g. Sysco" /><datalist id="finvendors">{vendors.map((v) => <option key={v} value={v} />)}</datalist></label>
           <label>Category<select value={form.category} onChange={set('category')}>
             <optgroup label="Cost of goods (food cost)">{CATS.filter((c) => c[2] === 'cogs').map((c) => <option key={c[0]} value={c[0]}>{c[1]}</option>)}</optgroup>
-            <optgroup label="Operating expenses">{CATS.filter((c) => c[2] === 'opex').map((c) => <option key={c[0]} value={c[0]}>{c[1]}</option>)}</optgroup></select></label>
+            <optgroup label="Operating expenses">{CATS.filter((c) => c[2] === 'opex').map((c) => <option key={c[0]} value={c[0]}>{c[1]}</option>)}</optgroup>
+            <optgroup label="Not in the store P&L">{CATS.filter((c) => c[2] === 'out').map((c) => <option key={c[0]} value={c[0]}>{c[1]}</option>)}</optgroup></select></label>
           <label>Amount ($)<input type="number" min="0" step="0.01" inputMode="decimal" value={form.amount} onChange={set('amount')} /></label>
           <label>Invoice #<input value={form.invoice_no} onChange={set('invoice_no')} placeholder="optional" /></label>
           <label className="finwide">Note<input value={form.note} onChange={set('note')} placeholder="optional" /></label>
@@ -431,28 +437,28 @@ function Food({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal,
         <Stat main label="Food cost %" value={T.nExp ? pct(T.foodPct) : '—'} note={T.nExp ? `${m0(T.cogs)} cost of goods${goal(store, 'food_pct') != null ? ` · goal ${pct(goal(store, 'food_pct'), 0)}` : ''}` : 'no purchases yet'} />
         <Stat label="Cost of goods" value={m0(T.cogs)} note={changeNote(T.cogs, P.cogs)} />
         <Stat label="Operating expenses" value={m0(T.opex)} note={`${pct(T.opexPct)} of sales`} />
-        <Stat label="Entries" value={T.nExp} note={rangeLabel(from, to)} />
+        <Stat label="Production & equipment" value={m0(T.outside)} note="not in the store P&L" />
       </div>
       <Card title="Cost by Category" sub={`${store === 'all' ? 'All stores' : storeName(store) + ' · own costs + its share of company costs'} · ${rangeLabel(from, to)}`}>
         <div className="scroll"><table className="grid pltable fintable">
           <thead><tr><th className="left">Category</th><th>Amount</th><th>% of sales</th><th>Previous period</th><th>Change</th></tr></thead>
           <tbody>
             {CATS.map((c, i) => <React.Fragment key={c[0]}>
-              {(i === 0 || CATS[i - 1][2] !== c[2]) && <tr className="finsec"><td className="left" colSpan={5}>{c[2] === 'cogs' ? 'Cost of goods (food cost)' : 'Operating expenses'}</td></tr>}
-              <tr><td className="left">{c[1]}</td><td>{m0(T.byCat[c[0]] || 0)}</td><td>{pct(share(T.byCat[c[0]] || 0, T.sales))}</td><td className="muted">{m0(P.byCat[c[0]] || 0)}</td><td><Change v={delta(T.byCat[c[0]] || 0, P.byCat[c[0]] || 0)} good="down" /></td></tr>
+              {(i === 0 || CATS[i - 1][2] !== c[2]) && <tr className="finsec"><td className="left" colSpan={5}>{GROUPS[c[2]]}</td></tr>}
+              <tr><td className="left">{c[1]}</td><td>{m0(T.byCat[c[0]] || 0)}</td><td>{c[2] === 'out' ? '—' : pct(share(T.byCat[c[0]] || 0, T.sales))}</td><td className="muted">{m0(P.byCat[c[0]] || 0)}</td><td><Change v={delta(T.byCat[c[0]] || 0, P.byCat[c[0]] || 0)} good="down" /></td></tr>
             </React.Fragment>)}
-            <tr className="finbold"><td className="left">Total</td><td>{m0(T.cogs + T.opex)}</td><td>{pct(share(T.cogs + T.opex, T.sales))}</td><td className="muted">{m0(P.cogs + P.opex)}</td><td><Change v={delta(T.cogs + T.opex, P.cogs + P.opex)} good="down" /></td></tr>
+            <tr className="finbold"><td className="left">Total in the store P&amp;L</td><td>{m0(T.cogs + T.opex)}</td><td>{pct(share(T.cogs + T.opex, T.sales))}</td><td className="muted">{m0(P.cogs + P.opex)}</td><td><Change v={delta(T.cogs + T.opex, P.cogs + P.opex)} good="down" /></td></tr>
           </tbody>
         </table></div>
       </Card>
       <h2 className="finh2">Purchases &amp; Expenses</h2>
       <div className="ofilters"><div className="ofilterbar">
-        <div className="seg">{[['all', 'All'], ['cogs', 'Food cost'], ['opex', 'Operating']].map(([k, l]) => <button key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{l}</button>)}</div>
+        <div className="seg">{[['all', 'All'], ['cogs', 'Food cost'], ['opex', 'Operating'], ['out', 'Production & equipment']].map(([k, l]) => <button key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{l}</button>)}</div>
         <div className="ofilterbtns"><input className="finsearch" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search vendor, invoice or note" aria-label="Search" /></div>
       </div></div>
       {!list.length && <p className="muted">No purchases or expenses in this period{q || kind !== 'all' ? ' with these filters' : ''}. Use “+ Add expense” to record one. Soon, invoices sent to the purchases mailbox and card charges will show up here by themselves.</p>}
       <div className="finlist">{list.slice(0, more).map((e) => (
-        <article key={e.id} className={'orow finrow ' + (isCogs(e.category) ? 'fin-cogs' : 'fin-opex')}>
+        <article key={e.id} className={'orow finrow fin-' + (CATS.find((c) => c[0] === e.category)?.[2] || 'opex')}>
           <div className="finrowtop"><div><b>{e.vendor}</b><div className="muted small">{dlong(e.spent_on)} · {e.store_code ? storeName(e.store_code) : 'Whole company (shared)'}</div></div>
             <div className="finamt">{money(e.amount)}</div></div>
           <div className="finrowmid"><span className="spill even">{catName(e.category)}</span>{e.invoice_no && <span className="muted small">Invoice {e.invoice_no}</span>}<span className="muted small">{SOURCES[e.source] || e.source}</span>{e.note && <span className="small">{e.note}</span>}</div>
