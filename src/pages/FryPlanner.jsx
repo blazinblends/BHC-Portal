@@ -1069,9 +1069,7 @@ function BatchChart({ PB, labels }) {
             {PB.map((b, i) => <rect key={'s' + i} x={x(i) - bw} y={y(val(b))} width={bw} height={y(0) - y(val(b))} className={b.planned ? 'b-sold planned' : 'b-sold'} rx="2"><title>{clockMs(b.from)}: {b.planned ? 'expected' : 'sold'} {Math.round(val(b))}</title></rect>)}
             {PB.map((b, i) => <rect key={'m' + i} x={x(i) + 1} y={y(b.qty)} width={bw} height={y(0) - y(b.qty)} className={b.planned ? 'b-made planned' : 'b-made'} rx="2"><title>{clockMs(b.from)}: cooked {b.qty}</title></rect>)}
             {labels && PB.map((b, i) => <g key={'v' + i} className="barval"><text x={x(i) - bw / 2} y={y(val(b)) - 4} textAnchor="middle">{Math.round(val(b))}</text><text x={x(i) + 1 + bw / 2} y={y(b.qty) - 4} textAnchor="middle" className="vm">{b.qty}</text></g>)}
-            {surges && surges.map((s, k) => { const i = G.findIndex((b, j) => b.t <= s.t && (j === G.length - 1 || G[j + 1].t > s.t)); if (i < 0) return null
-            return <g key={'sg' + k} className="surgemark"><line x1={x(i)} x2={x(i)} y1={pt + 14} y2={H - pb} /><text x={x(i) + 4} y={pt + 12}>Surge ×{s.factor.toFixed(1)} · {clockMs(s.t)}</text></g> })}
-          {nowX && <g><line x1={nowX} x2={nowX} y1={pt} y2={H - pb} className="nowl" /><text x={nowX + 4} y={pt + 10} className="axl nowt">now</text></g>}
+            {nowX && <g><line x1={nowX} x2={nowX} y1={pt} y2={H - pb} className="nowl" /><text x={nowX + 4} y={pt + 10} className="axl nowt">now</text></g>}
             {PB.map((b, i) => i % 3 === 0 && <text key={'t' + i} x={x(i)} y={H - 10} textAnchor="middle" className="axl">{clockMs(b.from).replace(':00', '')}</text>)}
           </svg>
         </div>
@@ -1142,6 +1140,8 @@ function AccChart({ G, step, labels, surges = null }) {
           <path d={pts(idx, 'fc')} className="l-fc" />
           {done.length > 0 && <path d={pts(done, 'adj')} className="l-adj" />}
           {nowX && rest.length > 1 && <path d={pts(rest, 'adj')} className="l-adj future" />}
+          {surges && surges.map((s, k) => { const i = G.findIndex((b, j) => b.t <= s.t && (j === G.length - 1 || G[j + 1].t > s.t)); if (i < 0) return null
+            return <g key={'sg' + k} className="surgemark"><line x1={x(i)} x2={x(i)} y1={pt + 14} y2={H - pb} /><text x={x(i) + 4} y={pt + 12}>Surge ×{s.factor.toFixed(1)} · {clockMs(s.t)}</text></g> })}
           {nowX && <g><line x1={nowX} x2={nowX} y1={pt} y2={H - pb} className="nowl" /><text x={nowX + 4} y={pt + 10} className="axl nowt">now</text></g>}
           {G.map((b, i) => i % every === 0 && <text key={'t' + i} x={x(i)} y={H - 10} textAnchor="middle" className="axl">{clockMs(b.t).replace(':00', '')}</text>)}
         </svg></div>
