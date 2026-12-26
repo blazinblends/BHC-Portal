@@ -160,7 +160,7 @@ export default function Finances({ me, ref_, route }) {
   const [sub] = route
   // top tabs; the P&L Report holds its own sections (Summary, Sales, Labor, Food Cost, Expenses)
   const tabs = [['pl', 'P&L Report'], ['production', 'Production & Supply'], ['goals', 'Goals'], ['analytics', 'Analytics'], ['settings', 'Settings']]
-  const SECTIONS = [['pl', 'Summary'], ['sales', 'Sales'], ['labor', 'Labor'], ['food', 'Food Cost'], ['expenses', 'Expenses']]
+  const SECTIONS = [['pl', 'Summary'], ['sales', 'Sales'], ['labor', 'Labor'], ['food', 'Food Cost'], ['expenses', 'Expenses Summary']]
   const cur = [...tabs, ...SECTIONS].find((t) => t[0] === sub) ? sub : 'pl'
   const inPL = SECTIONS.some((t) => t[0] === cur)
   const [preset, setPreset] = useState(() => { try { return sessionStorage.getItem('finPeriod') || 'thismonth' } catch { return 'thismonth' } })
@@ -478,7 +478,7 @@ function Expenses({ data, cfg, store, from, to, pFrom, pTo }) {
       <div className="plstats plstats5">
         {['Food cost', 'Labor', 'Other expenses'].map((g) => { const v = cur.filter((l) => l.group === g).reduce((a, l) => a + l.a, 0); return <Stat key={g} label={g} value={pct(share(v, T.rev))} note={m0(v)} /> })}
       </div>
-      <Card title="Expenses" sub={`${rangeLabel(from, to)} · tap a line to see ${by === 'cat' ? 'the suppliers' : 'the categories'}`}>
+      <Card title="Expenses Summary" sub={`${rangeLabel(from, to)} · tap a line to see ${by === 'cat' ? 'the suppliers' : 'the categories'}`}>
         <div className="finexpby"><div className="seg">{[['cat', 'By category'], ['sup', 'By supplier']].map(([k, l]) => <button key={k} className={by === k ? 'on' : ''} onClick={() => { setBy(k); setOpen({}) }}>{l}</button>)}</div></div>
         <div className="scroll"><table className="grid pltable fintable finstate">
           <thead><tr><th className="left">{by === 'cat' ? 'Category' : 'Supplier'}</th><th>Amount</th><th>% of net sales</th><th>% of expenses</th><th></th><th>Previous period</th><th>Change</th></tr></thead>
