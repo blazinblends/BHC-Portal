@@ -22,14 +22,27 @@ export function latestPrices(prices) {
   return by
 }
 
+// the price in effect on a day: the newest bought on or before it (a price with no date counts from the start);
+// before the first dated price, the oldest one. Old orders keep the prices of their time.
+export function priceAt(prices, ingredientId, day) {
+  const mine = prices.filter((p) => p.ingredient_id === ingredientId)
+  if (!mine.length) return null
+  const key = (x) => [x.bought_on || '0000-00-00', x.created_at]
+  const sorted = [...mine].sort((a, b) => (key(a) < key(b) ? 1 : -1))
+  return sorted.find((p) => (p.bought_on || '0000-00-00') <= day) || sorted[sorted.length - 1]
+}
+// a price row carries the pack it was bought in; older rows fall back to the ingredient's pack
+const packOf = (ing, price) => ({ qty: Number(price?.pack_qty ?? ing.pack_qty), unit: price?.pack_unit || ing.pack_unit })
+
 // cost of 1 pack with tax
 export const packCost = (price) => (price ? Number(price.price) * (1 + Number(price.tax_pct || 0) / 100) : null)
 
 // cost of `qty unit` of an ingredient → { cost } or { missing: reason }
 export function amountCost(ing, price, qty, unit) {
   if (!price) return { missing: 'no price' }
-  const [pk, pf] = UNITS[ing.pack_unit], [uk, uf] = UNITS[unit]
-  const packBase = Number(ing.pack_qty) * pf          // pack size in its base (oz / fl oz / each)
+  const pack = packOf(ing, price)
+  const [pk, pf] = UNITS[pack.unit], [uk, uf] = UNITS[unit]
+  const packBase = pack.qty * pf                      // pack size in its base (oz / fl oz / each)
   let base = Number(qty) * uf                         // amount in its own base
   if (uk !== pk) {                                    // volume ↔ weight through the weight of 1 cup
     if (!ing.cup_weight_oz || uk === 'e' || pk === 'e') return { missing: 'needs weight of 1 cup' }
@@ -39,7 +52,7 @@ export function amountCost(ing, price, qty, unit) {
 }
 
 // cost per 1 of the ingredient's own unit (e.g. per lb)
-export const unitCost = (ing, price) => (price ? packCost(price) / Number(ing.pack_qty) : null)
+export const unitCost = (ing, price) => (price ? packCost(price) / packOf(ing, price).qty : null)
 
 // weight of one recipe line in lb (volume goes through the weight of 1 cup)
 function lineWeightLb(l, ing, out) {
@@ -77,5 +90,15 @@ export async function loadCosts() {
   d.ingById = Object.fromEntries(d.ings.map((i) => [i.id, i]))
   d.priceById = latestPrices(d.prices)
   d.costOf = (productId) => recipeCost(d.recipes.find((r) => r.product_id === productId), d.lines.filter((l) => l.product_id === productId), d.ingById, d.priceById)
+  // recipe cost with the prices in effect on a day (YYYY-MM-DD), for orders and batches already made
+  const atCache = {}
+  d.costOfAt = (productId, day) => {
+    if (!day) return d.costOf(productId)
+    const k = productId + '|' + day
+    if (atCache[k]) return atCache[k]
+    const ls = d.lines.filter((l) => l.product_id === productId)
+    const pr = Object.fromEntries(ls.map((l) => [l.ingredient_id, priceAt(d.prices, l.ingredient_id, day)]))
+    return (atCache[k] = recipeCost(d.recipes.find((r) => r.product_id === productId), ls, d.ingById, pr))
+  }
   return d
 }

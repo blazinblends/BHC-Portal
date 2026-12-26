@@ -88,7 +88,6 @@ async function spiceCharges(from, to) {
   const lines = []
   for (let i = 0; i < orders.length; i += 200) lines.push(...check(await sb.from('order_lines').select('order_id,product_id,actual_qty,final_qty').in('order_id', orders.slice(i, i + 200).map((o) => o.id))))
   const costs = await loadCosts()
-  const per = {}
   const out = []
   for (const o of orders) {
     let amount = 0, missing = 0
@@ -96,8 +95,8 @@ async function spiceCharges(from, to) {
       if (l.order_id !== o.id) continue
       const q = Number(l.final_qty ?? l.actual_qty) || 0
       if (!q) continue
-      per[l.product_id] ??= costs.costOf(l.product_id).perUnit
-      if (per[l.product_id] == null) missing++; else amount += q * per[l.product_id]
+      const u = costs.costOfAt(l.product_id, o.day).perUnit      // the prices of the day it shipped
+      if (u == null) missing++; else amount += q * u
     }
     out.push({ spent_on: o.day, store_code: o.store_code, category: 'spices', amount: Math.round(amount * 100) / 100, missing })
   }

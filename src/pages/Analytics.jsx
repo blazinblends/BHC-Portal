@@ -98,7 +98,9 @@ export default function Analytics({ ref_ }) {
     }
   }
   const per = costs ? Object.fromEntries(ref_.products.map((p) => [p.id, costs.costOf(p.id).perUnit])) : {}
-  const costSum = (arr) => arr.reduce((s, x) => s + x.qty * (per[x.p.id] || 0), 0)
+  // each order at the prices of its day; per[] (today's prices) only tells which products have a cost
+  const dayOf = (t) => (t ? new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }) : null)
+  const costSum = (arr) => arr.reduce((s, x) => s + x.qty * ((costs && costs.costOfAt(x.p.id, dayOf(x.at)).perUnit) || 0), 0)
   const showUnits = metrics.units || !costs, showCost = !!costs && metrics.cost
   const byPeriod = periods.map((k) => { const ls = lines.filter((l) => keyOf(l.at) === k); return { k, v: sum(ls), c: costSum(ls) } })
   const byStore = ref_.stores.map((s) => { const ls = lines.filter((l) => l.store === s.code); return { k: s.code, label: `${s.code} · ${s.name}`, v: sum(ls), c: costSum(ls) } })
@@ -247,14 +249,16 @@ function CostSection({ costs, lines, batches, ref_, storeName, onTip }) {
   const per = Object.fromEntries(ref_.products.map((p) => [p.id, costs.costOf(p.id).perUnit]))
   const priced = lines.filter((l) => per[l.p.id] != null)
   const unpricedUnits = lines.filter((l) => per[l.p.id] == null).reduce((s, l) => s + l.qty, 0)
-  const shipped = priced.reduce((s, l) => s + l.qty * per[l.p.id], 0)
+  const dayOf = (t) => (t ? new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }) : null)
+  const at = (l) => costs.costOfAt(l.p.id, dayOf(l.at)).perUnit ?? per[l.p.id]   // each order at the prices of its day
+  const shipped = priced.reduce((s, l) => s + l.qty * at(l), 0)
   const made = batches.filter((b) => per[b.product_id] != null).reduce((s, b) => s + b.qty * per[b.product_id], 0)
   const madeUnits = batches.reduce((s, b) => s + b.qty, 0)
-  const byStore = ref_.stores.map((s) => ({ k: s.code, label: `${s.code} · ${s.name}`, v: priced.filter((l) => l.store === s.code).reduce((t, l) => t + l.qty * per[l.p.id], 0) }))
+  const byStore = ref_.stores.map((s) => ({ k: s.code, label: `${s.code} · ${s.name}`, v: priced.filter((l) => l.store === s.code).reduce((t, l) => t + l.qty * at(l), 0) }))
     .filter((x) => x.v > 0).sort((a, b) => b.v - a.v)
   const prods = ref_.products.filter((p) => p.active).map((p) => {
     const q = lines.filter((l) => l.p.id === p.id).reduce((s, l) => s + l.qty, 0)
-    return { p, per: per[p.id], q, total: per[p.id] != null ? q * per[p.id] : null }
+    return { p, per: per[p.id], q, total: per[p.id] != null ? lines.filter((l) => l.p.id === p.id).reduce((s, l) => s + l.qty * at(l), 0) : null }
   })
   const missing = ref_.products.filter((p) => p.active && per[p.id] == null)
   return (

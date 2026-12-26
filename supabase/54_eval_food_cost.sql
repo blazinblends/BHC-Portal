@@ -44,7 +44,7 @@ begin
     where store_code = p_store and spent_on between p_from and p_to and category in ('food', 'beverage', 'packaging', 'spices');
   select coalesce(sum(amount), 0) into shared from fin_expenses
     where store_code is null and spent_on between p_from and p_to and category in ('food', 'beverage', 'packaging', 'spices');
-  select coalesce(sum(coalesce(l.final_qty, l.actual_qty, 0) * fin_product_unit_cost(l.product_id)), 0) into spice
+  select coalesce(sum(coalesce(l.final_qty, l.actual_qty, 0) * fin_product_unit_cost(l.product_id, (coalesce(o.delivered_at, o.received_at, o.shipped_at) at time zone 'America/Chicago')::date)), 0) into spice
     from orders o join order_lines l on l.order_id = o.id
    where o.store_code = p_store and o.cancelled_at is null and o.status <> 'Cancelled'
      and (coalesce(o.delivered_at, o.received_at, o.shipped_at) at time zone 'America/Chicago')::date between p_from and p_to;

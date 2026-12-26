@@ -81,7 +81,7 @@ function IngredientCard({ ing, prices, latest, editing: startEditing, onDone, ro
   }
   async function savePrice() {
     try {
-      const row = { ingredient_id: ing.id, price: Number(buy.price), tax_pct: Number(buy.tax_pct || 0), bought_on: buy.bought_on || null, invoice: buy.invoice?.trim() || null, note: buy.note?.trim() || null }
+      const row = { ingredient_id: ing.id, price: Number(buy.price), tax_pct: Number(buy.tax_pct || 0), bought_on: buy.bought_on || null, invoice: buy.invoice?.trim() || null, note: buy.note?.trim() || null, pack_qty: Number(ing.pack_qty), pack_unit: ing.pack_unit, pack_desc: ing.pack_desc || null }
       if (!(row.price >= 0) || buy.price === '') throw new Error('Type the price on the invoice.')
       check(await sb.from('ingredient_prices').insert(row)); setBuy(null); onDone()
     } catch (e) { setM({ err: e.message }) }
