@@ -173,14 +173,16 @@ export default function Finances({ me, ref_, route }) {
   const len = daysBetween(from, to)
   const pFrom = addDay(from, -len), pTo = addDay(from, -1)                 // the period just before, same length
   const lyFrom = addDay(from, -364), lyTo = addDay(to, -364)               // same weekdays last year
-  const loadFrom = [lyFrom, pFrom, addDay(mondayOf(to), -7 * 25)].sort()[0]
+  const ana = cur === 'analytics'   // Analytics: each chart has its own controls; it loads the last 13 months up to today
+  const loadFrom = ana ? addDay(todayCT(), -400) : [lyFrom, pFrom, addDay(mondayOf(to), -7 * 25)].sort()[0]
+  const loadTo = ana ? todayCT() : to
   useEffect(() => { try { sessionStorage.setItem('finPeriod', preset) } catch {} }, [preset])
   useEffect(() => {
     let live = true
     ;(async () => {
       try {
         setData(null)
-        const [d, g, s] = await Promise.all([loadAll(loadFrom, to), sb.from('fin_goals').select('*'), sb.from('fin_settings').select('*').maybeSingle()])
+        const [d, g, s] = await Promise.all([loadAll(loadFrom, loadTo), sb.from('fin_goals').select('*'), sb.from('fin_settings').select('*').maybeSingle()])
         if (!live) return
         const st = check(s), fp = st?.delivery_fee_pct == null ? 30 : Number(st.delivery_fee_pct)
         const hf = st?.history_from || '2026-01-01'   // the history cut-off: data before it is left out of every report
@@ -190,7 +192,7 @@ export default function Finances({ me, ref_, route }) {
       } catch (e) { if (live) setErr(e.message) }
     })()
     return () => { live = false }
-  }, [loadFrom, to, tick])
+  }, [loadFrom, loadTo, tick])
 
   const stores = ref_.stores.filter((s) => s.active !== false)
   const storeName = (c) => (c == null ? 'All stores' : `${c} · ${ref_.stores.find((s) => s.code === c)?.name || ''}`)
@@ -205,7 +207,7 @@ export default function Finances({ me, ref_, route }) {
         {tabs.map(([k, l]) => <a key={k} href={'#fin/' + k} className={(k === 'pl' ? inPL : k === cur) ? 'on' : ''}>{l}</a>)}
       </nav>
       <main className="fin">
-        <div className="ofilters finfilter">
+        {!ana && <div className="ofilters finfilter">
           {inPL && <div className="seg finsections">{SECTIONS.map(([k, l]) => <button key={k} className={cur === k ? 'on' : ''} onClick={() => { location.hash = '#fin/' + k }}>{l}</button>)}</div>}
           <div className="ofilterbar finperiodbar">
             <select value={preset} onChange={(e) => setPreset(e.target.value)} aria-label="Period">{PERIODS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
@@ -222,7 +224,7 @@ export default function Finances({ me, ref_, route }) {
             <label>To<input type="date" value={cTo} min={cFrom || undefined} onChange={(e) => setCTo(e.target.value)} /></label>
           </div>}
           <div className="finrange"><b>{rangeLabel(from, to)}</b> · {store === 'all' ? 'All stores' : storeName(store)} <span className="muted">· compared with {rangeLabel(pFrom, pTo)}</span></div>
-        </div>
+        </div>}
         {err && <p className="error">{err}</p>}
         {!err && (!data || !cfg) && <p className="muted">Loading…</p>}
         {!err && data && cfg && <>
@@ -887,19 +889,22 @@ function AxisLabel({ x, y, l }) {
   return <text x={x} y={y - 12} textAnchor="middle" className="ax">{m + (yr.endsWith('*') ? '*' : '')}<tspan x={x} dy="13">{yr.replace('*', '')}</tspan></text>
 }
 const mlabel = (x) => mname(x.k) + (x.partial ? '*' : '')
-function MonthlyTrend({ data, cfg, store, storeName, to, onTip }) {
+function MonthlyTrend({ data, cfg, stores, storeName, to, onTip }) {
+  const [store, setStore] = useState('all')
   const months = monthList(data, cfg, store, to)
-  if (!months.length) return null
   const label = mlabel
   const tip = (x) => `${label(x)} · Net sales ${m0(x.t.rev)} · ` + TREND.map(([k, pk, l]) => `${l} ${m0(x.t[k])} (${pct(x.t[pk])})`).join(' · ') + ` · ${x.t.profit < 0 ? 'Loss' : 'Profit'} ${m0(x.t.profit)} (${pct(x.t.profitPct)})`
   return (
-    <Card title="Monthly Trend" sub={`${store === 'all' ? 'All stores' : storeName(store)} · each bar is the month's net sales (after the delivery apps' commission), filled by what each cost took of it${months.some((x) => x.partial) ? ' · * month so far' : ''}`}>
+    <Card title="P&L Trend" sub={`${store === 'all' ? 'All stores' : storeName(store)} · each bar is the month's net sales (after the delivery apps' commission), filled by what each cost took of it${months.some((x) => x.partial) ? ' · * month so far' : ''}`}>
+      <div className="fincardbar"><select className="finview" value={store} onChange={(e) => setStore(e.target.value)} aria-label="Store">
+        <option value="all">All stores</option>{stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></div>
       <div className="finlegend">{[...TREND.map(([, , l, c]) => [l, c]), ['Profit', '#2a9d8f']].map(([l, c]) => <span key={l} className="finkey"><i style={{ background: c }} />{l}</span>)}</div>
+      {!months.length ? <p className="muted small finpad">No complete months of sales for this store yet.</p> : <>
       <div className="finchart"><Stacked months={months} label={label} onTip={onTip} tip={tip} /></div>
       <div className="scroll"><table className="grid pltable fintable">
         <thead><tr><th className="left">Month</th><th>Net sales</th>{TREND.map(([k, , l]) => <th key={k}>{l} %</th>)}<th>Profit %</th><th>Profit</th></tr></thead>
         <tbody>{months.map((x) => <tr key={x.k}><td className="left"><b>{label(x)}</b></td><td>{m0(x.t.rev)}</td>{TREND.map(([k, pk]) => <td key={k}>{pct(x.t[pk])}</td>)}<td>{pct(x.t.profitPct)}</td><td>{m0(x.t.profit)}</td></tr>)}</tbody>
-      </table></div>
+      </table></div></>}
     </Card>
   )
 }
@@ -933,8 +938,14 @@ function Stacked({ months, label, onTip, tip }) {
   )
 }
 
-function Analytics({ data, cfg, store, storeName, stores, from, to, pFrom, pTo, lyFrom, lyTo }) {
+function Analytics({ data, cfg, storeName, stores }) {
   const [tipEl, setTip] = useTip()
+  // its own periods: the charts run up to today; the ranking has its own period list
+  const to = todayCT()
+  const [rp, setRp] = useState('lastmonth')
+  const [rFrom, rTo] = periodRange(rp, '', '')
+  const rLen = daysBetween(rFrom, rTo), pFrom = addDay(rFrom, -rLen), pTo = addDay(rFrom, -1), lyFrom = addDay(rFrom, -364), lyTo = addDay(rTo, -364)
+  const from = addDay(to, -29)   // daily view: the last 30 days
   const [metric, setMetric] = useState('splh')
   const [vals, setVals] = useState(false)
   const [view, setView] = useState('month')
@@ -962,17 +973,17 @@ function Analytics({ data, cfg, store, storeName, stores, from, to, pFrom, pTo, 
   const usable = (t) => t.sales > 0 && (!pctMetric || grp === 'day' || (t.days >= 3 && t.rev >= 2000))
   const lines = live.map((s, i) => ({ code: s.code, name: `${s.code} · ${s.name}`, color: PALETTE[i % PALETTE.length], v: keys.map(([a, b]) => { const t = totals(data, a, b, s.code, cfg.burden); if (!usable(t)) return null; const v = weekly(t); return pctMetric && v != null && Math.abs(v) > 150 ? null : v }) }))
   const shown = lines.filter((l) => on[l.code] !== false)
-  const rank = live.map((s) => { const t = totals(data, from, to, s.code, cfg.burden), p = totals(data, pFrom, pTo, s.code, cfg.burden), ly = totals(data, lyFrom, lyTo, s.code, cfg.burden); return { s, v: t.sales ? M[2](t) : null, p: p.sales ? M[2](p) : null, ly: ly.sales ? M[2](ly) : null } })
+  const rank = live.map((s) => { const t = totals(data, rFrom, rTo, s.code, cfg.burden), p = totals(data, pFrom, pTo, s.code, cfg.burden), ly = totals(data, lyFrom, lyTo, s.code, cfg.burden); return { s, v: t.sales ? M[2](t) : null, p: p.sales ? M[2](p) : null, ly: ly.sales ? M[2](ly) : null } })
     .sort((a, b) => ((M[4] === 'up' ? -1 : 1) * ((a.v ?? -1e12) - (b.v ?? -1e12))))
   const max = Math.max(1e-9, ...rank.map((r) => r.v || 0))
   return (
     <section>
-      <MonthlyTrend data={data} cfg={cfg} store={store} storeName={storeName} to={to} onTip={setTip} />
+      <MonthlyTrend data={data} cfg={cfg} stores={stores} storeName={storeName} to={to} onTip={setTip} />
       <Card title="Store Comparison" sub={`${M[1]} · ` + (grp === 'month' ? `month by month up to ${dlong(end)}${labels.some((l) => l.endsWith('*')) ? ' · * month so far' : ''}` : grp === 'week' ? `week by week up to ${dlong(end)}${metric === 'sales' ? ' · short weeks scaled to 7 days' : ''}` : `day by day · ${rangeLabel(from, to)}`)}>
         <div className="fincardbar">
           <div className="seg">{METRICS.map(([k, l]) => <button key={k} className={metric === k ? 'on' : ''} onClick={() => setMetric(k)}>{l}</button>)}</div>
           <select className="finview" value={grp} onChange={(e) => setView(e.target.value)} aria-label="View">
-            <option value="month">Monthly</option><option value="week">Weekly</option><option value="day" disabled={noDaily}>Daily · period chosen above{noDaily ? ' (not for food cost or profit)' : ''}</option>
+            <option value="month">Monthly</option><option value="week">Weekly</option><option value="day" disabled={noDaily}>Daily · last 30 days{noDaily ? ' (not for food cost or profit)' : ''}</option>
           </select>
           <div className="seg"><button className={vals ? 'on' : ''} onClick={() => setVals(!vals)}>{vals ? 'Hide values' : 'Show values'}</button></div>
         </div>
@@ -981,7 +992,9 @@ function Analytics({ data, cfg, store, storeName, stores, from, to, pFrom, pTo, 
           vfmt={M[0] === 'sales' ? short(m0) : pctMetric ? (v) => v.toFixed(0) + '%' : (v) => '$' + Math.round(v)} /></div>
         {(M[0] === 'food' || M[0] === 'profit') && !data.exps.length && <NoExpenses />}
       </Card>
-      <Card title="Store Ranking" sub={`${M[1]} · ${rangeLabel(from, to)} · ${M[4] === 'up' ? 'highest' : 'lowest'} first`}>
+      <Card title="Store Ranking" sub={`${M[1]} · ${rangeLabel(rFrom, rTo)} · ${M[4] === 'up' ? 'highest' : 'lowest'} first · vs ${rangeLabel(pFrom, pTo)} and the same days last year`}>
+        <div className="fincardbar"><select className="finview" value={rp} onChange={(e) => setRp(e.target.value)} aria-label="Ranking period">
+          {PERIODS.filter(([k]) => k !== 'custom').map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
         <div className="scroll"><table className="grid pltable fintable">
           <thead><tr><th className="left">#</th><th className="left">Store</th><th className="left finbarcol"></th><th>{M[1]}</th><th>Previous period</th><th>Change</th><th>Same days last year</th><th>Change</th></tr></thead>
           <tbody>{rank.map((r, i) => (
