@@ -388,8 +388,9 @@ Deno.serve(async (req) => {
       const m0 = todayCT.slice(0, 8) + "01";
       const scStart = new Date(Date.parse(m0 + "T12:00:00Z")); scStart.setUTCMonth(scStart.getUTCMonth() - 2);
       for (let d = addDays(todayCT, -1); d >= scStart.toISOString().slice(0, 10); d = addDays(d, -1)) push(d);
-      // and, last, every day back to Dec 1, 2025 for the Finances P&L (sales, labor, delivery-app sales)
-      for (let d = addDays(scStart.toISOString().slice(0, 10), -1); d >= "2025-12-01"; d = addDays(d, -1)) push(d);
+      // and, last, every day back to FIN_FROM for the Finances P&L (sales, labor, delivery-app sales)
+      const FIN_FROM = "2026-06-26";   // the last 6 months first; move back later for the rest of the year
+      for (let d = addDays(scStart.toISOString().slice(0, 10), -1); d >= FIN_FROM; d = addDays(d, -1)) push(d);
       const { data: stores } = await admin.from("stores").select("code,toast_guid,toast_synced_at").not("toast_guid", "is", null);
       // store details (address, hours, phone…) once a day
       const stale = (stores || []).filter((s: any) => !s.toast_synced_at || Date.now() - Date.parse(s.toast_synced_at) > 20 * 3600e3).slice(0, 3);
@@ -415,7 +416,7 @@ Deno.serve(async (req) => {
       if (!todo.length) {
         // nothing new: bring the delivery-app sales for days synced before they were kept, a few per run
         const { data: no3p } = await admin.from("toast_daily").select("store_code,business_date").is("third_party_sales", null).eq("items_synced", true)
-          .order("business_date", { ascending: false }).limit(4);
+          .order("business_date", { ascending: false }).limit(8);
         if (no3p?.length) {
           const tk = await toastToken(), done: string[] = [], dins: Record<string, Map<string, string>> = {};
           for (const m of no3p) {
