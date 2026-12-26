@@ -1023,7 +1023,7 @@ function StorePick({ lines, on, setOn }) {
   return (
     <div className="finpick" onClick={(e) => e.stopPropagation()}>
       <button type="button" className="small finpickbtn" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <span className="finpickdots">{lines.filter((l) => on[l.code] !== false).slice(0, 9).map((l) => <i key={l.code} style={{ background: l.color }} />)}</span>
+        
         Stores: {n === lines.length ? 'all' : `${n} of ${lines.length}`} shown <span className="finpickcaret"><Icon name="right" size={14} /></span></button>
       {open && <div className="finpickmenu">
         <div className="finpickall"><button type="button" className="small" onClick={() => all(true)}>Show all</button><button type="button" className="small" onClick={() => all(false)}>Hide all</button></div>
