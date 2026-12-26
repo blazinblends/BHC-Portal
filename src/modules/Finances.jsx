@@ -878,7 +878,14 @@ function monthList(data, cfg, store, to) {
   }
   return months
 }
-const mname = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' })
+const mname = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })
+// an axis label like "Jul 2026" goes on two lines: the month, and the year under it
+const two = (l) => /^\S+ \d{4}\*?$/.test(l)
+function AxisLabel({ x, y, l }) {
+  if (!two(l)) return <text x={x} y={y} textAnchor="middle" className="ax">{l}</text>
+  const [m, yr] = l.split(' ')
+  return <text x={x} y={y - 12} textAnchor="middle" className="ax">{m + (yr.endsWith('*') ? '*' : '')}<tspan x={x} dy="13">{yr.replace('*', '')}</tspan></text>
+}
 const mlabel = (x) => mname(x.k) + (x.partial ? '*' : '')
 function MonthlyTrend({ data, cfg, store, storeName, to, onTip }) {
   const months = monthList(data, cfg, store, to)
@@ -897,7 +904,7 @@ function MonthlyTrend({ data, cfg, store, storeName, to, onTip }) {
   )
 }
 function Stacked({ months, label, onTip, tip }) {
-  const W = 900, H = 300, B = 30, T = 18, L = 64
+  const W = 900, H = 312, B = 42, T = 18, L = 64
   const raw = Math.max(...months.map((x) => Math.max(x.t.rev, x.t.cogs + x.t.labor + x.t.opex))) * 1.08
   const step = 10 ** Math.floor(Math.log10(raw || 1)) / 2, max = Math.ceil(raw / step) * step
   const n = months.length, slot = (W - L - 10) / n, bw = Math.max(14, Math.min(70, slot - 14))
@@ -919,7 +926,7 @@ function Stacked({ months, label, onTip, tip }) {
             </g>)}
             {x.t.profit < 0 && <line x1={bx - 4} x2={bx + bw + 4} y1={y(x.t.rev)} y2={y(x.t.rev)} stroke="#222" strokeWidth="2.5" />}
             <text x={bx + bw / 2} y={y(Math.max(x.t.rev, acc)) - 6} textAnchor="middle" className="vl">{short(m0)(x.t.rev)}</text>
-            <text x={bx + bw / 2} y={H - 10} textAnchor="middle" className="ax">{label(x)}</text>
+            <AxisLabel x={bx + bw / 2} y={H - 10} l={label(x)} />
           </g>)
       })}
     </svg>
@@ -1022,7 +1029,7 @@ function Columns({ data, color, fmt, onTip, tipText, values = null }) {
 // ticks: 3 by default; with steps, about that many round steps fitted to the data (the axis does not have to start at 0)
 function niceStep(v) { const p = 10 ** Math.floor(Math.log10(v)); for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p; return 10 * p }
 function Lines({ labels, longs, series, fmt, onTip, goal = null, zero = true, H = 260, steps = 0, values = false, vfmt = null }) {
-  const W = 900, B = 30, T = values ? 22 : 14, L = 64
+  const W = 900, B = labels.some(two) ? 42 : 30, T = values ? 22 : 14, L = 64
   const all = series.flatMap((s) => s.v).filter((v) => v != null).concat(goal != null ? [goal] : [])
   if (!all.length) return <p className="muted small finpad">No data for this period.</p>
   let hi, lo, ticks
@@ -1044,7 +1051,7 @@ function Lines({ labels, longs, series, fmt, onTip, goal = null, zero = true, H 
     <svg viewBox={`0 0 ${W} ${H}`} className="chart" role="img" aria-label="Chart">
       {ticks.map((t) => <g key={t}><line x1={L} x2={W - 10} y1={y(t)} y2={y(t)} stroke={t === 0 && lo < 0 ? '#bbb' : '#ececec'} /><text x={L - 8} y={y(t) + 4} textAnchor="end" className="ax">{short(fmt)(t)}</text></g>)}
       {goal != null && <g><line x1={L} x2={W - 10} y1={y(goal)} y2={y(goal)} stroke="#2b8a3e" strokeWidth="2" strokeDasharray="6 5" /><text x={W - 12} y={y(goal) - 6} textAnchor="end" className="ax" fill="#2b8a3e">Goal {fmt(goal)}</text></g>}
-      {labels.map((l, i) => i % every === 0 && <text key={i} x={x(i)} y={H - 10} textAnchor="middle" className="ax">{l}</text>)}
+      {labels.map((l, i) => i % every === 0 && <AxisLabel key={i} x={x(i)} y={H - 10} l={l} />)}
       {series.map((s) => <g key={s.name}><path d={path(s.v)} fill="none" stroke={s.color} strokeWidth={thin ? 1.6 : 2.5} strokeLinejoin="round" strokeLinecap="round" />
         {s.v.map((v, i) => v != null && (n <= 40 || s.v[i - 1] == null) && <circle key={i} cx={x(i)} cy={y(v)} r={thin ? 2.5 : n <= 40 ? 3 : 2} fill={s.color} />)}
         {values && s.v.map((v, i) => v != null && <text key={'t' + i} x={x(i)} y={y(v) - 6} textAnchor="middle" className="ptl" fill={s.color}>{(vfmt || fmt)(v)}</text>)}</g>)}
