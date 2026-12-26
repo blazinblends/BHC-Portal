@@ -111,6 +111,17 @@ async function salesFor(token: string, guid: string, bd: string, keep?: any[]) {
   }
   return { net_sales: Math.round(net * 100) / 100, orders };
 }
+// sales that came in through the delivery apps (DoorDash, Uber Eats, Grubhub): the apps charge a commission on these
+const APP_RE = /doordash|uber ?eats|grubhub|postmates/i;
+function thirdPartySales(orders: any[], din: Map<string, string>) {
+  let t = 0;
+  for (const o of orders) {
+    if (o.voided || o.deleted) continue;
+    if (!APP_RE.test(din.get(o.diningOption?.guid) || "")) continue;
+    for (const c of o.checks || []) { if (c.voided || c.deleted) continue; t += Number(c.amount || 0) }
+  }
+  return Math.round(t * 100) / 100;
+}
 async function laborFor(token: string, guid: string, bd: string, keep?: any[]) {
   const r = await tget(token, `/labor/v1/timeEntries?businessDate=${bd}`, guid);
   if (r.status !== 200) throw new Error("labor: " + why(r.status));
@@ -279,6 +290,7 @@ async function syncDate(token: string, admin: any, date: string) {
       try { Object.assign(row, await ticketsFor(token, s.toast_guid, bd)); row.ticket_source = "kitchen" } catch { /* not in plan */ }
       if (orders.length) {
         const din = await diningOptions(token, s.toast_guid).catch(() => new Map());
+        if (din.size) row.third_party_sales = thirdPartySales(orders, din);
         const t = ticketsFromOrders(orders, din, s.code, date);
         await admin.from("toast_tickets").delete().eq("store_code", s.code).eq("business_date", date);
         if (t.length) { const { error } = await admin.from("toast_tickets").upsert(t); if (error) notes.push("tickets: " + error.message) }
@@ -293,7 +305,8 @@ async function syncDate(token: string, admin: any, date: string) {
           if (!t.length) notes.push("no ticket times (items never marked ready on the KDS)")
         }
       }
-      if (!orders.length && !notes.length) row.items_synced = true;
+      if (!orders.length && !notes.length) { row.items_synced = true; row.third_party_sales = 0 }
+      if (!("third_party_sales" in row)) row.third_party_sales = null;
       row.notes = notes.join(" · ") || null;
       rows.push(row);
     }
@@ -393,7 +406,29 @@ Deno.serve(async (req) => {
       const pending = need.filter((d) => !done(d));
       const todo = [...pending.filter((d) => !recent(d)), ...pending.filter(recent)].slice(0, 3);
       if (!todo.length) {
-        // nothing new: bring punctuality for days synced before it existed (this month and the two before), a few per run
+        // nothing new: bring the delivery-app sales for days synced before they were kept, a few per run
+        const { data: no3p } = await admin.from("toast_daily").select("store_code,business_date").is("third_party_sales", null).eq("items_synced", true)
+          .order("business_date", { ascending: false }).limit(4);
+        if (no3p?.length) {
+          const tk = await toastToken(), done: string[] = [], dins: Record<string, Map<string, string>> = {};
+          for (const m of no3p) {
+            const s = (stores || []).find((x: any) => x.code === m.store_code); if (!s) continue;
+            try {
+              dins[s.code] ||= await diningOptions(tk, s.toast_guid).catch(() => new Map());
+              const orders: any[] = [];
+              await salesFor(tk, s.toast_guid, m.business_date.replaceAll("-", ""), orders);
+              const v = dins[s.code].size || !orders.length ? thirdPartySales(orders, dins[s.code]) : 0;
+              await admin.from("toast_daily").update({ third_party_sales: v }).eq("store_code", m.store_code).eq("business_date", m.business_date);
+              done.push(m.store_code + " " + m.business_date + " " + v);
+            } catch (e) {
+              const msg = (e as Error).message;
+              if (/no permission|not included/.test(msg)) await admin.from("toast_daily").update({ third_party_sales: 0 }).eq("store_code", m.store_code).eq("business_date", m.business_date);
+              done.push(m.store_code + " " + m.business_date + ": " + msg);
+            }
+          }
+          return json({ ok: true, third_party: done });
+        }
+        // then punctuality for days synced before it existed (this month and the two before), a few per run
         const { data: miss } = await admin.from("toast_daily").select("store_code,business_date").eq("staff_synced", false)
           .gte("business_date", scStart.toISOString().slice(0, 10)).order("business_date", { ascending: false }).limit(6);
         if (!miss?.length) return json({ ok: true, todo: 0 });

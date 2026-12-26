@@ -2,11 +2,14 @@
 // Sales, orders and labor come from Toast (toast_daily, one row per store per business day).
 // Purchases and expenses are recorded in fin_expenses (by hand for now; later from the purchases mailbox and card alerts).
 // Company-wide expenses (no store) are shared among the stores by their share of sales in the period.
+// Delivery apps: their commission (a % of the DoorDash / Uber Eats / Grubhub sales Toast reports) is taken off the
+// store's sales, and every % is worked out on what is left. Spices & sauces: each store is charged, automatically,
+// the recipe cost of what it ordered from Production (the raw ingredients stay out of the store P&L).
 import { ask } from '../dialog.jsx'
 import React, { useEffect, useMemo, useState } from 'react'
 import Icon from '../Icon.jsx'
 import { sb, check } from '../lib.js'
-import { money } from '../cost.js'
+import { money, loadCosts } from '../cost.js'
 
 const TZ = 'America/Chicago'
 const todayCT = () => new Date().toLocaleDateString('en-CA', { timeZone: TZ })
@@ -34,7 +37,7 @@ function periodRange(p, cFrom, cTo) {
 }
 
 export const CATS = [
-  ['food', 'Food', 'cogs'], ['beverage', 'Beverage', 'cogs'], ['packaging', 'Paper & Packaging', 'cogs'],
+  ['food', 'Food', 'cogs'], ['beverage', 'Beverage', 'cogs'], ['packaging', 'Paper & Packaging', 'cogs'], ['spices', 'Spices & Sauces (from Production)', 'cogs'],
   ['rent', 'Rent', 'opex'], ['utilities', 'Utilities', 'opex'], ['repairs', 'Repairs & Maintenance', 'opex'], ['marketing', 'Marketing', 'opex'],
   ['supplies', 'Cleaning & Supplies', 'opex'], ['fees', 'Fees & Royalties', 'opex'], ['other', 'Other', 'opex'],
   // outside the stores' P&L
@@ -42,6 +45,7 @@ export const CATS = [
 ]
 const GROUPS = { cogs: 'Cost of goods (food cost)', opex: 'Operating expenses', out: 'Not in the store P&L' }
 const catName = (k) => CATS.find((c) => c[0] === k)?.[1] || k
+const AUTO = ['spices']   // filled in automatically, never entered by hand
 const SOURCES = { manual: 'Entered by hand', email: 'From e-mail', card: 'Card charge', import: 'Imported' }
 
 const GOALS = [
@@ -59,7 +63,7 @@ const delta = (cur, prev) => (prev > 0 && cur != null ? (100 * (cur - prev)) / p
 async function loadAll(from, to) {
   const days = []
   for (let i = 0; i < 30; i++) {
-    const r = check(await sb.from('toast_daily').select('store_code,business_date,net_sales,orders,labor_hours,labor_cost')
+    const r = check(await sb.from('toast_daily').select('store_code,business_date,net_sales,third_party_sales,orders,labor_hours,labor_cost')
       .gte('business_date', from).lte('business_date', to).order('business_date').order('store_code').range(i * 1000, i * 1000 + 999))
     days.push(...r); if (r.length < 1000) break
   }
@@ -69,11 +73,38 @@ async function loadAll(from, to) {
       .order('spent_on', { ascending: false }).order('id', { ascending: false }).range(i * 1000, i * 1000 + 999))
     exps.push(...r); if (r.length < 1000) break
   }
-  return { days, exps }
+  return { days, exps, charges: await spiceCharges(from, to) }
+}
+
+// what each store ordered from Production, at recipe cost, on the day it was shipped / delivered
+async function spiceCharges(from, to) {
+  const day = (t) => (t ? new Date(t).toLocaleDateString('en-CA', { timeZone: TZ }) : null)
+  const orders = check(await sb.from('orders').select('id,store_code,status,placed_at,shipped_at,delivered_at,received_at,cancelled_at')
+    .is('cancelled_at', null).gte('placed_at', addDay(from, -45) + 'T00:00:00Z').lte('placed_at', addDay(to, 1) + 'T23:59:59Z'))
+    .map((o) => ({ ...o, day: day(o.delivered_at || o.received_at || o.shipped_at) }))
+    .filter((o) => o.day && o.day >= from && o.day <= to && o.status !== 'Cancelled')
+  if (!orders.length) return []
+  const lines = []
+  for (let i = 0; i < orders.length; i += 200) lines.push(...check(await sb.from('order_lines').select('order_id,product_id,actual_qty,final_qty').in('order_id', orders.slice(i, i + 200).map((o) => o.id))))
+  const costs = await loadCosts()
+  const per = {}
+  const out = []
+  for (const o of orders) {
+    let amount = 0, missing = 0
+    for (const l of lines) {
+      if (l.order_id !== o.id) continue
+      const q = Number(l.final_qty ?? l.actual_qty) || 0
+      if (!q) continue
+      per[l.product_id] ??= costs.costOf(l.product_id).perUnit
+      if (per[l.product_id] == null) missing++; else amount += q * per[l.product_id]
+    }
+    out.push({ spent_on: o.day, store_code: o.store_code, category: 'spices', amount: Math.round(amount * 100) / 100, missing })
+  }
+  return out
 }
 
 // totals for one store (or 'all') between two dates
-function totals({ days, exps }, from, to, store, burden) {
+function totals({ days, exps, charges = [], feePct = 0 }, from, to, store, burden) {
   const inR = (d) => d >= from && d <= to
   const ds = days.filter((r) => inR(r.business_date))
   const mine = store === 'all' ? ds : ds.filter((r) => r.store_code === store)
@@ -83,6 +114,10 @@ function totals({ days, exps }, from, to, store, burden) {
   const orders = mine.reduce((a, r) => a + n(r.orders), 0)
   const hours = mine.reduce((a, r) => a + n(r.labor_hours), 0)
   const wages = mine.reduce((a, r) => a + n(r.labor_cost), 0)
+  const third = mine.reduce((a, r) => a + n(r.third_party_sales), 0)
+  const fee = third * (feePct / 100)
+  const rev = sales - fee                                       // what is left after the delivery apps' commission
+  const no3p = mine.filter((r) => n(r.net_sales) > 0 && r.third_party_sales == null).length
   const dayset = new Set(mine.filter((r) => n(r.net_sales) > 0).map((r) => r.business_date))
   // expenses: the store's own + its share (by sales) of company-wide ones
   const part = store === 'all' ? 1 : allSales > 0 ? sales / allSales : 0
@@ -95,6 +130,10 @@ function totals({ days, exps }, from, to, store, burden) {
     byCat[e.category] = (byCat[e.category] || 0) + n(e.amount) * k
     if (CATS.find((c) => c[0] === e.category)?.[2] !== 'out') nExp++
   }
+  for (const c of charges) {
+    if (!inR(c.spent_on) || (store !== 'all' && c.store_code !== store)) continue
+    byCat.spices = (byCat.spices || 0) + n(c.amount); nExp++
+  }
   const cogs = CATS.filter((c) => c[2] === 'cogs').reduce((a, c) => a + (byCat[c[0]] || 0), 0)
   const opex = CATS.filter((c) => c[2] === 'opex').reduce((a, c) => a + (byCat[c[0]] || 0), 0)
   const outside = CATS.filter((c) => c[2] === 'out').reduce((a, c) => a + (byCat[c[0]] || 0), 0)
@@ -103,11 +142,11 @@ function totals({ days, exps }, from, to, store, burden) {
   const prime = cogs + labor
   const days_ = dayset.size
   return {
-    sales, orders, hours, wages, burdenAmt, labor, byCat, cogs, opex, outside, prime, nExp, days: days_,
-    profit: sales - prime - opex, avgTicket: orders ? sales / orders : null, splh: hours ? sales / hours : null,
+    sales, third, fee, rev, no3p, orders, hours, wages, burdenAmt, labor, byCat, cogs, opex, outside, prime, nExp, days: days_,
+    profit: rev - prime - opex, avgTicket: orders ? sales / orders : null, splh: hours ? sales / hours : null,
     wage: hours ? wages / hours : null, perDay: days_ ? sales / days_ : null, perWeek: days_ ? (sales / days_) * 7 : null,
-    laborPct: share(labor, sales), foodPct: nExp ? share(cogs, sales) : null, primePct: nExp ? share(prime, sales) : null,
-    profitPct: nExp ? share(sales - prime - opex, sales) : null, opexPct: share(opex, sales),
+    laborPct: share(labor, rev), foodPct: nExp ? share(cogs, rev) : null, primePct: nExp ? share(prime, rev) : null,
+    profitPct: nExp ? share(rev - prime - opex, rev) : null, opexPct: share(opex, rev), feePct: share(fee, sales), thirdPct: share(third, sales),
   }
 }
 
@@ -136,7 +175,8 @@ export default function Finances({ me, ref_, route }) {
         setData(null)
         const [d, g, s] = await Promise.all([loadAll(loadFrom, to), sb.from('fin_goals').select('*'), sb.from('fin_settings').select('*').maybeSingle()])
         if (!live) return
-        setData(d); setCfg({ goals: check(g), burden: Number(check(s)?.labor_burden_pct) || 0 })
+        const st = check(s), fp = st?.delivery_fee_pct == null ? 30 : Number(st.delivery_fee_pct)
+        setData({ ...d, feePct: fp }); setCfg({ goals: check(g), burden: Number(st?.labor_burden_pct) || 0, feePct: fp })
       } catch (e) { if (live) setErr(e.message) }
     })()
     return () => { live = false }
@@ -234,7 +274,9 @@ function PL({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal })
   const line = (label, cur, prev, opts = {}) => ({ label, cur, prev, ...opts })
   const L = [
     { head: 'Sales' },
-    line('Net sales', T.sales, P.sales, { bold: true }),
+    line('Gross sales (Toast)', T.sales, P.sales, { noPct: true }),
+    line(`Delivery apps commission (${cfg.feePct}% of ${m0(T.third)} app sales)`, -T.fee, -P.fee, { gross: true }),
+    line('Net sales', T.rev, P.rev, { bold: true }),
     line('Orders', T.orders, P.orders, { count: true }),
     line('Average ticket', T.avgTicket, P.avgTicket, { cents: true, noPct: true }),
     { head: 'Cost of goods sold' },
@@ -252,17 +294,17 @@ function PL({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal })
     { head: 'Not in the store P&L' },
     ...CATS.filter((c) => c[2] === 'out').map((c) => line(c[1], T.byCat[c[0]] || 0, P.byCat[c[0]] || 0, { cost: true, noPct: true })),
   ]
-  const pctOf = (l, v, S) => (l.count || l.noPct ? null : share(v, S))
+  const pctOf = (l, v, S, G) => (l.count || l.noPct ? null : share(l.gross ? -v : v, l.gross ? G : S))
   const per = stores.map((s) => ({ s, t: totals(data, from, to, s.code, cfg.burden) })).filter((x) => x.t.sales > 0 || x.t.nExp > 0)
   const all = totals(data, from, to, 'all', cfg.burden)
   const csv = () => csvDownload(`BHC P&L ${from} to ${to}.csv`, [
-    ['Store', 'Net sales', 'Orders', 'Avg ticket', 'Food cost', 'Food %', 'Labor', 'Labor %', 'Prime cost', 'Prime %', 'Operating expenses', 'Operating profit', 'Profit %'],
-    ...[...per, { s: { code: 'ALL', name: 'All stores' }, t: all }].map(({ s, t }) => [`${s.code} ${s.name}`, t.sales.toFixed(2), t.orders, t.avgTicket?.toFixed(2), t.cogs.toFixed(2), t.foodPct?.toFixed(1), t.labor.toFixed(2), t.laborPct?.toFixed(1), t.prime.toFixed(2), t.primePct?.toFixed(1), t.opex.toFixed(2), has ? t.profit.toFixed(2) : '', t.profitPct?.toFixed(1)]),
+    ['Store', 'Gross sales', 'Delivery app sales', 'App commission', 'Net sales', 'Orders', 'Avg ticket', 'Food cost', 'Food %', 'Labor', 'Labor %', 'Prime cost', 'Prime %', 'Operating expenses', 'Operating profit', 'Profit %'],
+    ...[...per, { s: { code: 'ALL', name: 'All stores' }, t: all }].map(({ s, t }) => [`${s.code} ${s.name}`, t.sales.toFixed(2), t.third.toFixed(2), t.fee.toFixed(2), t.rev.toFixed(2), t.orders, t.avgTicket?.toFixed(2), t.cogs.toFixed(2), t.foodPct?.toFixed(1), t.labor.toFixed(2), t.laborPct?.toFixed(1), t.prime.toFixed(2), t.primePct?.toFixed(1), t.opex.toFixed(2), has ? t.profit.toFixed(2) : '', t.profitPct?.toFixed(1)]),
   ])
   return (
     <section>
       <div className="plstats">
-        <Stat main label="Net sales" value={m0(T.sales)} note={changeNote(T.sales, P.sales)} />
+        <Stat main label="Net sales" value={m0(T.rev)} note={`${m0(T.sales)} gross · ${m0(T.fee)} app commission`} />
         <Stat label="Food cost" value={has ? pct(T.foodPct) : '—'} note={has ? `${m0(T.cogs)}${g('food_pct') != null ? ` · goal ${pct(g('food_pct'), 0)}` : ''}` : 'no purchases yet'} bad={has && g('food_pct') != null && T.foodPct > g('food_pct')} />
         <Stat label="Labor" value={pct(T.laborPct)} note={`${m0(T.labor)}${g('labor_pct') != null ? ` · goal ${pct(g('labor_pct'), 0)}` : ''}`} bad={g('labor_pct') != null && T.laborPct > g('labor_pct')} />
         <Stat label="Prime cost" value={has ? pct(T.primePct) : '—'} note={has ? `${m0(T.prime)}${g('prime_pct') != null ? ` · goal ${pct(g('prime_pct'), 0)}` : ''}` : 'needs food cost'} bad={has && g('prime_pct') != null && T.primePct > g('prime_pct')} />
@@ -270,36 +312,37 @@ function PL({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal })
       {!has && <NoExpenses />}
       <Card title="P&L Statement" sub={`${store === 'all' ? 'All stores' : storeName(store)} · ${rangeLabel(from, to)}`}>
         <div className="scroll"><table className="grid pltable fintable">
-          <thead><tr><th className="left">Line</th><th>Amount</th><th>% of sales</th><th>Previous period</th><th>% of sales</th><th>Change</th></tr></thead>
+          <thead><tr><th className="left">Line</th><th>Amount</th><th>% of net sales</th><th>Previous period</th><th>% of net sales</th><th>Change</th></tr></thead>
           <tbody>{L.map((l, i) => l.head ? <tr key={i} className="finsec"><td className="left" colSpan={6}>{l.head}</td></tr> : (
             <tr key={i} className={(l.bold ? 'finbold' : '') + (l.hi ? ' finhi' : '')}>
               <td className="left">{l.label}{l.goal && g(l.goal) != null && <span className="muted small"> · goal {pct(g(l.goal), 0)}</span>}</td>
               <td className={l.profit && has && l.cur < 0 ? 'neg' : ''}>{l.needs && !has ? '—' : l.count ? (l.cur || 0).toLocaleString('en-US') : l.cents ? money(l.cur) : m0(l.cur)}</td>
-              <td>{l.needs && !has ? '—' : pct(pctOf(l, l.cur, T.sales))}</td>
+              <td>{l.needs && !has ? '—' : pct(pctOf(l, l.cur, T.rev, T.sales))}</td>
               <td className="muted">{(l.needs && !P.nExp) || !(P.sales || P.nExp) ? '—' : l.count ? (l.prev || 0).toLocaleString('en-US') : l.cents ? money(l.prev) : m0(l.prev)}</td>
-              <td className="muted">{(l.needs && !P.nExp) || !P.sales ? '—' : pct(pctOf(l, l.prev, P.sales))}</td>
-              <td>{(l.needs && !(has && P.nExp)) ? <span className="muted">—</span> : <Change v={delta(l.cur, l.prev)} good={l.cost ? 'down' : 'up'} />}</td>
+              <td className="muted">{(l.needs && !P.nExp) || !P.sales ? '—' : pct(pctOf(l, l.prev, P.rev, P.sales))}</td>
+              <td>{(l.needs && !(has && P.nExp)) ? <span className="muted">—</span> : <Change v={l.gross ? delta(-l.cur, -l.prev) : delta(l.cur, l.prev)} good={l.cost || l.gross ? 'down' : 'up'} />}</td>
             </tr>))}</tbody>
         </table></div>
       </Card>
       <Card title="P&L by Store" sub={rangeLabel(from, to)} right={<button onClick={csv}>Download CSV</button>}>
         <div className="scroll"><table className="grid pltable fintable">
-          <thead><tr><th className="left">Store</th><th>Net sales</th><th>Orders</th><th>Avg ticket</th><th>Food %</th><th>Labor %</th><th>Prime %</th><th>Operating profit</th><th>Profit %</th></tr></thead>
+          <thead><tr><th className="left">Store</th><th>Gross sales</th><th>App commission</th><th>Net sales</th><th>Orders</th><th>Avg ticket</th><th>Food %</th><th>Labor %</th><th>Prime %</th><th>Operating profit</th><th>Profit %</th></tr></thead>
           <tbody>
             {per.map(({ s, t }) => (
               <tr key={s.code}>
                 <td className="left"><b>{s.code}</b> · {s.name}</td>
-                <td>{m0(t.sales)}</td><td>{t.orders.toLocaleString('en-US')}</td><td>{money(t.avgTicket)}</td>
+                <td>{m0(t.sales)}</td><td>{m0(t.fee)}</td><td>{m0(t.rev)}</td><td>{t.orders.toLocaleString('en-US')}</td><td>{money(t.avgTicket)}</td>
                 <td>{pct(t.foodPct)}</td>
                 <td className={goal(s.code, 'labor_pct') != null && t.laborPct > goal(s.code, 'labor_pct') ? 'neg' : ''}>{pct(t.laborPct)}</td>
                 <td>{pct(t.primePct)}</td>
                 <td className={t.profit < 0 && has ? 'neg' : ''}>{has ? m0(t.profit) : '—'}</td><td>{pct(t.profitPct)}</td>
               </tr>))}
-            <tr className="finbold"><td className="left">All stores</td><td>{m0(all.sales)}</td><td>{all.orders.toLocaleString('en-US')}</td><td>{money(all.avgTicket)}</td><td>{pct(all.foodPct)}</td><td>{pct(all.laborPct)}</td><td>{pct(all.primePct)}</td><td>{has ? m0(all.profit) : '—'}</td><td>{pct(all.profitPct)}</td></tr>
+            <tr className="finbold"><td className="left">All stores</td><td>{m0(all.sales)}</td><td>{m0(all.fee)}</td><td>{m0(all.rev)}</td><td>{all.orders.toLocaleString('en-US')}</td><td>{money(all.avgTicket)}</td><td>{pct(all.foodPct)}</td><td>{pct(all.laborPct)}</td><td>{pct(all.primePct)}</td><td>{has ? m0(all.profit) : '—'}</td><td>{pct(all.profitPct)}</td></tr>
           </tbody>
         </table></div>
       </Card>
-      <p className="muted small">Sales are net of discounts, before tax and tips. Labor is Toast wages (overtime at 1.5×) plus the payroll taxes &amp; benefits percentage set in Goals. Expenses without a store are shared among the stores by their sales.</p>
+      {T.no3p > 0 && <p className="muted small">Delivery-app sales are still coming in from Toast for {T.no3p} store-day(s) of this period; their commission is not taken off yet.</p>}
+      <p className="muted small">Gross sales are Toast sales net of discounts, before tax and tips. Net sales take off the delivery apps’ commission ({cfg.feePct}% of their sales, set in Goals); food, labor, prime and profit % are on net sales. Spices &amp; Sauces is what each store ordered from Production, at recipe cost. Labor is Toast wages (overtime at 1.5×) plus the payroll taxes &amp; benefits percentage set in Goals. Expenses without a store are shared among the stores by their sales.</p>
     </section>
   )
 }
@@ -425,7 +468,7 @@ function Food({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal,
           <label>Store<select value={form.store_code} onChange={set('store_code')}><option value="">Whole company (shared)</option>{stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>
           <label>Vendor<input list="finvendors" value={form.vendor} onChange={set('vendor')} placeholder="e.g. Sysco" /><datalist id="finvendors">{vendors.map((v) => <option key={v} value={v} />)}</datalist></label>
           <label>Category<select value={form.category} onChange={set('category')}>
-            <optgroup label="Cost of goods (food cost)">{CATS.filter((c) => c[2] === 'cogs').map((c) => <option key={c[0]} value={c[0]}>{c[1]}</option>)}</optgroup>
+            <optgroup label="Cost of goods (food cost)">{CATS.filter((c) => c[2] === 'cogs' && !AUTO.includes(c[0])).map((c) => <option key={c[0]} value={c[0]}>{c[1]}</option>)}</optgroup>
             <optgroup label="Operating expenses">{CATS.filter((c) => c[2] === 'opex').map((c) => <option key={c[0]} value={c[0]}>{c[1]}</option>)}</optgroup>
             <optgroup label="Not in the store P&L">{CATS.filter((c) => c[2] === 'out').map((c) => <option key={c[0]} value={c[0]}>{c[1]}</option>)}</optgroup></select></label>
           <label>Amount ($)<input type="number" min="0" step="0.01" inputMode="decimal" value={form.amount} onChange={set('amount')} /></label>
@@ -475,6 +518,7 @@ function Goals({ data, cfg, setCfg, stores, from, to, goal, reload }) {
   const init = () => Object.fromEntries(cfg.goals.map((g) => [g.scope + '|' + g.metric, String(Number(g.target))]))
   const [vals, setVals] = useState(init)
   const [burden, setBurden] = useState(String(cfg.burden))
+  const [feePct, setFeePct] = useState(String(cfg.feePct))
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
   async function save() {
@@ -484,7 +528,7 @@ function Goals({ data, cfg, setCfg, stores, from, to, goal, reload }) {
       for (const sc of scopes) for (const [m] of GOALS) { const v = vals[sc.k + '|' + m]; if (v === undefined || v === '') del.push([sc.k, m]); else up.push({ scope: sc.k, metric: m, target: Number(v), updated_at: new Date().toISOString() }) }
       if (up.length) check(await sb.from('fin_goals').upsert(up))
       for (const [s, m] of del) if (cfg.goals.some((g) => g.scope === s && g.metric === m)) check(await sb.from('fin_goals').delete().eq('scope', s).eq('metric', m))
-      check(await sb.from('fin_settings').update({ labor_burden_pct: Number(burden) || 0, updated_at: new Date().toISOString() }).eq('id', 1))
+      check(await sb.from('fin_settings').update({ labor_burden_pct: Number(burden) || 0, delivery_fee_pct: Number(feePct) || 0, updated_at: new Date().toISOString() }).eq('id', 1))
       setMsg('Saved.'); reload()
     } catch (e) { ask.alert(e.message) } finally { setBusy(false) }
   }
@@ -503,6 +547,10 @@ function Goals({ data, cfg, setCfg, stores, from, to, goal, reload }) {
         <div className="finform finburden">
           <label>Payroll taxes &amp; benefits (% on top of Toast wages)<input type="number" min="0" step="0.1" value={burden} onChange={(e) => setBurden(e.target.value)} /></label>
           <p className="muted small">Toast only gives wages. Employer payroll taxes, workers’ comp and benefits usually add 10–15%. It is added to labor in every report.</p>
+        </div>
+        <div className="finform finburden">
+          <label>Delivery apps commission (% of DoorDash, Uber Eats and Grubhub sales)<input type="number" min="0" max="100" step="0.1" value={feePct} onChange={(e) => setFeePct(e.target.value)} /></label>
+          <p className="muted small">Taken off each store’s sales in every report; food, labor and profit % are worked out on what is left.</p>
         </div>
       </Card>
       <Card title="Goal Tracking" sub={`${rangeLabel(from, to)} · each store against its goals`}>
