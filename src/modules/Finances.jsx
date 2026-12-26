@@ -878,7 +878,8 @@ function MonthlyTrend({ data, cfg, store, storeName, to, onTip }) {
 }
 function Stacked({ months, label, onTip, tip }) {
   const W = 900, H = 300, B = 30, T = 18, L = 64
-  const max = niceMax(Math.max(...months.map((x) => Math.max(x.t.rev, x.t.cogs + x.t.labor + x.t.opex))))
+  const raw = Math.max(...months.map((x) => Math.max(x.t.rev, x.t.cogs + x.t.labor + x.t.opex))) * 1.08
+  const step = 10 ** Math.floor(Math.log10(raw || 1)) / 2, max = Math.ceil(raw / step) * step
   const n = months.length, slot = (W - L - 10) / n, bw = Math.max(14, Math.min(70, slot - 14))
   const y = (v) => T + (H - T - B) * (1 - v / max), h = (v) => ((H - T - B) * v) / max
   return (
