@@ -39,11 +39,12 @@ function periodRange(p, cFrom, cTo) {
 export const CATS = [
   ['food', 'Food', 'cogs'], ['beverage', 'Beverage', 'cogs'], ['packaging', 'Paper & Packaging', 'cogs'], ['spices', 'Spices & Sauces (from Production)', 'cogs'],
   ['rent', 'Rent', 'opex'], ['utilities', 'Utilities', 'opex'], ['repairs', 'Repairs & Maintenance', 'opex'], ['marketing', 'Marketing', 'opex'],
-  ['supplies', 'Cleaning & Supplies', 'opex'], ['fees', 'Fees & Royalties', 'opex'], ['other', 'Other', 'opex'],
+  ['supplies', 'Chemicals, Cleaning & Supplies', 'opex'], ['fees', 'Fees & Royalties', 'opex'], ['equipment', 'Equipment & Furniture', 'opex'], ['other', 'Other', 'opex'],
   // outside the stores' P&L
-  ['production', 'Production & Supply (spice blends)', 'out'], ['equipment', 'Equipment & Furniture', 'out'],
+  ['production', 'Production & Supply (spice blends)', 'out'],
 ]
 const GROUPS = { cogs: 'Cost of goods (food cost)', opex: 'Operating expenses', out: 'Not in the store P&L' }
+const vendorName = (v) => (!v ? 'Other' : /^webstaurant/i.test(v) ? 'Webstaurant' : v)
 const catName = (k) => CATS.find((c) => c[0] === k)?.[1] || k
 const AUTO = ['spices']   // filled in automatically, never entered by hand
 const SOURCES = { manual: 'Entered by hand', email: 'From e-mail', card: 'Card charge', import: 'Imported' }
@@ -121,18 +122,21 @@ function totals({ days, exps, charges = [], feePct = 0 }, from, to, store, burde
   const dayset = new Set(mine.filter((r) => n(r.net_sales) > 0).map((r) => r.business_date))
   // expenses: the store's own + its share (by sales) of company-wide ones
   const part = store === 'all' ? 1 : allSales > 0 ? sales / allSales : 0
-  const byCat = {}
+  const byCat = {}, vend = {}   // vend: category → vendor → amount
+  const addV = (c, v, a) => { (vend[c] ||= {}); vend[c][v] = (vend[c][v] || 0) + a }
   let nExp = 0
   for (const e of exps) {
     if (!inR(e.spent_on)) continue
     const k = store === 'all' || e.store_code === store ? 1 : e.store_code == null ? part : 0
     if (!k) continue
     byCat[e.category] = (byCat[e.category] || 0) + n(e.amount) * k
+    addV(e.category, vendorName(e.vendor), n(e.amount) * k)
     if (CATS.find((c) => c[0] === e.category)?.[2] !== 'out') nExp++
   }
   for (const c of charges) {
     if (!inR(c.spent_on) || (store !== 'all' && c.store_code !== store)) continue
     byCat.spices = (byCat.spices || 0) + n(c.amount); nExp++
+    addV('spices', 'Production', n(c.amount))
   }
   const cogs = CATS.filter((c) => c[2] === 'cogs').reduce((a, c) => a + (byCat[c[0]] || 0), 0)
   const opex = CATS.filter((c) => c[2] === 'opex').reduce((a, c) => a + (byCat[c[0]] || 0), 0)
@@ -142,11 +146,12 @@ function totals({ days, exps, charges = [], feePct = 0 }, from, to, store, burde
   const prime = cogs + labor
   const days_ = dayset.size
   return {
-    sales, third, fee, rev, no3p, orders, hours, wages, burdenAmt, labor, byCat, cogs, opex, outside, prime, nExp, days: days_,
+    sales, third, fee, rev, no3p, vend, orders, hours, wages, burdenAmt, labor, byCat, cogs, opex, outside, prime, nExp, days: days_,
     profit: rev - prime - opex, avgTicket: orders ? sales / orders : null, splh: hours ? sales / hours : null,
     wage: hours ? wages / hours : null, perDay: days_ ? sales / days_ : null, perWeek: days_ ? (sales / days_) * 7 : null,
     laborPct: share(labor, rev), foodPct: nExp ? share(cogs, rev) : null, primePct: nExp ? share(prime, rev) : null,
-    profitPct: nExp ? share(rev - prime - opex, rev) : null, opexPct: share(opex, rev), feePct: share(fee, sales), thirdPct: share(third, sales),
+    profitPct: nExp ? share(rev - prime - opex, rev) : null, opexPct: share(opex, rev),
+    totalExp: prime + opex, totalPct: nExp ? share(prime + opex, rev) : null, feePct: share(fee, sales), thirdPct: share(third, sales),
   }
 }
 
@@ -265,6 +270,79 @@ function csvDownload(name, rows) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
 
+/* ── P&L Statement: sales, then each cost block broken down (food cost by supplier, the rest by kind and supplier) ── */
+function groupRows(T, P, cats, by) {
+  // by 'vendor': one row per supplier, its categories inside; by 'cat': one row per category, its suppliers inside
+  const rows = {}
+  const put = (src, which) => { for (const c of cats) for (const [v, a] of Object.entries(src.vend[c] || {})) {
+    const [k, sub] = by === 'vendor' ? [v, catName(c)] : [catName(c), v]
+    const r = (rows[k] ||= { key: k, cur: 0, prev: 0, kids: {} }); r[which] += a
+    const kd = (r.kids[sub] ||= { key: sub, cur: 0, prev: 0 }); kd[which] += a } }
+  put(T, 'cur'); put(P, 'prev')
+  return Object.values(rows).map((r) => ({ ...r, kids: Object.values(r.kids).sort((a, b) => b.cur - a.cur || b.prev - a.prev) })).sort((a, b) => b.cur - a.cur || b.prev - a.prev)
+}
+function Statement({ T, P, has, cfg, g }) {
+  const [open, setOpen] = useState({})
+  const tog = (k) => setOpen((o) => ({ ...o, [k]: !o[k] }))
+  const pc = (v, base) => pct(share(v, base))
+  const food = groupRows(T, P, CATS.filter((c) => c[2] === 'cogs').map((c) => c[0]), 'vendor')
+  const opex = groupRows(T, P, CATS.filter((c) => c[2] === 'opex').map((c) => c[0]), 'cat')
+  const out = groupRows(T, P, CATS.filter((c) => c[2] === 'out').map((c) => c[0]), 'cat')
+  const maxFood = Math.max(1, ...food.map((r) => r.cur))
+  const Row = ({ label, cur, prev, cost, bold, hi, goalKey, base = T.rev, pbase = P.rev, noPct, k, kids, depth = 0, bar, neg }) => (
+    <>
+      <tr className={(bold ? 'finbold' : '') + (hi ? ' finhi' : '') + (depth ? ' finkid' : '') + (kids?.length ? ' finopen' : '')} onClick={kids?.length ? () => tog(k) : undefined}>
+        <td className="left">{kids?.length ? <span className={'fincaret' + (open[k] ? ' on' : '')} /> : depth ? null : <span className="fincaret none" />}{label}
+          {goalKey && g(goalKey) != null && <span className="muted small"> · goal {pct(g(goalKey), 0)}</span>}</td>
+        <td className={neg && cur < 0 ? 'neg' : ''}>{m0(cur)}</td>
+        <td>{noPct ? '' : pc(Math.abs(cur), base)}</td>
+        <td className="finbarcell">{bar != null && <span className="finvbar"><i style={{ width: `${Math.max(2, 100 * bar)}%` }} /></span>}</td>
+        <td className="muted">{prev ? m0(prev) : '—'}</td>
+        <td><Change v={delta(Math.abs(cur), Math.abs(prev))} good={cost ? 'down' : 'up'} /></td>
+      </tr>
+      {kids?.length > 0 && open[k] && kids.map((c) => <Row key={c.key} label={c.key} cur={c.cur} prev={c.prev} cost={cost} depth={1} />)}
+    </>
+  )
+  const Sec = ({ t }) => <tr className="finsec"><td className="left" colSpan={6}>{t}</td></tr>
+  const parts = [['Food cost', T.cogs, '#d62828'], ['Labor', T.labor, '#f77f00'], ['Operating expenses', T.opex, '#7a7a7a'], ['Delivery apps', T.fee, '#9b5de5'], [T.sales - T.fee - T.cogs - T.labor - T.opex >= 0 ? 'Profit' : 'Loss', Math.abs(T.sales - T.fee - T.cogs - T.labor - T.opex), T.sales - T.fee - T.cogs - T.labor - T.opex >= 0 ? '#2a9d8f' : '#222']].filter((x) => x[1] > 0)
+  const tot = parts.reduce((a, x) => a + x[1], 0)
+  return (
+    <>
+    {has && T.sales > 0 && <div className="finsplit">
+      <div className="finsplitlbl">Where each sales dollar went</div>
+      <div className="finsplitbar">{parts.map(([l, v, c]) => <i key={l} style={{ width: `${(100 * v) / tot}%`, background: c }} title={`${l}: ${m0(v)}`} />)}</div>
+      <div className="finsplitleg">{parts.map(([l, v, c]) => <span key={l}><b style={{ background: c }} />{l} <strong>{pct(share(v, T.sales), 0)}</strong> <span className="muted">{m0(v)}</span></span>)}</div>
+    </div>}
+    <div className="scroll"><table className="grid pltable fintable finstate">
+      <thead><tr><th className="left">Line</th><th>Amount</th><th>% of net sales</th><th></th><th>Previous period</th><th>Change</th></tr></thead>
+      <tbody>
+        <Sec t="Sales" />
+        <Row label="Gross sales (Toast)" cur={T.sales} prev={P.sales} noPct />
+        <Row label={`Delivery apps commission (${cfg.feePct}% of ${m0(T.third)} app sales)`} cur={-T.fee} prev={-P.fee} cost />
+        <Row label="Net sales" cur={T.rev} prev={P.rev} bold noPct />
+        <Sec t="Food cost · by supplier" />
+        {!has && <tr><td className="left muted" colSpan={6}>No purchases recorded for this period yet.</td></tr>}
+        {food.map((r) => <Row key={r.key} k={'f:' + r.key} label={r.key} cur={r.cur} prev={r.prev} cost kids={r.kids.length > 1 ? r.kids : null} bar={r.cur / maxFood} />)}
+        {has && <Row label="Total food cost" cur={T.cogs} prev={P.cogs} cost bold hi goalKey="food_pct" />}
+        <Sec t="Labor" />
+        <Row label="Wages (Toast)" cur={T.wages} prev={P.wages} cost />
+        <Row label={`Payroll taxes & benefits (${cfg.burden}%)`} cur={T.burdenAmt} prev={P.burdenAmt} cost />
+        <Row label="Total labor" cur={T.labor} prev={P.labor} cost bold hi goalKey="labor_pct" />
+        {has && <Row label="Prime cost (food + labor)" cur={T.prime} prev={P.prime} cost bold goalKey="prime_pct" />}
+        <Sec t="Operating expenses · by kind" />
+        {!opex.length && <tr><td className="left muted" colSpan={6}>None recorded for this period.</td></tr>}
+        {opex.map((r) => <Row key={r.key} k={'o:' + r.key} label={r.key} cur={r.cur} prev={r.prev} cost kids={r.kids} />)}
+        {opex.length > 0 && <Row label="Total operating expenses" cur={T.opex} prev={P.opex} cost bold />}
+        {has && <Row label="Total cost (food + labor + operating)" cur={T.totalExp} prev={P.totalExp} cost bold hi />}
+        {has && <Row label="Operating profit" cur={T.profit} prev={P.profit} bold hi neg goalKey="profit_pct" />}
+        {out.length > 0 && <Sec t="Not in the store P&L" />}
+        {out.map((r) => <Row key={r.key} k={'x:' + r.key} label={r.key} cur={r.cur} prev={r.prev} cost noPct kids={r.kids} />)}
+      </tbody>
+    </table></div>
+    </>
+  )
+}
+
 /* ── P&L Report ───────────────────────────────────── */
 function PL({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal }) {
   const T = totals(data, from, to, store, cfg.burden)
@@ -298,35 +376,25 @@ function PL({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal })
   const per = stores.map((s) => ({ s, t: totals(data, from, to, s.code, cfg.burden) })).filter((x) => x.t.sales > 0 || x.t.nExp > 0)
   const all = totals(data, from, to, 'all', cfg.burden)
   const csv = () => csvDownload(`BHC P&L ${from} to ${to}.csv`, [
-    ['Store', 'Gross sales', 'Delivery app sales', 'App commission', 'Net sales', 'Orders', 'Avg ticket', 'Food cost', 'Food %', 'Labor', 'Labor %', 'Prime cost', 'Prime %', 'Operating expenses', 'Operating profit', 'Profit %'],
-    ...[...per, { s: { code: 'ALL', name: 'All stores' }, t: all }].map(({ s, t }) => [`${s.code} ${s.name}`, t.sales.toFixed(2), t.third.toFixed(2), t.fee.toFixed(2), t.rev.toFixed(2), t.orders, t.avgTicket?.toFixed(2), t.cogs.toFixed(2), t.foodPct?.toFixed(1), t.labor.toFixed(2), t.laborPct?.toFixed(1), t.prime.toFixed(2), t.primePct?.toFixed(1), t.opex.toFixed(2), has ? t.profit.toFixed(2) : '', t.profitPct?.toFixed(1)]),
+    ['Store', 'Gross sales', 'Delivery app sales', 'App commission', 'Net sales', 'Orders', 'Avg ticket', 'Food cost', 'Food %', 'Labor', 'Labor %', 'Prime cost', 'Prime %', 'Total cost', 'Total cost %', 'Operating expenses', 'Operating profit', 'Profit %'],
+    ...[...per, { s: { code: 'ALL', name: 'All stores' }, t: all }].map(({ s, t }) => [`${s.code} ${s.name}`, t.sales.toFixed(2), t.third.toFixed(2), t.fee.toFixed(2), t.rev.toFixed(2), t.orders, t.avgTicket?.toFixed(2), t.cogs.toFixed(2), t.foodPct?.toFixed(1), t.labor.toFixed(2), t.laborPct?.toFixed(1), t.prime.toFixed(2), t.primePct?.toFixed(1), t.totalExp.toFixed(2), t.totalPct?.toFixed(1), t.opex.toFixed(2), has ? t.profit.toFixed(2) : '', t.profitPct?.toFixed(1)]),
   ])
   return (
     <section>
-      <div className="plstats">
+      <div className="plstats plstats5">
         <Stat main label="Net sales" value={m0(T.rev)} note={`${m0(T.sales)} gross · ${m0(T.fee)} app commission`} />
         <Stat label="Food cost" value={has ? pct(T.foodPct) : '—'} note={has ? `${m0(T.cogs)}${g('food_pct') != null ? ` · goal ${pct(g('food_pct'), 0)}` : ''}` : 'no purchases yet'} bad={has && g('food_pct') != null && T.foodPct > g('food_pct')} />
         <Stat label="Labor" value={pct(T.laborPct)} note={`${m0(T.labor)}${g('labor_pct') != null ? ` · goal ${pct(g('labor_pct'), 0)}` : ''}`} bad={g('labor_pct') != null && T.laborPct > g('labor_pct')} />
-        <Stat label="Prime cost" value={has ? pct(T.primePct) : '—'} note={has ? `${m0(T.prime)}${g('prime_pct') != null ? ` · goal ${pct(g('prime_pct'), 0)}` : ''}` : 'needs food cost'} bad={has && g('prime_pct') != null && T.primePct > g('prime_pct')} />
+        <Stat label="Prime cost" value={has ? pct(T.primePct) : '—'} note={has ? `${m0(T.prime)} food + labor${g('prime_pct') != null ? ` · goal ${pct(g('prime_pct'), 0)}` : ''}` : 'needs food cost'} bad={has && g('prime_pct') != null && T.primePct > g('prime_pct')} />
+        <Stat label="Total cost" value={has ? pct(T.totalPct) : '—'} note={has ? `${m0(T.totalExp)} · everything the store spent` : 'needs expenses'} />
       </div>
       {!has && <NoExpenses />}
-      <Card title="P&L Statement" sub={`${store === 'all' ? 'All stores' : storeName(store)} · ${rangeLabel(from, to)}`}>
-        <div className="scroll"><table className="grid pltable fintable">
-          <thead><tr><th className="left">Line</th><th>Amount</th><th>% of net sales</th><th>Previous period</th><th>% of net sales</th><th>Change</th></tr></thead>
-          <tbody>{L.map((l, i) => l.head ? <tr key={i} className="finsec"><td className="left" colSpan={6}>{l.head}</td></tr> : (
-            <tr key={i} className={(l.bold ? 'finbold' : '') + (l.hi ? ' finhi' : '')}>
-              <td className="left">{l.label}{l.goal && g(l.goal) != null && <span className="muted small"> · goal {pct(g(l.goal), 0)}</span>}</td>
-              <td className={l.profit && has && l.cur < 0 ? 'neg' : ''}>{l.needs && !has ? '—' : l.count ? (l.cur || 0).toLocaleString('en-US') : l.cents ? money(l.cur) : m0(l.cur)}</td>
-              <td>{l.needs && !has ? '—' : pct(pctOf(l, l.cur, T.rev, T.sales))}</td>
-              <td className="muted">{(l.needs && !P.nExp) || !(P.sales || P.nExp) ? '—' : l.count ? (l.prev || 0).toLocaleString('en-US') : l.cents ? money(l.prev) : m0(l.prev)}</td>
-              <td className="muted">{(l.needs && !P.nExp) || !P.sales ? '—' : pct(pctOf(l, l.prev, P.rev, P.sales))}</td>
-              <td>{(l.needs && !(has && P.nExp)) ? <span className="muted">—</span> : <Change v={l.gross ? delta(-l.cur, -l.prev) : delta(l.cur, l.prev)} good={l.cost || l.gross ? 'down' : 'up'} />}</td>
-            </tr>))}</tbody>
-        </table></div>
+      <Card title="P&L Statement" sub={`${store === 'all' ? 'All stores' : storeName(store)} · ${rangeLabel(from, to)} · tap a line to see what is in it`}>
+        <Statement T={T} P={P} has={has} cfg={cfg} g={g} />
       </Card>
       <Card title="P&L by Store" sub={rangeLabel(from, to)} right={<button onClick={csv}>Download CSV</button>}>
         <div className="scroll"><table className="grid pltable fintable">
-          <thead><tr><th className="left">Store</th><th>Gross sales</th><th>App commission</th><th>Net sales</th><th>Orders</th><th>Avg ticket</th><th>Food %</th><th>Labor %</th><th>Prime %</th><th>Operating profit</th><th>Profit %</th></tr></thead>
+          <thead><tr><th className="left">Store</th><th>Gross sales</th><th>App commission</th><th>Net sales</th><th>Orders</th><th>Avg ticket</th><th>Food %</th><th>Labor %</th><th>Prime %</th><th>Total cost %</th><th>Operating profit</th><th>Profit %</th></tr></thead>
           <tbody>
             {per.map(({ s, t }) => (
               <tr key={s.code}>
@@ -334,10 +402,10 @@ function PL({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal })
                 <td>{m0(t.sales)}</td><td>{m0(t.fee)}</td><td>{m0(t.rev)}</td><td>{t.orders.toLocaleString('en-US')}</td><td>{money(t.avgTicket)}</td>
                 <td>{pct(t.foodPct)}</td>
                 <td className={goal(s.code, 'labor_pct') != null && t.laborPct > goal(s.code, 'labor_pct') ? 'neg' : ''}>{pct(t.laborPct)}</td>
-                <td>{pct(t.primePct)}</td>
+                <td>{pct(t.primePct)}</td><td>{pct(t.totalPct)}</td>
                 <td className={t.profit < 0 && has ? 'neg' : ''}>{has ? m0(t.profit) : '—'}</td><td>{pct(t.profitPct)}</td>
               </tr>))}
-            <tr className="finbold"><td className="left">All stores</td><td>{m0(all.sales)}</td><td>{m0(all.fee)}</td><td>{m0(all.rev)}</td><td>{all.orders.toLocaleString('en-US')}</td><td>{money(all.avgTicket)}</td><td>{pct(all.foodPct)}</td><td>{pct(all.laborPct)}</td><td>{pct(all.primePct)}</td><td>{has ? m0(all.profit) : '—'}</td><td>{pct(all.profitPct)}</td></tr>
+            <tr className="finbold"><td className="left">All stores</td><td>{m0(all.sales)}</td><td>{m0(all.fee)}</td><td>{m0(all.rev)}</td><td>{all.orders.toLocaleString('en-US')}</td><td>{money(all.avgTicket)}</td><td>{pct(all.foodPct)}</td><td>{pct(all.laborPct)}</td><td>{pct(all.primePct)}</td><td>{pct(all.totalPct)}</td><td>{has ? m0(all.profit) : '—'}</td><td>{pct(all.profitPct)}</td></tr>
           </tbody>
         </table></div>
       </Card>

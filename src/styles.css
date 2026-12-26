@@ -1190,3 +1190,23 @@ button.oresumehead, button.oresumehead:hover, button.oresumehead:active, button.
 .finbar > div { height: 100%; background: var(--red); border-radius: 99px; }
 @media (max-width: 700px) { .finburden { grid-template-columns: 1fr; } .finsearch { min-width: 0; width: 100%; } }
 .orow.fin-out { border-left-color: var(--green); }
+
+/* Finances · P&L statement tree */
+.finstate tr.finopen { cursor: pointer; }
+.finstate tr.finkid td { color: var(--muted); font-size: 13px; }
+.finstate tr.finkid td.left { padding-left: 34px; }
+.fincaret { display: inline-block; width: 8px; height: 8px; margin: 0 10px 1px 2px; border-right: 2px solid #555; border-bottom: 2px solid #555; transform: rotate(-45deg); transition: transform .15s; }
+.fincaret.on { transform: rotate(45deg); margin-bottom: 4px; }
+.fincaret.none { border-color: transparent; }
+.finbarcell { width: 120px; }
+.finvbar { display: block; height: 8px; background: #f0f0f0; border-radius: 4px; overflow: hidden; }
+.finvbar i { display: block; height: 100%; background: var(--red); border-radius: 4px; }
+
+.finsplit { margin: 0 0 14px; }
+.finsplitlbl { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); margin-bottom: 6px; }
+.finsplitbar { display: flex; height: 18px; border-radius: 9px; overflow: hidden; background: #f0f0f0; }
+.finsplitbar i { display: block; height: 100%; }
+.finsplitleg { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 8px; font-size: 13px; }
+.finsplitleg b { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.plstats.plstats5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 900px) { .plstats.plstats5 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
