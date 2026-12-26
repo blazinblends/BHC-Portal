@@ -1230,3 +1230,7 @@ button.oresumehead, button.oresumehead:hover, button.oresumehead:active, button.
 .finsections { margin-bottom: 10px; }
 .finperiodbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .finperiodbar > select { min-width: 200px; }
+.ofilterbar.finperiodbar { flex-direction: row; flex-wrap: nowrap; align-items: center; }
+.finperiodbar > select { flex: 1 1 0; min-width: 0; width: auto; }
+.finperiodbar .ofilterbtns { flex: 1 1 0; margin: 0; display: flex; gap: 10px; }
+.finperiodbar .ofilterbtns select { flex: 1; min-width: 0; }
