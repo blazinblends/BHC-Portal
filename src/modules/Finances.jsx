@@ -517,6 +517,7 @@ function Expenses({ data, cfg, store, from, to, pFrom, pTo }) {
 
 function Sales({ data, cfg, store, stores, from, to, pFrom, pTo, lyFrom, lyTo, goal }) {
   const [tipEl, setTip] = useTip()
+  const [vals, setVals] = useState(false)
   const T = totals(data, from, to, store, cfg.burden), P = totals(data, pFrom, pTo, store, cfg.burden), LY = totals(data, lyFrom, lyTo, store, cfg.burden)
   const series = bucketSeries(data, from, to, store, cfg.burden, (t) => t.sales)
   const per = stores.map((s) => ({ s, t: totals(data, from, to, s.code, cfg.burden), p: totals(data, pFrom, pTo, s.code, cfg.burden), ly: totals(data, lyFrom, lyTo, s.code, cfg.burden) })).filter((x) => x.t.sales > 0 || x.p.sales > 0)
@@ -526,14 +527,19 @@ function Sales({ data, cfg, store, stores, from, to, pFrom, pTo, lyFrom, lyTo, g
   const wdRows = [...(store === 'all' ? stores.filter((s) => per.some((x) => x.s.code === s.code)) : stores.filter((s) => s.code === store)).map((s) => ({ k: s.code, label: `${s.code} · ${s.name}`, v: wd(s.code) })), ...(store === 'all' ? [{ k: 'all', label: 'All stores', v: wd('all'), bold: true }] : [])]
   return (
     <section>
-      <div className="plstats">
-        <Stat main label="Net sales" value={m0(T.sales)} note={changeNote(T.sales, P.sales)} />
+      <div className="plstats plstats3">
+        <Stat label="Net sales (Toast)" value={m0(T.sales)} note={changeNote(T.sales, P.sales)} />
+        <Stat tone="dark" label="Delivery apps commission" value={m0(T.fee)} note={`${cfg.feePct}% of ${m0(T.third)} app sales`} />
+        <Stat main label="Net sales after fees" value={m0(T.rev)} note={changeNote(T.rev, P.rev)} />
+      </div>
+      <div className="plstats plstats3">
         <Stat label="Orders" value={T.orders.toLocaleString('en-US')} note={changeNote(T.orders, P.orders)} />
         <Stat label="Average ticket" value={money(T.avgTicket)} note={changeNote(T.avgTicket, P.avgTicket)} />
         <Stat label="Sales per week" value={m0(T.perWeek)} note={wk != null ? `goal ${m0(wk)}` : LY.sales ? changeNote(T.sales, LY.sales, 'same days last year') : `${T.days} day(s) with sales`} bad={wk != null && T.perWeek < wk} />
       </div>
-      <Card title="Sales Trend" sub={`${series.byWeek ? 'Week by week (Monday start)' : 'Day by day'} · ${rangeLabel(from, to)}`}>
-        <div className="finchart"><Columns data={series.pts} color="#e30b0b" fmt={m0} onTip={setTip} tipText={(d) => `${d.long}: ${m0(d.v)}`} /></div>
+      <Card title="Sales Trend" sub={`Net sales (Toast) · ${series.byWeek ? 'week by week (Monday start)' : 'day by day'} · ${rangeLabel(from, to)}`}>
+        <div className="fincardbar"><div className="seg"><button className={vals ? 'on' : ''} onClick={() => setVals(!vals)}>{vals ? 'Hide values' : 'Show values'}</button></div></div>
+        <div className="finchart"><Columns data={series.pts} color="#3d3d3d" fmt={m0} onTip={setTip} tipText={(d) => `${d.long}: ${m0(d.v)}`} values={vals} /></div>
       </Card>
       <Card title="Sales by Store" sub={`${rangeLabel(from, to)} · vs ${rangeLabel(pFrom, pTo)} and the same days last year`}>
         <div className="scroll"><table className="grid pltable fintable">
@@ -978,7 +984,7 @@ function bucketSeries(data, from, to, store, burden, get) {
 function niceMax(v) { if (!(v > 0)) return 1; const p = 10 ** Math.floor(Math.log10(v)); for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p; return v }
 // axis and bar labels: $12.5k instead of $12,500
 const short = (fmt) => (v) => { const s = fmt(v); if (s[0] !== '$' || !(Math.abs(v) >= 1000)) return s; const k = v / 1000; return '$' + (Math.abs(k) >= 100 || Number.isInteger(k) ? Math.round(k) : k.toFixed(1)) + 'k' }
-function Columns({ data, color, fmt, onTip, tipText }) {
+function Columns({ data, color, fmt, onTip, tipText, values = null }) {
   const W = 900, H = 250, B = 30, T = 14
   const max = niceMax(Math.max(0, ...data.map((d) => d.v || 0)))
   const L = 64, n = Math.max(1, data.length), slot = (W - L - 10) / n, bw = Math.max(3, Math.min(40, slot - 6))
@@ -990,7 +996,7 @@ function Columns({ data, color, fmt, onTip, tipText }) {
         <g key={d.k} onMouseMove={(e) => onTip({ x: e.clientX, y: e.clientY, text: d.v == null ? `${d.long}: no sales` : tipText(d) })} onMouseLeave={() => onTip(null)}>
           <rect x={L + i * slot} y={T} width={slot} height={H - T - B} fill="transparent" />
           {d.v > 0 && <path d={`M${x},${y(0)} V${y(d.v) + 3} q0,-3 3,-3 h${bw - 6} q3,0 3,3 V${y(0)} Z`} fill={color} />}
-          {d.v > 0 && n <= 16 && <text x={x + bw / 2} y={y(d.v) - 5} textAnchor="middle" className="vl">{short(fmt)(d.v)}</text>}
+          {d.v > 0 && (values == null ? n <= 16 : values) && <text x={x + bw / 2} y={y(d.v) - 5} textAnchor="middle" className="vl" style={n > 16 ? { fontSize: 9 } : undefined}>{short(fmt)(d.v)}</text>}
           {i % every === 0 && <text x={x + bw / 2} y={H - 10} textAnchor="middle" className="ax">{d.label}</text>}
         </g>) })}
     </svg>
