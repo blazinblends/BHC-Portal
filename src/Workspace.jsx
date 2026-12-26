@@ -359,11 +359,16 @@ export function Access({ ws, reloadWs, ref_ }) {
                 <span className="pemail">{card.isNew ? 'Add their details, modules and roles' : card.email}</span></span>
               <button className="iconbtn" onClick={() => setCard(null)} aria-label="Close"><Icon name="x" size={20} /></button>
             </div>
+            {card.isNew && !card.toast && <>
+              <div className="permsec">Bring from Toast <span>Search any store’s employee; their name, e-mail and Toast link fill in</span></div>
+              <ToastSearch emps={emps || []} autoFocus onPick={(e) => setCard({ ...card, toast: e.guid, name: empName(e), email: e.email || card.email })} placeholder="Type the person’s name" />
+              {!empsReady ? <p className="muted small">Loading Toast employees…</p> : !emps.length && <p className="muted small">No Toast employees yet. Bring them in Integrations › Toast.</p>}
+            </>}
             <div className="permsec">Details</div>
             <div className="inline">
               <label style={{ flex: '1 1 200px' }}>Name{needsStore
                 ? <input value={cardStore ? cardStore.manager_name || 'Unassigned' : ''} disabled placeholder="Comes from the store" />
-                : <input value={card.name} onChange={(e) => setCard({ ...card, name: e.target.value })} placeholder="e.g. Maria Lopez" autoFocus={card.isNew} />}</label>
+                : <input value={card.name} onChange={(e) => setCard({ ...card, name: e.target.value })} placeholder="e.g. Maria Lopez" />}</label>
               <label style={{ flex: '1 1 240px' }}>E-mail<input type="email" value={card.email} disabled={!card.isNew} onChange={(e) => setCard({ ...card, email: e.target.value })} placeholder="name@blazinhotchicken.com" /></label>
             </div>
             {(() => {
@@ -378,6 +383,7 @@ export function Access({ ws, reloadWs, ref_ }) {
                 {t.e ? <div className="storelink"><Icon name="user" size={18} />
                     <ToastPerson e={t.e} emps={emps} note={t.via === 'email' ? 'Found in Toast by the e-mail.' : ''} />
                     <button type="button" className="link small" onClick={() => setCard({ ...card, toast: '' })}>Unlink</button></div>
+                  : card.isNew ? <p className="muted small">Not linked. Use Bring from Toast above, or add the person by hand.</p>
                   : <>{card.toast === '' && <p className="muted small">Not linked. Search to link this person to their Toast profile.</p>}
                     <ToastSearch emps={emps} onPick={(e) => setCard({ ...card, toast: e.guid, name: card.name || empName(e), email: card.isNew && !card.email && e.email ? e.email : card.email })}
                       placeholder={card.isNew ? 'Bring from Toast: search by name or e-mail' : 'Search Toast employees by name or e-mail'} />
