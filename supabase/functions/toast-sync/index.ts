@@ -388,6 +388,8 @@ Deno.serve(async (req) => {
       const m0 = todayCT.slice(0, 8) + "01";
       const scStart = new Date(Date.parse(m0 + "T12:00:00Z")); scStart.setUTCMonth(scStart.getUTCMonth() - 2);
       for (let d = addDays(todayCT, -1); d >= scStart.toISOString().slice(0, 10); d = addDays(d, -1)) push(d);
+      // and, last, every day back to Dec 1, 2025 for the Finances P&L (sales, labor, delivery-app sales)
+      for (let d = addDays(scStart.toISOString().slice(0, 10), -1); d >= "2025-12-01"; d = addDays(d, -1)) push(d);
       const { data: stores } = await admin.from("stores").select("code,toast_guid,toast_synced_at").not("toast_guid", "is", null);
       // store details (address, hours, phone…) once a day
       const stale = (stores || []).filter((s: any) => !s.toast_synced_at || Date.now() - Date.parse(s.toast_synced_at) > 20 * 3600e3).slice(0, 3);
@@ -395,7 +397,12 @@ Deno.serve(async (req) => {
       const { data: st2 } = await admin.from("stores").select("code,toast_guid,staff_synced_at").not("toast_guid", "is", null);
       const staleStaff = (st2 || []).filter((s: any) => !s.staff_synced_at || Date.now() - Date.parse(s.staff_synced_at) > 20 * 3600e3).slice(0, 3);
       if (staleStaff.length) { const tk = await toastToken(); for (const s of staleStaff) { try { await staffFor(tk, admin, s) } catch (e) { await admin.from("stores").update({ staff_synced_at: new Date().toISOString() }).eq("code", s.code); console.log("staff", s.code, (e as Error).message) } } }
-      const { data: have } = await admin.from("toast_daily").select("store_code,business_date,items_synced,synced_at").in("business_date", need);
+      const have: any[] = [];   // paged: the list of days is longer than one page of rows
+      for (let i = 0; i < 20; i++) {
+        const { data: pg } = await admin.from("toast_daily").select("store_code,business_date,items_synced,synced_at")
+          .gte("business_date", [...need].sort()[0]).order("business_date").order("store_code").range(i * 1000, i * 1000 + 999);
+        have.push(...(pg || [])); if (!pg || pg.length < 1000) break;
+      }
       const done = (d: string) => {
         const rows = (have || []).filter((r: any) => r.business_date === d);
         const closed = Date.parse(addDays(d, 1) + "T12:00:00Z");   // 6 AM Chicago the next morning (CST): the last stores close at 4 AM
