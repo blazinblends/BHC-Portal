@@ -950,7 +950,9 @@ function Analytics({ data, cfg, storeName, stores }) {
   const [vals, setVals] = useState(false)
   const [view, setView] = useState('month')
   const live = stores.filter((s) => data.days.some((r) => r.store_code === s.code && Number(r.net_sales) > 0))
-  const [on, setOn] = useState(() => Object.fromEntries(live.map((s) => [s.code, true])))
+  // the stores ticked in Store Comparison are remembered on this device
+  const [on, setOnRaw] = useState(() => { try { const v = JSON.parse(localStorage.getItem('fin.cmpStores') || 'null'); if (v && typeof v === 'object') return v } catch {} return Object.fromEntries(live.map((s) => [s.code, true])) })
+  const setOn = (v) => { setOnRaw(v); try { localStorage.setItem('fin.cmpStores', JSON.stringify(v)) } catch {} }
   const M = METRICS.find((m) => m[0] === metric)
   const pctMetric = M[0] === 'labor' || M[0] === 'food' || M[0] === 'profit'
   // purchases come by invoice day: a daily food cost or profit % means nothing
