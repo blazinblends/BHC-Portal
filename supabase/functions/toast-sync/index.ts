@@ -333,7 +333,7 @@ Deno.serve(async (req) => {
     if (!Deno.env.get("TOAST_CLIENT_ID") || !Deno.env.get("TOAST_CLIENT_SECRET")) return json({ error: "The Toast secrets are not set in Supabase (TOAST_CLIENT_ID, TOAST_CLIENT_SECRET)." }, 400);
     const body = await req.json().catch(() => ({}));
     const { action, date, store } = body;
-    if (cron && !["catchup", "orders_backfill", "orders_history"].includes(action)) return json({ error: "Not allowed." }, 403);
+    if (cron && !["catchup", "orders_backfill", "orders_history", "today"].includes(action)) return json({ error: "Not allowed." }, 403);
     if (action === "orders_history") {
       // one store's orders, order by order, for a range of past days (newest first); a few days per call
       const toD = body.to, per = Number(body.days) || 8;
@@ -372,6 +372,49 @@ Deno.serve(async (req) => {
         done.push(d.business_date);
       }
       return json({ ok: true, done });
+    }
+    if (action === "today") {
+      // the day in progress, every 5 minutes: sales, delivery-app sales and the labor so far (people still clocked in
+      // count up to now), for the store managers' live Labor %. Kept apart from toast_daily: the closed day comes at 6 AM.
+      const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+      const token = await toastToken();
+      const now = new Date();
+      const hourCT = Number(now.toLocaleString("en-US", { timeZone: "America/Chicago", hour: "2-digit", hour12: false }));
+      let day = now.toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
+      if (hourCT < 4) day = addDays(day, -1);   // after midnight the business day is still the one before
+      const bd = day.replaceAll("-", "");
+      const { data: stores } = await admin.from("stores").select("code,toast_guid").not("toast_guid", "is", null);
+      const out: any[] = [];
+      for (const s of stores || []) {
+        const row: any = { store_code: s.code, business_date: day, updated_at: now.toISOString(), note: null };
+        try {
+          const orders: any[] = [];
+          Object.assign(row, await salesFor(token, s.toast_guid, bd, orders));
+          delete row.orders;
+          const din = orders.length ? await diningOptions(token, s.toast_guid).catch(() => new Map()) : new Map();
+          row.third_party_sales = din.size ? thirdPartySales(orders, din) : 0;
+          const r = await tget(token, `/labor/v1/timeEntries?businessDate=${bd}`, s.toast_guid);
+          if (r.status !== 200) throw new Error("labor: " + why(r.status));
+          let hours = 0, cost = 0, inNow = 0;
+          for (const t of Array.isArray(r.body) ? r.body : []) {
+            if (t.deleted) continue;
+            const w = Number(t.hourlyWage || 0);
+            if (!t.outDate && t.inDate) {   // still on the clock: count up to now
+              const h = Math.max(0, (now.getTime() - Date.parse(t.inDate)) / 3600e3);
+              hours += h; cost += h * w; inNow++;
+            } else {
+              const reg = Number(t.regularHours || 0), ot = Number(t.overtimeHours || 0);
+              hours += reg + ot; cost += reg * w + ot * w * 1.5;
+            }
+          }
+          row.labor_hours = Math.round(hours * 100) / 100; row.labor_cost = Math.round(cost * 100) / 100; row.clocked_in = inNow;
+        } catch (e) { row.note = (e as Error).message }
+        out.push(row);
+      }
+      // a store that failed keeps its last good numbers
+      const good = out.filter((r) => !r.note);
+      if (good.length) { const { error } = await admin.from("toast_today").upsert(good); if (error) throw error }
+      return json({ day, stores: out.length, failed: out.filter((r) => r.note).map((r) => `${r.store_code}: ${r.note}`) });
     }
     if (action === "catchup") {
       // the automatic job (every few minutes): brings each closed day once, after 6 AM the next morning,

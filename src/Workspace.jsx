@@ -42,10 +42,44 @@ export function Greeting({ me, roles = [], children }) {
   )
 }
 
+// a store manager's own numbers, on top of their home page: Labor % live (Toast, every 5 minutes) and
+// Food cost % of the last closed week, with the date of the last invoice loaded. Percentages only.
+const shortDay = (d) => (d ? new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : '')
+function StoreKpis({ me }) {
+  const [k, setK] = useState(null)
+  useEffect(() => {
+    let live = true
+    const load = () => sb.rpc('store_kpis').then(({ data }) => { if (live) setK(data || null) })
+    load(); const t = setInterval(load, 5 * 60e3)
+    return () => { live = false; clearInterval(t) }
+  }, [])
+  if (!k) return null
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' })
+  const fresh = k.labor_day && (k.labor_day === today || Date.now() - Date.parse(k.labor_at) < 6 * 3600e3)
+  const at = k.labor_at ? new Date(k.labor_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Chicago' }) : ''
+  return (
+    <div className="plcard storekpis">
+      <div className="plcardhead"><h3>Your store · {k.store}</h3><span className="small">Labor and food cost, as a % of net sales</span></div>
+      <div className="plstats plstats2 storekpistats">
+        <div className="plstat">
+          <span>Labor % <span className="tag kpilive">Live</span></span>
+          <b>{fresh && k.labor_pct != null ? k.labor_pct.toFixed(1) + '%' : '—'}</b>
+          <small>{!fresh ? 'Waiting for today’s first sales' : k.labor_pct == null ? 'No sales yet today' : `Today so far · updated ${at}${k.clocked_in ? ` · ${k.clocked_in} clocked in` : ''}`}</small>
+        </div>
+        <div className="plstat">
+          <span>Food cost % <span className="tag">Last week</span></span>
+          <b>{k.food_pct != null ? Number(k.food_pct).toFixed(1) + '%' : '—'}</b>
+          <small>{shortDay(k.week_from)} – {shortDay(k.week_to)}{k.invoices_through ? ` · invoices loaded through ${shortDay(k.invoices_through)}` : ' · no invoices loaded yet'}</small>
+        </div>
+      </div>
+    </div>)
+}
+
 export function Desktop({ me, ws }) {
   const mods = ws.modules.filter((m) => ws.mine.includes(m.key))
   return (
     <section className="desktop">
+      {me.store_code && <StoreKpis me={me} />}
       <p className="muted">Choose where you want to work.</p>
       {!mods.length && <p className="notice">You don't have access to any module yet. Ask management to give you access.</p>}
       <div className="tiles">
