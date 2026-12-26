@@ -849,10 +849,11 @@ function Settings({ cfg, reload }) {
 
 /* ── Analytics ────────────────────────────────────── */
 const PALETTE = ['#e30b0b', '#111111', '#f08c00', '#1971c2', '#2b8a3e', '#9c36b5', '#0c8599', '#868e96', '#c2255c']
+// Store Comparison: one chart, a button per measure
 const METRICS = [
-  ['sales', 'Net sales', (t) => t.sales, m0, 'up'], ['orders', 'Orders', (t) => t.orders, (v) => Math.round(v).toLocaleString('en-US'), 'up'],
-  ['ticket', 'Average ticket', (t) => t.avgTicket, (v) => money(v), 'up'], ['labor', 'Labor %', (t) => t.laborPct, (v) => pct(v), 'down'],
-  ['splh', 'Sales per labor hour', (t) => t.splh, (v) => money(v), 'up'], ['prime', 'Prime cost %', (t) => t.primePct, (v) => pct(v), 'down'],
+  ['splh', 'Sales per labor hour', (t) => t.splh, (v) => money(v), 'up'], ['sales', 'Net sales', (t) => t.rev, m0, 'up'],
+  ['food', 'Food cost %', (t) => t.foodPct, (v) => pct(v), 'down'], ['labor', 'Labor %', (t) => t.laborPct, (v) => pct(v), 'down'],
+  ['profit', 'Profit %', (t) => t.profitPct, (v) => pct(v), 'up'],
 ]
 // month by month: each bar is the month's net sales, filled by what each cost took of it; what is left on top is the profit
 // same colors as the P&L Report's "Where each sales dollar went" bar
@@ -916,7 +917,7 @@ function Stacked({ months, label, onTip, tip }) {
 
 function Analytics({ data, cfg, store, storeName, stores, from, to, pFrom, pTo, lyFrom, lyTo }) {
   const [tipEl, setTip] = useTip()
-  const [metric, setMetric] = useState('sales')
+  const [metric, setMetric] = useState('splh')
   const [group, setGroup] = useState('week')
   const live = stores.filter((s) => data.days.some((r) => r.store_code === s.code && Number(r.net_sales) > 0))
   const [on, setOn] = useState(() => Object.fromEntries(live.map((s) => [s.code, true])))
@@ -928,24 +929,24 @@ function Analytics({ data, cfg, store, storeName, stores, from, to, pFrom, pTo, 
   const first = data.days.find((r) => Number(r.net_sales) > 0)?.business_date
   if (group === 'week') { let w = addDay(mondayOf(end), -7 * 25); if (first && mondayOf(first) > w) w = mondayOf(first); while (w <= end) { keys.push([w, addDay(w, 6) > end ? end : addDay(w, 6)]); w = addDay(w, 7) } }
   else { let d = from; while (d <= end && keys.length < 120) { keys.push([d, d]); d = addDay(d, 1) } }
-  const weekly = (t) => (group === 'week' && t.days ? (metric === 'sales' ? t.perWeek : metric === 'orders' ? (t.orders / t.days) * 7 : M[2](t)) : M[2](t))
+  const weekly = (t) => (group === 'week' && t.days ? (metric === 'sales' ? (t.rev / t.days) * 7 : M[2](t)) : M[2](t))
   const lines = live.map((s, i) => ({ code: s.code, name: `${s.code} · ${s.name}`, color: PALETTE[i % PALETTE.length], v: keys.map(([a, b]) => { const t = totals(data, a, b, s.code, cfg.burden); return t.sales > 0 ? weekly(t) : null }) }))
   const shown = lines.filter((l) => on[l.code] !== false)
   const rank = live.map((s) => { const t = totals(data, from, to, s.code, cfg.burden), p = totals(data, pFrom, pTo, s.code, cfg.burden), ly = totals(data, lyFrom, lyTo, s.code, cfg.burden); return { s, v: t.sales ? M[2](t) : null, p: p.sales ? M[2](p) : null, ly: ly.sales ? M[2](ly) : null } })
     .sort((a, b) => ((M[4] === 'up' ? -1 : 1) * ((a.v ?? -1e12) - (b.v ?? -1e12))))
   const max = Math.max(1e-9, ...rank.map((r) => r.v || 0))
-  const pctMetric = M[0] === 'labor' || M[0] === 'prime'
+  const pctMetric = M[0] === 'labor' || M[0] === 'food' || M[0] === 'profit'
   return (
     <section>
-      <div className="ofilters"><div className="ofilterbar">
-        <div className="seg">{METRICS.map(([k, l]) => <button key={k} className={metric === k ? 'on' : ''} onClick={() => setMetric(k)}>{l}</button>)}</div>
-        <div className="seg">{[['week', 'Weekly'], ['day', 'Daily · this period']].map(([k, l]) => <button key={k} className={group === k ? 'on' : ''} onClick={() => setGroup(k)}>{l}</button>)}</div>
-      </div></div>
       <MonthlyTrend data={data} cfg={cfg} store={store} storeName={storeName} to={to} onTip={setTip} />
-      <Card title={`${M[1]} by Store`} sub={group === 'week' ? `Week by week up to ${dlong(end)}${metric === 'sales' || metric === 'orders' ? ' · per week: short weeks and closed days are scaled to 7 days' : ''}` : `Day by day · ${rangeLabel(from, to)}`}>
+      <Card title="Store Comparison" sub={`${M[1]} · ` + (group === 'week' ? `week by week up to ${dlong(end)}${metric === 'sales' ? ' · per week: short weeks and closed days are scaled to 7 days' : ''}` : `day by day · ${rangeLabel(from, to)}`)}>
+        <div className="fincardbar">
+          <div className="seg">{METRICS.map(([k, l]) => <button key={k} className={metric === k ? 'on' : ''} onClick={() => setMetric(k)}>{l}</button>)}</div>
+          <div className="seg">{[['week', 'Weekly'], ['day', 'Daily · this period']].map(([k, l]) => <button key={k} className={group === k ? 'on' : ''} onClick={() => setGroup(k)}>{l}</button>)}</div>
+        </div>
         <div className="finlegend">{lines.map((l) => <button key={l.code} className={'chip' + (on[l.code] !== false ? ' on' : '')} onClick={() => setOn({ ...on, [l.code]: on[l.code] === false })}><i style={{ background: l.color }} />{l.code}</button>)}</div>
         <div className="finchart"><Lines labels={keys.map(([a]) => dshort(a))} longs={keys.map(([a, b]) => group === 'week' ? `Week of ${dshort(a)}` : dlong(a))} series={shown.map((l) => ({ name: l.code, color: l.color, v: l.v }))} fmt={M[3]} onTip={setTip} zero={!pctMetric} /></div>
-        {M[0] === 'prime' && !data.exps.length && <NoExpenses />}
+        {(M[0] === 'food' || M[0] === 'profit') && !data.exps.length && <NoExpenses />}
       </Card>
       <Card title="Store Ranking" sub={`${M[1]} · ${rangeLabel(from, to)} · ${M[4] === 'up' ? 'highest' : 'lowest'} first`}>
         <div className="scroll"><table className="grid pltable fintable">
