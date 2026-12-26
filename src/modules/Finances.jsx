@@ -158,7 +158,7 @@ function totals({ days, exps, charges = [], feePct = 0 }, from, to, store, burde
 /* ── module ───────────────────────────────────────── */
 export default function Finances({ me, ref_, route }) {
   const [sub] = route
-  const tabs = [['pl', 'P&L Report'], ['sales', 'Sales'], ['expenses', 'Expenses'], ['labor', 'Labor'], ['food', 'Food Cost'], ['goals', 'Goals'], ['analytics', 'Analytics']]
+  const tabs = [['pl', 'P&L Report'], ['sales', 'Sales'], ['expenses', 'Expenses'], ['labor', 'Labor'], ['food', 'Food Cost'], ['production', 'Production & Supply'], ['goals', 'Goals'], ['analytics', 'Analytics'], ['settings', 'Settings']]
   const cur = tabs.find((t) => t[0] === sub) ? sub : 'pl'
   const [preset, setPreset] = useState(() => { try { return sessionStorage.getItem('finPeriod') || 'thismonth' } catch { return 'thismonth' } })
   const [cFrom, setCFrom] = useState(''), [cTo, setCTo] = useState('')
@@ -227,6 +227,8 @@ export default function Finances({ me, ref_, route }) {
           {cur === 'food' && <Food {...ctx} />}
           {cur === 'goals' && <Goals {...ctx} />}
           {cur === 'analytics' && <Analytics {...ctx} />}
+          {cur === 'production' && <Production {...ctx} />}
+          {cur === 'settings' && <Settings {...ctx} />}
         </>}
       </main>
     </>
@@ -422,7 +424,7 @@ function PL({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal })
         </table></div>
       </Card>
       {T.no3p > 0 && <p className="muted small">Delivery-app sales are still coming in from Toast for {T.no3p} store-day(s) of this period; their commission is not taken off yet.</p>}
-      <p className="muted small">Gross sales are Toast sales net of discounts, before tax and tips. Net sales take off the delivery apps’ commission ({cfg.feePct}% of their sales, set in Goals); food, labor, prime and profit % are on net sales. Spices &amp; Sauces is what each store ordered from Production, at recipe cost. Labor is Toast wages (overtime at 1.5×) plus the payroll taxes &amp; benefits percentage set in Goals. Expenses without a store are shared among the stores by their sales.</p>
+      <p className="muted small">Gross sales are Toast sales net of discounts, before tax and tips. Net sales take off the delivery apps’ commission ({cfg.feePct}% of their sales, set in Settings); food, labor, prime and profit % are on net sales. Spices &amp; Sauces is what each store ordered from Production, at recipe cost. Labor is Toast wages (overtime at 1.5×) plus the payroll taxes &amp; benefits percentage set in Settings. Expenses without a store are shared among the stores by their sales.</p>
     </section>
   )
 }
@@ -676,8 +678,6 @@ function Goals({ data, cfg, setCfg, stores, from, to, goal, reload }) {
   const scopes = [{ k: 'ALL', label: 'All stores' }, ...stores.map((s) => ({ k: s.code, label: s.code }))]
   const init = () => Object.fromEntries(cfg.goals.map((g) => [g.scope + '|' + g.metric, String(Number(g.target))]))
   const [vals, setVals] = useState(init)
-  const [burden, setBurden] = useState(String(cfg.burden))
-  const [feePct, setFeePct] = useState(String(cfg.feePct))
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
   async function save() {
@@ -687,7 +687,6 @@ function Goals({ data, cfg, setCfg, stores, from, to, goal, reload }) {
       for (const sc of scopes) for (const [m] of GOALS) { const v = vals[sc.k + '|' + m]; if (v === undefined || v === '') del.push([sc.k, m]); else up.push({ scope: sc.k, metric: m, target: Number(v), updated_at: new Date().toISOString() }) }
       if (up.length) check(await sb.from('fin_goals').upsert(up))
       for (const [s, m] of del) if (cfg.goals.some((g) => g.scope === s && g.metric === m)) check(await sb.from('fin_goals').delete().eq('scope', s).eq('metric', m))
-      check(await sb.from('fin_settings').update({ labor_burden_pct: Number(burden) || 0, delivery_fee_pct: Number(feePct) || 0, updated_at: new Date().toISOString() }).eq('id', 1))
       setMsg('Saved.'); reload()
     } catch (e) { ask.alert(e.message) } finally { setBusy(false) }
   }
@@ -703,14 +702,6 @@ function Goals({ data, cfg, setCfg, stores, from, to, goal, reload }) {
               {scopes.map((s) => <td key={s.k}><input type="number" step={unit === '$' ? '1' : '0.1'} min="0" value={vals[s.k + '|' + m] ?? ''} placeholder={s.k === 'ALL' ? '—' : vals['ALL|' + m] || '—'}
                 onChange={(e) => setVals({ ...vals, [s.k + '|' + m]: e.target.value })} aria-label={`${label} · ${s.label}`} /></td>)}</tr>))}</tbody>
         </table></div>
-        <div className="finform finburden">
-          <label>Payroll taxes &amp; benefits (% on top of Toast wages)<input type="number" min="0" step="0.1" value={burden} onChange={(e) => setBurden(e.target.value)} /></label>
-          <p className="muted small">Toast only gives wages. Employer payroll taxes, workers’ comp and benefits usually add 10–15%. It is added to labor in every report.</p>
-        </div>
-        <div className="finform finburden">
-          <label>Delivery apps commission (% of DoorDash, Uber Eats and Grubhub sales)<input type="number" min="0" max="100" step="0.1" value={feePct} onChange={(e) => setFeePct(e.target.value)} /></label>
-          <p className="muted small">Taken off each store’s sales in every report; food, labor and profit % are worked out on what is left.</p>
-        </div>
       </Card>
       <Card title="Goal Tracking" sub={`${rangeLabel(from, to)} · each store against its goals`}>
         <div className="scroll"><table className="grid pltable fintable">
@@ -720,6 +711,115 @@ function Goals({ data, cfg, setCfg, stores, from, to, goal, reload }) {
               {GOALS.map(([m, , unit, dir]) => { const v = actual(t, m), g = goal(r.k, m); return (
                 <td key={m}><div>{unit === '$' ? (m === 'avg_ticket' ? money(v) : m0(v)) : pct(v)}</div>{g != null && v != null && <GoalPill v={v} goal={g} dir={dir} money={unit === '$'} />}</td>) })}</tr>) })}</tbody>
         </table></div>
+      </Card>
+    </section>
+  )
+}
+
+/* ── Production & Supply: what Production buys (raw ingredients) against what it charges the stores ── */
+function Production({ data, cfg, stores, storeName, from, to, pFrom, pTo }) {
+  const [by, setBy] = useState('sup')
+  const sum = (f, a, b) => {
+    const inR = (d) => d >= a && d <= b
+    const buys = data.exps.filter((e) => e.category === 'production' && inR(e.spent_on))
+    const charged = [...data.exps.filter((e) => e.category === 'spices' && inR(e.spent_on)), ...(data.charges || []).filter((c) => inR(c.spent_on))]
+    return f(buys, charged)
+  }
+  const tot = (a, b) => sum((buys, ch) => ({ buys: buys.reduce((x, e) => x + Number(e.amount), 0), ch: ch.reduce((x, e) => x + Number(e.amount), 0) }), a, b)
+  const T = tot(from, to), P = tot(pFrom, pTo)
+  const margin = T.ch - T.buys, pm = P.ch - P.buys
+  const groupBy = (list, k) => { const o = {}; for (const e of list) { const key = k(e); o[key] = (o[key] || 0) + Number(e.amount) } return Object.entries(o).sort((a, b) => b[1] - a[1]) }
+  const buys = sum((b) => b, from, to), pbuys = sum((b) => b, pFrom, pTo)
+  const ch = sum((b, c) => c, from, to), pch = sum((b, c) => c, pFrom, pTo)
+  const key = by === 'sup' ? (e) => vendorName(e.vendor) : (e) => (e.store_code ? storeName(e.store_code) : 'Company')
+  const rows = groupBy(buys, key), prow = Object.fromEntries(groupBy(pbuys, key))
+  const stRows = groupBy(ch, (e) => storeName(e.store_code)), pst = Object.fromEntries(groupBy(pch, (e) => storeName(e.store_code)))
+  const max = Math.max(1, ...rows.map((r) => r[1]))
+  return (
+    <section>
+      <div className="plstats plstats3">
+        <Stat main label="Charged to the stores" value={m0(T.ch)} note={`spices & sauces · ${changeNote(T.ch, P.ch)}`} />
+        <Stat tone="dark" label="Ingredient purchases" value={m0(T.buys)} note={changeNote(T.buys, P.buys)} />
+        <Stat tone={margin >= 0 ? 'green' : 'loss'} label={margin >= 0 ? 'Production margin' : 'Production loss'} value={m0(Math.abs(margin))} note={T.ch ? `${pct(share(margin, T.ch))} of what it charged` : 'nothing charged yet'} />
+      </div>
+      <Card title="Ingredient Purchases" sub={`${rangeLabel(from, to)} · raw ingredients and supplies bought for the spice blends and sauces, all accounts`}>
+        <div className="finexpby"><div className="seg">{[['sup', 'By supplier'], ['acct', 'By account it was billed to']].map(([k, l]) => <button key={k} className={by === k ? 'on' : ''} onClick={() => setBy(k)}>{l}</button>)}</div></div>
+        <div className="scroll"><table className="grid pltable fintable finstate">
+          <thead><tr><th className="left">{by === 'sup' ? 'Supplier' : 'Account'}</th><th>Amount</th><th>% of purchases</th><th></th><th>Previous period</th><th>Change</th></tr></thead>
+          <tbody>
+            {!rows.length && <tr><td className="left muted" colSpan={6}>No ingredient purchases in this period.</td></tr>}
+            {rows.map(([k, v]) => <tr key={k}><td className="left">{k}</td><td>{m0(v)}</td><td>{pct(share(v, T.buys))}</td><td className="finbarcell"><span className="finvbar"><i style={{ width: `${Math.max(2, (100 * v) / max)}%` }} /></span></td><td className="muted">{prow[k] ? m0(prow[k]) : '—'}</td><td><Change v={delta(v, prow[k] || 0)} good="down" /></td></tr>)}
+            {rows.length > 0 && <tr className="finbold finhi"><td className="left">Total purchases</td><td>{m0(T.buys)}</td><td>100%</td><td></td><td className="muted">{P.buys ? m0(P.buys) : '—'}</td><td><Change v={delta(T.buys, P.buys)} good="down" /></td></tr>}
+          </tbody>
+        </table></div>
+      </Card>
+      <Card title="Charged to Each Store" sub={`${rangeLabel(from, to)} · spices & sauces each store received, at recipe cost (from the portal orders; before November, from the Corporate P&L report)`}>
+        <div className="scroll"><table className="grid pltable fintable">
+          <thead><tr><th className="left">Store</th><th>Charged</th><th>% of total</th><th>Previous period</th><th>Change</th></tr></thead>
+          <tbody>
+            {!stRows.length && <tr><td className="left muted" colSpan={5}>Nothing charged in this period.</td></tr>}
+            {stRows.map(([k, v]) => <tr key={k}><td className="left">{k}</td><td>{m0(v)}</td><td>{pct(share(v, T.ch))}</td><td className="muted">{pst[k] ? m0(pst[k]) : '—'}</td><td><Change v={delta(v, pst[k] || 0)} good="up" /></td></tr>)}
+            {stRows.length > 0 && <tr className="finbold finhi"><td className="left">All stores</td><td>{m0(T.ch)}</td><td>100%</td><td className="muted">{P.ch ? m0(P.ch) : '—'}</td><td><Change v={delta(T.ch, P.ch)} good="up" /></td></tr>}
+          </tbody>
+        </table></div>
+        <p className="muted small">The margin compares what Production charged the stores with the ingredients it bought in the same period; stock on the shelf can make one month look high and the next one low.</p>
+      </Card>
+    </section>
+  )
+}
+
+/* ── Settings: numbers every report uses, and the rules that sort supplier items into categories ── */
+function Settings({ cfg, reload }) {
+  const [burden, setBurden] = useState(String(cfg.burden))
+  const [feePct, setFeePct] = useState(String(cfg.feePct))
+  const [rules, setRules] = useState(null)
+  const [nr, setNr] = useState({ pattern: '', category: 'production', note: '' })
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  const loadRules = async () => setRules(check(await sb.from('fin_item_rules').select('*').order('category').order('pattern')))
+  useEffect(() => { loadRules().catch((e) => ask.alert(e.message)) }, [])
+  async function saveCfg() {
+    setBusy(true); setMsg('')
+    try { check(await sb.from('fin_settings').update({ labor_burden_pct: Number(burden) || 0, delivery_fee_pct: Number(feePct) || 0, updated_at: new Date().toISOString() }).eq('id', 1)); setMsg('Saved.'); reload() }
+    catch (e) { ask.alert(e.message) } finally { setBusy(false) }
+  }
+  async function addRule() {
+    const pattern = nr.pattern.trim().toLowerCase(); if (!pattern) return
+    try { check(await sb.from('fin_item_rules').insert({ pattern, category: nr.category, note: nr.note.trim() || null })); setNr({ ...nr, pattern: '', note: '' }); loadRules() } catch (e) { ask.alert(e.message) }
+  }
+  async function setCat(r, category) { try { check(await sb.from('fin_item_rules').update({ category }).eq('id', r.id)); loadRules() } catch (e) { ask.alert(e.message) } }
+  async function del(r) { if (!(await ask.confirm(`Delete the rule "${r.pattern}"?`))) return; try { check(await sb.from('fin_item_rules').delete().eq('id', r.id)); loadRules() } catch (e) { ask.alert(e.message) } }
+  const opts = CATS.filter((c) => !AUTO.includes(c[0]))
+  return (
+    <section>
+      <Card title="Report Settings" sub="Used by every Finances report" foot={<>{msg && <span className="pwok">{msg}</span>}<button className="small" disabled={busy} onClick={saveCfg}>{busy ? 'Saving…' : 'Save settings'}</button></>}>
+        <div className="finform finburden">
+          <label>Delivery apps commission (% of DoorDash, Uber Eats and Grubhub sales)<input type="number" min="0" max="100" step="0.1" value={feePct} onChange={(e) => setFeePct(e.target.value)} /></label>
+          <p className="muted small">Taken off each store’s sales; food, labor and profit % are worked out on what is left (net sales).</p>
+        </div>
+        <div className="finform finburden">
+          <label>Payroll taxes &amp; benefits (% on top of Toast wages)<input type="number" min="0" step="0.1" value={burden} onChange={(e) => setBurden(e.target.value)} /></label>
+          <p className="muted small">Toast only gives wages. Employer payroll taxes, workers’ comp and benefits usually add 10–15%. It is added to labor in every report.</p>
+        </div>
+      </Card>
+      <Card title="Category Rules" sub="When supplier purchases are brought in, any item whose description contains this text goes to the category chosen here">
+        <div className="finform finrule">
+          <label>Text in the item description<input value={nr.pattern} onChange={(e) => setNr({ ...nr, pattern: e.target.value })} placeholder="e.g. paprika" /></label>
+          <label>Category<select value={nr.category} onChange={(e) => setNr({ ...nr, category: e.target.value })}>{opts.map((c) => <option key={c[0]} value={c[0]}>{c[1]}</option>)}</select></label>
+          <label>Note<input value={nr.note} onChange={(e) => setNr({ ...nr, note: e.target.value })} placeholder="optional" /></label>
+          <button className="small" onClick={addRule} disabled={!nr.pattern.trim()}>Add rule</button>
+        </div>
+        <div className="scroll"><table className="grid pltable fintable">
+          <thead><tr><th className="left">Text in the description</th><th className="left">Category</th><th className="left">Note</th><th></th></tr></thead>
+          <tbody>
+            {!rules && <tr><td className="left muted" colSpan={4}>Loading…</td></tr>}
+            {rules?.map((r) => (
+              <tr key={r.id}><td className="left"><b>{r.pattern}</b></td>
+                <td className="left"><select value={r.category} onChange={(e) => setCat(r, e.target.value)}>{opts.map((c) => <option key={c[0]} value={c[0]}>{c[1]}</option>)}</select></td>
+                <td className="left muted">{r.note || ''}</td><td><button className="small" onClick={() => del(r)}>Delete</button></td></tr>))}
+          </tbody>
+        </table></div>
+        <p className="muted small">Rules sort new purchases as they come in. They do not move purchases that are already recorded; to change one of those, edit it in Food Cost.</p>
       </Card>
     </section>
   )
