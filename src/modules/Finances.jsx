@@ -158,8 +158,11 @@ function totals({ days, exps, charges = [], feePct = 0 }, from, to, store, burde
 /* ── module ───────────────────────────────────────── */
 export default function Finances({ me, ref_, route }) {
   const [sub] = route
-  const tabs = [['pl', 'P&L Report'], ['sales', 'Sales'], ['expenses', 'Expenses'], ['labor', 'Labor'], ['food', 'Food Cost'], ['production', 'Production & Supply'], ['goals', 'Goals'], ['analytics', 'Analytics'], ['settings', 'Settings']]
-  const cur = tabs.find((t) => t[0] === sub) ? sub : 'pl'
+  // top tabs; the P&L Report holds its own sections (Summary, Sales, Labor, Food Cost, Expenses)
+  const tabs = [['pl', 'P&L Report'], ['production', 'Production & Supply'], ['goals', 'Goals'], ['analytics', 'Analytics'], ['settings', 'Settings']]
+  const SECTIONS = [['pl', 'Summary'], ['sales', 'Sales'], ['labor', 'Labor'], ['food', 'Food Cost'], ['expenses', 'Expenses']]
+  const cur = [...tabs, ...SECTIONS].find((t) => t[0] === sub) ? sub : 'pl'
+  const inPL = SECTIONS.some((t) => t[0] === cur)
   const [preset, setPreset] = useState(() => { try { return sessionStorage.getItem('finPeriod') || 'thismonth' } catch { return 'thismonth' } })
   const [cFrom, setCFrom] = useState(''), [cTo, setCTo] = useState('')
   const [store, setStore] = useState('all')
@@ -197,12 +200,13 @@ export default function Finances({ me, ref_, route }) {
   return (
     <>
       <nav className="tabs">
-        {tabs.map(([k, l]) => <a key={k} href={'#fin/' + k} className={k === cur ? 'on' : ''}>{l}</a>)}
+        {tabs.map(([k, l]) => <a key={k} href={'#fin/' + k} className={(k === 'pl' ? inPL : k === cur) ? 'on' : ''}>{l}</a>)}
       </nav>
       <main className="fin">
         <div className="ofilters finfilter">
-          <div className="ofilterbar">
-            <div className="seg">{PERIODS.map(([k, l]) => <button key={k} className={preset === k ? 'on' : ''} onClick={() => setPreset(k)}>{l}</button>)}</div>
+          {inPL && <div className="seg finsections">{SECTIONS.map(([k, l]) => <button key={k} className={cur === k ? 'on' : ''} onClick={() => { location.hash = '#fin/' + k }}>{l}</button>)}</div>}
+          <div className="ofilterbar finperiodbar">
+            <select value={preset} onChange={(e) => setPreset(e.target.value)} aria-label="Period">{PERIODS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
             <div className="ofilterbtns">
               <select value={store} onChange={(e) => setStore(e.target.value)} aria-label="Store">
                 <option value="all">All stores</option>

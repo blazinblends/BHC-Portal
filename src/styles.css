@@ -1227,3 +1227,6 @@ button.oresumehead, button.oresumehead:hover, button.oresumehead:active, button.
 @media (max-width: 600px) { .plstats.plstats3 { grid-template-columns: 1fr; } }
 .finrule { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; padding: 12px 16px; }
 .finrule label { flex: 1 1 180px; }
+.finsections { margin-bottom: 10px; }
+.finperiodbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.finperiodbar > select { min-width: 200px; }
