@@ -243,8 +243,8 @@ function Card({ title, sub, right, children, foot }) {
     </div>
   )
 }
-function Stat({ label, value, note, main, bad }) {
-  return <div className={'plstat' + (main ? ' main' : '')}><span>{label}</span><b className={bad ? 'bad' : ''}>{value}</b>{note && <small>{note}</small>}</div>
+function Stat({ label, value, note, main, tone, bad }) {
+  return <div className={'plstat' + (main ? ' main' : '') + (tone ? ' ' + tone : '')}><span>{label}</span><b className={bad ? 'bad' : ''}>{value}</b>{note && <small>{note}</small>}</div>
 }
 // change vs the previous period: green when it moves the good way
 function Change({ v, good = 'up', pts }) {
@@ -384,11 +384,14 @@ function PL({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal })
     <section>
       <div className="plstats plstats5">
         <Stat main label="Net sales" value={m0(T.rev)} note={`${m0(T.sales)} gross · ${m0(T.fee)} app commission`} />
+        <Stat tone="dark" label="Total cost" value={has ? pct(T.totalPct) : '—'} note={has ? `${m0(T.totalExp)} · everything the store spent` : 'needs expenses'} />
+        <Stat tone={T.profit >= 0 ? 'green' : 'loss'} label={T.profit >= 0 ? 'Profit' : 'Loss'} value={has ? m0(Math.abs(T.profit)) : '—'} note={has ? `${pct(T.profitPct)} of net sales · ${changeNote(T.profit, P.profit)}` : 'needs expenses'} />
+      </div>
+      <div className="plstats plstats4">
         <Stat label="Food cost" value={has ? pct(T.foodPct) : '—'} note={has ? `${m0(T.cogs)}${g('food_pct') != null ? ` · goal ${pct(g('food_pct'), 0)}` : ''}` : 'no purchases yet'} bad={has && g('food_pct') != null && T.foodPct > g('food_pct')} />
         <Stat label="Labor" value={pct(T.laborPct)} note={`${m0(T.labor)}${g('labor_pct') != null ? ` · goal ${pct(g('labor_pct'), 0)}` : ''}`} bad={g('labor_pct') != null && T.laborPct > g('labor_pct')} />
         <Stat label="Prime cost" value={has ? pct(T.primePct) : '—'} note={has ? `${m0(T.prime)} food + labor${g('prime_pct') != null ? ` · goal ${pct(g('prime_pct'), 0)}` : ''}` : 'needs food cost'} bad={has && g('prime_pct') != null && T.primePct > g('prime_pct')} />
         <Stat label="Other expenses" value={has ? pct(T.opexPct) : '—'} note={has ? `${m0(T.opex)} · chemicals, equipment, repairs, fees` : 'needs expenses'} />
-        <Stat label="Total cost" value={has ? pct(T.totalPct) : '—'} note={has ? `${m0(T.totalExp)} · everything the store spent` : 'needs expenses'} />
       </div>
       {(() => {   // Toast days still missing in this period → the % are not final
         const last = to < todayCT() ? to : addDay(todayCT(), -1)
@@ -463,7 +466,10 @@ function Expenses({ data, cfg, store, from, to, pFrom, pTo }) {
     <section>
       <div className="plstats plstats5">
         <Stat main label="Net sales" value={m0(T.rev)} note={`${m0(T.sales)} gross − ${m0(T.fee)} app commission`} />
-        <Stat label="Total expenses" value={pct(share(total, T.rev))} note={`${m0(total)} · ${changeNote(total, ptotal)}`} />
+        <Stat tone="dark" label="Total expenses" value={m0(total)} note={`${pct(share(total, T.rev))} of net sales · ${changeNote(total, ptotal)}`} />
+        <Stat tone={T.rev - total >= 0 ? 'green' : 'loss'} label={T.rev - total >= 0 ? 'Profit' : 'Loss'} value={m0(Math.abs(T.rev - total))} note={`${pct(share(T.rev - total, T.rev))} of net sales`} />
+      </div>
+      <div className="plstats plstats5">
         {['Food cost', 'Labor', 'Other expenses'].map((g) => { const v = cur.filter((l) => l.group === g).reduce((a, l) => a + l.a, 0); return <Stat key={g} label={g} value={pct(share(v, T.rev))} note={m0(v)} /> })}
       </div>
       <Card title="Expenses" sub={`${rangeLabel(from, to)} · tap a line to see ${by === 'cat' ? 'the suppliers' : 'the categories'}`}>
