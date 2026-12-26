@@ -919,6 +919,7 @@ function Analytics({ data, cfg, store, storeName, stores, from, to, pFrom, pTo, 
   const [tipEl, setTip] = useTip()
   const [metric, setMetric] = useState('splh')
   const [group, setGroup] = useState('week')
+  const [vals, setVals] = useState(false)
   const live = stores.filter((s) => data.days.some((r) => r.store_code === s.code && Number(r.net_sales) > 0))
   const [on, setOn] = useState(() => Object.fromEntries(live.map((s) => [s.code, true])))
   const M = METRICS.find((m) => m[0] === metric)
@@ -943,9 +944,11 @@ function Analytics({ data, cfg, store, storeName, stores, from, to, pFrom, pTo, 
         <div className="fincardbar">
           <div className="seg">{METRICS.map(([k, l]) => <button key={k} className={metric === k ? 'on' : ''} onClick={() => setMetric(k)}>{l}</button>)}</div>
           <div className="seg">{[['week', 'Weekly'], ['day', 'Daily · this period']].map(([k, l]) => <button key={k} className={group === k ? 'on' : ''} onClick={() => setGroup(k)}>{l}</button>)}</div>
+          <div className="seg"><button className={vals ? 'on' : ''} onClick={() => setVals(!vals)}>{vals ? 'Hide values' : 'Show values'}</button></div>
         </div>
         <div className="finlegend">{lines.map((l) => <button key={l.code} className={'chip' + (on[l.code] !== false ? ' on' : '')} onClick={() => setOn({ ...on, [l.code]: on[l.code] === false })}><i style={{ background: l.color }} />{l.code}</button>)}</div>
-        <div className="finchart"><Lines labels={keys.map(([a]) => dshort(a))} longs={keys.map(([a, b]) => group === 'week' ? `Week of ${dshort(a)}` : dlong(a))} series={shown.map((l) => ({ name: l.code, color: l.color, v: l.v }))} fmt={M[3]} onTip={setTip} zero={!pctMetric} /></div>
+        <div className="finchart"><Lines labels={keys.map(([a]) => dshort(a))} longs={keys.map(([a, b]) => group === 'week' ? `Week of ${dshort(a)}` : dlong(a))} series={shown.map((l) => ({ name: l.code, color: l.color, v: l.v }))} fmt={M[3]} onTip={setTip} zero={false} H={440} steps={8} values={vals}
+          vfmt={M[0] === 'sales' ? short(m0) : pctMetric ? (v) => v.toFixed(0) + '%' : (v) => '$' + Math.round(v)} /></div>
         {(M[0] === 'food' || M[0] === 'profit') && !data.exps.length && <NoExpenses />}
       </Card>
       <Card title="Store Ranking" sub={`${M[1]} · ${rangeLabel(from, to)} · ${M[4] === 'up' ? 'highest' : 'lowest'} first`}>
@@ -993,22 +996,35 @@ function Columns({ data, color, fmt, onTip, tipText }) {
     </svg>
   )
 }
-function Lines({ labels, longs, series, fmt, onTip, goal = null, zero = true }) {
-  const W = 900, H = 260, B = 30, T = 14, L = 64
+// ticks: 3 by default; with steps, about that many round steps fitted to the data (the axis does not have to start at 0)
+function niceStep(v) { const p = 10 ** Math.floor(Math.log10(v)); for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p; return 10 * p }
+function Lines({ labels, longs, series, fmt, onTip, goal = null, zero = true, H = 260, steps = 0, values = false, vfmt = null }) {
+  const W = 900, B = 30, T = values ? 22 : 14, L = 64
   const all = series.flatMap((s) => s.v).filter((v) => v != null).concat(goal != null ? [goal] : [])
   if (!all.length) return <p className="muted small finpad">No data for this period.</p>
-  const hi = niceMax(Math.max(...all) * 1.05), lo0 = Math.min(...all)
-  const lo = lo0 < 0 ? -niceMax(-lo0 * 1.1) : zero ? 0 : Math.max(0, Math.floor((lo0 * 0.9) / (hi / 10)) * (hi / 10))
+  let hi, lo, ticks
+  if (steps) {
+    const mn = Math.min(...all), mx = Math.max(...all), st = niceStep(Math.max(mx - mn, Math.abs(mx) * 0.1, 1e-6) / steps)
+    lo = zero && mn >= 0 ? 0 : Math.floor(mn / st) * st; hi = Math.ceil(mx / st) * st; if (hi === lo) hi = lo + st
+    if (!zero && mn >= 0 && lo < 0) lo = 0
+    ticks = []; for (let t = lo; t <= hi + st / 2; t += st) ticks.push(Math.round(t * 1e6) / 1e6)
+  } else {
+    hi = niceMax(Math.max(...all) * 1.05); const lo0 = Math.min(...all)
+    lo = lo0 < 0 ? -niceMax(-lo0 * 1.1) : zero ? 0 : Math.max(0, Math.floor((lo0 * 0.9) / (hi / 10)) * (hi / 10))
+    ticks = [lo, (lo + hi) / 2, hi]
+  }
   const n = labels.length, x = (i) => L + (n === 1 ? (W - L - 10) / 2 : (i * (W - L - 20)) / (n - 1))
   const y = (v) => T + (H - T - B) * (1 - (v - lo) / (hi - lo || 1)), every = Math.ceil(n / 12)
   const path = (vs) => { let d = '', pen = false; vs.forEach((v, i) => { if (v == null) { pen = false; return } d += `${pen ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)} `; pen = true }); return d }
+  const thin = steps > 0
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="chart" role="img" aria-label="Chart">
-      {[lo, (lo + hi) / 2, hi].map((t) => <g key={t}><line x1={L} x2={W - 10} y1={y(t)} y2={y(t)} stroke="#ececec" /><text x={L - 8} y={y(t) + 4} textAnchor="end" className="ax">{short(fmt)(t)}</text></g>)}
+      {ticks.map((t) => <g key={t}><line x1={L} x2={W - 10} y1={y(t)} y2={y(t)} stroke={t === 0 && lo < 0 ? '#bbb' : '#ececec'} /><text x={L - 8} y={y(t) + 4} textAnchor="end" className="ax">{short(fmt)(t)}</text></g>)}
       {goal != null && <g><line x1={L} x2={W - 10} y1={y(goal)} y2={y(goal)} stroke="#2b8a3e" strokeWidth="2" strokeDasharray="6 5" /><text x={W - 12} y={y(goal) - 6} textAnchor="end" className="ax" fill="#2b8a3e">Goal {fmt(goal)}</text></g>}
       {labels.map((l, i) => i % every === 0 && <text key={i} x={x(i)} y={H - 10} textAnchor="middle" className="ax">{l}</text>)}
-      {series.map((s) => <g key={s.name}><path d={path(s.v)} fill="none" stroke={s.color} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
-        {s.v.map((v, i) => v != null && (n <= 40 || s.v[i - 1] == null) && <circle key={i} cx={x(i)} cy={y(v)} r={n <= 40 ? 3 : 2} fill={s.color} />)}</g>)}
+      {series.map((s) => <g key={s.name}><path d={path(s.v)} fill="none" stroke={s.color} strokeWidth={thin ? 1.6 : 2.5} strokeLinejoin="round" strokeLinecap="round" />
+        {s.v.map((v, i) => v != null && (n <= 40 || s.v[i - 1] == null) && <circle key={i} cx={x(i)} cy={y(v)} r={thin ? 2.5 : n <= 40 ? 3 : 2} fill={s.color} />)}
+        {values && s.v.map((v, i) => v != null && <text key={'t' + i} x={x(i)} y={y(v) - 6} textAnchor="middle" className="ptl" fill={s.color}>{(vfmt || fmt)(v)}</text>)}</g>)}
       {labels.map((l, i) => { const w = (W - L - 10) / Math.max(1, n); return <rect key={i} x={x(i) - w / 2} y={T} width={w} height={H - T - B} fill="transparent"
         onMouseMove={(e) => onTip({ x: e.clientX, y: e.clientY, text: `${longs[i]} · ` + series.map((s) => `${series.length > 1 ? s.name + ' ' : ''}${s.v[i] == null ? '—' : fmt(s.v[i])}`).join(' · ') })} onMouseLeave={() => onTip(null)} /> })}
     </svg>
