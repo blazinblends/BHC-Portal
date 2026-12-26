@@ -158,7 +158,12 @@ function totals({ days, exps, charges = [], feePct = 0 }, from, to, store, burde
 export default function Finances({ me, ref_, route }) {
   const [sub] = route
   // top tabs; the P&L Report holds its own sections (Summary, Sales, Labor, Food Cost, Expenses)
-  const tabs = [['pl', 'P&L'], ['production', 'Production & Supply'], ['goals', 'Goals'], ['analytics', 'Analytics'], ['settings', 'Settings']]
+  // who can do what: master everything; admin adds and edits expenses; viewer only sees. Settings: master only
+  const isMaster = !!me.is_ws_admin
+  const [finRole, setFinRole] = useState(isMaster ? 'master' : null)
+  useEffect(() => { if (!isMaster) sb.rpc('fin_role').then(({ data }) => setFinRole(data || 'viewer')) }, [isMaster])
+  const canEdit = finRole === 'master' || finRole === 'admin'
+  const tabs = [['pl', 'P&L'], ['production', 'Production & Supply'], ['goals', 'Goals'], ['analytics', 'Analytics'], ...(isMaster ? [['settings', 'Settings', true]] : [])]
   const SECTIONS = [['pl', 'P&L Report'], ['sales', 'Sales'], ['labor', 'Labor'], ['food', 'Food Cost'], ['expenses', 'Cost Summary']]
   const cur = [...tabs, ...SECTIONS].find((t) => t[0] === sub) ? sub : 'pl'
   const inPL = SECTIONS.some((t) => t[0] === cur)
@@ -200,11 +205,12 @@ export default function Finances({ me, ref_, route }) {
     const g = cfg?.goals.find((x) => x.scope === (scope === 'all' ? 'ALL' : scope) && x.metric === metric) || (scope !== 'all' ? cfg?.goals.find((x) => x.scope === 'ALL' && x.metric === metric) : null)
     return g ? Number(g.target) : null
   }
-  const ctx = { ref_, stores, storeName, store, from, to, pFrom, pTo, lyFrom, lyTo, data, cfg, goal, reload: () => setTick((t) => t + 1), setCfg, me }
+  const ctx = { ref_, stores, storeName, store, from, to, pFrom, pTo, lyFrom, lyTo, data, cfg, goal, reload: () => setTick((t) => t + 1), setCfg, me, canEdit, isMaster }
   return (
     <>
       <nav className="tabs">
-        {tabs.map(([k, l]) => <a key={k} href={'#fin/' + k} className={(k === 'pl' ? inPL : k === cur) ? 'on' : ''}>{l}</a>)}
+        {tabs.filter((t) => !t[2]).map(([k, l]) => <a key={k} href={'#fin/' + k} className={(k === 'pl' ? inPL : k === cur) ? 'on' : ''}>{l}</a>)}
+        {isMaster && <a href="#fin/settings" className={'tabgear' + (cur === 'settings' ? ' on' : '')} aria-label="Finances settings" title="Settings"><Icon name="settings" size={20} /> <span>Settings</span></a>}
       </nav>
       <main className="fin">
         {!ana && <div className="ofilters finfilter">
@@ -236,7 +242,7 @@ export default function Finances({ me, ref_, route }) {
           {cur === 'goals' && <Goals {...ctx} />}
           {cur === 'analytics' && <Analytics {...ctx} />}
           {cur === 'production' && <Production {...ctx} />}
-          {cur === 'settings' && <Settings {...ctx} />}
+          {cur === 'settings' && isMaster && <Settings {...ctx} />}
         </>}
       </main>
     </>
@@ -606,7 +612,7 @@ function Labor({ data, cfg, store, stores, from, to, pFrom, pTo, goal }) {
 
 /* ── Food Cost (purchases & expenses) ─────────────── */
 const blank = () => ({ spent_on: todayCT(), store_code: '', vendor: '', category: 'food', amount: '', invoice_no: '', note: '' })
-function Food({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal, reload, me }) {
+function Food({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal, reload, me, canEdit }) {
   const [form, setForm] = useState(null)
   const [busy, setBusy] = useState(false)
   const [q, setQ] = useState('')
@@ -636,8 +642,8 @@ function Food({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal,
   const set = (k) => (ev) => setForm({ ...form, [k]: ev.target.value })
   return (
     <section>
-      <div className="finactions"><button className="primary" onClick={() => setForm(blank())}>+ Add expense</button></div>
-      {form && <Card title={form.id ? 'Edit Expense' : 'New Expense'} sub="An invoice, a bill or a card charge" foot={<><button className="small" onClick={() => setForm(null)}>Cancel</button><button className="small" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button></>}>
+      {canEdit && <div className="finactions"><button className="primary" onClick={() => setForm(blank())}>+ Add expense</button></div>}
+      {canEdit && form && <Card title={form.id ? 'Edit Expense' : 'New Expense'} sub="An invoice, a bill or a card charge" foot={<><button className="small" onClick={() => setForm(null)}>Cancel</button><button className="small" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button></>}>
         <div className="finform">
           <label>Date<input type="date" value={form.spent_on} onChange={set('spent_on')} /></label>
           <label>Store<select value={form.store_code} onChange={set('store_code')}><option value="">Whole company (shared)</option>{stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>
@@ -674,13 +680,13 @@ function Food({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal,
         <div className="seg">{[['all', 'All'], ['cogs', 'Food cost'], ['opex', 'Operating'], ['out', 'Production & equipment']].map(([k, l]) => <button key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{l}</button>)}</div>
         <div className="ofilterbtns"><input className="finsearch" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search vendor, invoice or note" aria-label="Search" /></div>
       </div></div>
-      {!list.length && <p className="muted">No purchases or expenses in this period{q || kind !== 'all' ? ' with these filters' : ''}. Use “+ Add expense” to record one. Soon, invoices sent to the purchases mailbox and card charges will show up here by themselves.</p>}
+      {!list.length && <p className="muted">No purchases or expenses in this period{q || kind !== 'all' ? ' with these filters' : ''}. {canEdit ? 'Use “+ Add expense” to record one. ' : ''}Soon, invoices sent to the purchases mailbox and card charges will show up here by themselves.</p>}
       <div className="finlist">{list.slice(0, more).map((e) => (
         <article key={e.id} className={'orow finrow fin-' + (CATS.find((c) => c[0] === e.category)?.[2] || 'opex')}>
           <div className="finrowtop"><div><b>{e.vendor}</b><div className="muted small">{dlong(e.spent_on)} · {e.store_code ? storeName(e.store_code) : 'Whole company (shared)'}</div></div>
             <div className="finamt">{money(e.amount)}</div></div>
           <div className="finrowmid"><span className="spill even">{catName(e.category)}</span>{e.invoice_no && <span className="muted small">Invoice {e.invoice_no}</span>}<span className="muted small">{SOURCES[e.source] || e.source}</span>{e.note && <span className="small">{e.note}</span>}</div>
-          <div className="finrowbtns"><button className="small" onClick={() => { setForm({ ...e, store_code: e.store_code || '', amount: String(e.amount), invoice_no: e.invoice_no || '', note: e.note || '' }); scrollTo({ top: 0, behavior: 'smooth' }) }}>Edit</button><button className="small" onClick={() => del(e)}>Delete</button></div>
+          {canEdit && <div className="finrowbtns"><button className="small" onClick={() => { setForm({ ...e, store_code: e.store_code || '', amount: String(e.amount), invoice_no: e.invoice_no || '', note: e.note || '' }); scrollTo({ top: 0, behavior: 'smooth' }) }}>Edit</button><button className="small" onClick={() => del(e)}>Delete</button></div>}
         </article>))}</div>
       {list.length > more && <p><button className="small" onClick={() => setMore(more + 40)}>Show more ({list.length - more} left)</button></p>}
     </section>
@@ -688,7 +694,7 @@ function Food({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal,
 }
 
 /* ── Goals ────────────────────────────────────────── */
-function Goals({ data, cfg, setCfg, stores, from, to, goal, reload }) {
+function Goals({ data, cfg, setCfg, stores, from, to, goal, reload, isMaster }) {
   const scopes = [{ k: 'ALL', label: 'All stores' }, ...stores.map((s) => ({ k: s.code, label: s.code }))]
   const init = () => Object.fromEntries(cfg.goals.map((g) => [g.scope + '|' + g.metric, String(Number(g.target))]))
   const [vals, setVals] = useState(init)
@@ -708,12 +714,12 @@ function Goals({ data, cfg, setCfg, stores, from, to, goal, reload }) {
   const actual = (t, m) => ({ sales_week: t.perWeek, avg_ticket: t.avgTicket, food_pct: t.foodPct, labor_pct: t.laborPct, prime_pct: t.primePct, profit_pct: t.profitPct }[m])
   return (
     <section>
-      <Card title="Business Goals" sub="Targets for the whole company and for each store. A blank store cell uses the company goal." foot={<>{msg && <span className="pwok">{msg}</span>}<button className="small" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save goals'}</button></>}>
+      <Card title="Business Goals" sub={`Targets for the whole company and for each store. A blank store cell uses the company goal.${isMaster ? '' : ' Only the master account changes them.'}`} foot={isMaster ? <>{msg && <span className="pwok">{msg}</span>}<button className="small" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save goals'}</button></> : null}>
         <div className="scroll"><table className="grid pltable fintable fingoals">
           <thead><tr><th className="left">Goal</th>{scopes.map((s) => <th key={s.k}>{s.label}</th>)}</tr></thead>
           <tbody>{GOALS.map(([m, label, unit, dir]) => (
             <tr key={m}><td className="left">{label}<div className="muted small">{dir === 'up' ? 'at least' : 'at most'} · {unit === '$' ? 'dollars' : '% of sales'}</div></td>
-              {scopes.map((s) => <td key={s.k}><input type="number" step={unit === '$' ? '1' : '0.1'} min="0" value={vals[s.k + '|' + m] ?? ''} placeholder={s.k === 'ALL' ? '—' : vals['ALL|' + m] || '—'}
+              {scopes.map((s) => <td key={s.k}><input type="number" disabled={!isMaster} step={unit === '$' ? '1' : '0.1'} min="0" value={vals[s.k + '|' + m] ?? ''} placeholder={s.k === 'ALL' ? '—' : vals['ALL|' + m] || '—'}
                 onChange={(e) => setVals({ ...vals, [s.k + '|' + m]: e.target.value })} aria-label={`${label} · ${s.label}`} /></td>)}</tr>))}</tbody>
         </table></div>
       </Card>
