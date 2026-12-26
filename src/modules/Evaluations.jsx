@@ -334,6 +334,19 @@ function ToastNote({ l, tt, editable, kind, onUse }) {
   return <p className="small muted">Toast says {kind === 'labor' ? `${Number(tt.labor_pct)}%` : `${tt.pct_within}% within goal${tt.dt_pct_within != null ? ` · drive-thru ${tt.dt_pct_within}%` : ''}`} · <button className="link small" onClick={onUse}>Use Toast's number</button></p>
 }
 
+// where the Food Cost % came from (Finances), and how complete the month is
+function FinNote({ l, f, editable, onUse }) {
+  const money = (v) => v == null ? '—' : '$' + Math.round(Number(v)).toLocaleString('en-US')
+  const s = l.source
+  if (s?.auto && s.fin) {
+    const part = s.days < s.of
+    return <p className={'small ' + (part ? 'notice' : 'muted')}>From Finances · food cost {money(s.food_cost)} ÷ net sales {money(s.net_sales)} (after the delivery apps’ commission){part ? ` · ${s.days} of ${s.of} days of sales loaded so far` : ''}</p>
+  }
+  if (!editable || !f) return null
+  if (f.food_pct == null) return <p className="small muted">No purchases in Finances for this month yet.</p>
+  return <p className="small muted">Finances says {Number(f.food_pct)}% · <button className="link small" onClick={onUse}>Use Finances’ number</button></p>
+}
+
 /* ── One scorecard: edit (draft) or read (submitted) ─────────── */
 function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
   const [e, setE] = useState(null)
@@ -377,6 +390,27 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
     })()
     return () => { gone = true }
   }, [e?.period_start, e?.period_end, e?.status, scores.length])
+  // Food Cost % from Finances for the line's P&L month (same math as the Finances P&L); typed numbers stay
+  const isFood = (l) => l.kind === 'metric' && !/labor/i.test(l.aspect_name)
+  const [fin, setFin] = useState(null)
+  const foodLine = scores.find(isFood)
+  const foodMonth = foodLine?.period || e?.period_start?.slice(0, 7)
+  useEffect(() => {
+    if (!e || !foodLine || !foodMonth) return
+    let gone = false
+    ;(async () => {
+      const [y, m] = foodMonth.split('-').map(Number), last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)
+      const { data, error } = await sb.rpc('eval_food_cost', { p_store: e.store_code, p_from: foodMonth + '-01', p_to: last })
+      if (gone || error || !data) return
+      const f = { ...data, from: foodMonth + '-01', to: last }
+      setFin(f)
+      if (e.status !== 'draft' || !(e.evaluator_email === me.email || isAdmin) || f.food_pct == null) return
+      if (!(foodLine.actual == null || foodLine.actual === '' || foodLine.source?.auto)) return
+      const src = { auto: true, fin: true, from: f.from, to: f.to, days: f.days_loaded, of: f.days, net_sales: f.net_sales, food_cost: f.food_cost }
+      if (num(foodLine.actual) !== Number(f.food_pct) || JSON.stringify(foodLine.source) !== JSON.stringify(src)) await saveLine(foodLine, { actual: Number(f.food_pct), period: foodLine.period || foodMonth, source: src })
+    })()
+    return () => { gone = true }
+  }, [e?.status, foodMonth, scores.length])
   // leaving an open draft: ask whether to keep it for later, delete it, or stay
   const leaving = useRef(false), guard = useRef(false), removeRef = useRef(null)
   useEffect(() => {
@@ -515,6 +549,7 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
                 ) : <p className="metricline"><b>{l.actual != null ? Number(l.actual) + '%' : '—'}</b> vs target {Number(l.target)}%{l.period ? <span className="muted small"> · P&amp;L {D(l.period + '-01').toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}</span> : null}
                   {l.actual != null && Number(l.actual) > Number(l.target) && <span className="down small"> · {(Number(l.actual) - Number(l.target)).toFixed(1)}% over</span>}</p>}
                 {isLabor(l) && <ToastNote l={l} tt={toast} editable={editable} kind="labor" onUse={() => { const v = toast && fromToast(l, toast); if (v) saveLine(l, v) }} />}
+                {isFood(l) && <FinNote l={l} f={fin} editable={editable} onUse={() => fin?.food_pct != null && saveLine(l, { actual: Number(fin.food_pct), source: { auto: true, fin: true, from: fin.from, to: fin.to, days: fin.days_loaded, of: fin.days, net_sales: fin.net_sales, food_cost: fin.food_cost } })} />}
                 {!isLabor(l) && l.actual != null && l.actual !== '' && Number(l.target) - Number(l.actual) > 3 && <p className="notice small">More than 3% under target: check portions.</p>}
               </> : l.kind === 'speed' ? <>
                 <p className="small muted rule">Goal: {Number(l.target_pct)}% of all orders within {mmss(l.target)}{l.target2 != null ? ` · ${Number(l.target_pct2)}% of drive-thru orders within ${mmss(l.target2)}` : ''} · loses {pts} point{pts === 1 ? '' : 's'} per 1% under · the two are averaged</p>
