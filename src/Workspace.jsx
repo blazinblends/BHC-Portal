@@ -184,11 +184,13 @@ const isMgrJob = (e) => (e.jobs || []).some((j) => /manager|gm\b|general/i.test(
 // one person can be in Toast once per store: the same guid in several stores is the same person
 const byGuid = (emps, g) => g ? emps.find((e) => e.guid === g) : null
 const byEmail = (emps, email) => { const x = (email || '').trim().toLowerCase(); return x ? emps.find((e) => e.email === x) : null }
-const storesOfGuid = (emps, g) => [...new Set(emps.filter((e) => e.guid === g).map((e) => e.store_code))]
+// Toast keeps one record per store: the same person (same e-mail) in several stores is one person
+const sameOf = (emps, g) => { const e0 = emps.find((e) => e.guid === g); return emps.filter((e) => e.guid === g || (e0?.email && e.email === e0.email)) }
+const storesOfGuid = (emps, g) => [...new Set(sameOf(emps, g).map((e) => e.store_code))].sort()
 function ToastPerson({ e, emps, note }) {
   if (!e) return null
   const sts = storesOfGuid(emps, e.guid)
-  return <span className="toastwho"><b>{empName(e)}</b><span className="pemail">{[sts.join(', '), (e.jobs || []).join(', '), e.email].filter(Boolean).join(' · ')}</span>{note && <span className="pemail">{note}</span>}</span>
+  return <span className="toastwho"><b>{empName(e)}</b><span className="pemail">{[sts.join(', '), [...new Set(sameOf(emps, e.guid).flatMap((x) => x.jobs || []))].join(', '), e.email].filter(Boolean).join(' · ')}</span>{note && <span className="pemail">{note}</span>}</span>
 }
 // search Toast employees by name or e-mail; onPick(employee)
 function ToastSearch({ emps, onPick, store, placeholder = 'Search Toast employees by name or e-mail', autoFocus }) {
@@ -197,7 +199,7 @@ function ToastSearch({ emps, onPick, store, placeholder = 'Search Toast employee
   const words = f(q).split(/\s+/).filter(Boolean)
   const seen = new Set()
   const hits = !words.length ? [] : emps.filter((e) => (!store || e.store_code === store) && words.every((w) => f(`${e.first_name} ${e.last_name} ${e.chosen_name} ${e.email}`).includes(w)))
-    .sort((a, b) => (b.active - a.active) || empName(a).localeCompare(empName(b))).filter((e) => !seen.has(e.guid) && seen.add(e.guid)).slice(0, 8)
+    .sort((a, b) => (b.active - a.active) || empName(a).localeCompare(empName(b))).filter((e) => { const k = e.email || e.guid; return !seen.has(k) && seen.add(k) }).slice(0, 8)
   return (
     <div className="toastsearch">
       <label className="searchbox"><Icon name="search" size={18} /><input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder} aria-label={placeholder} autoFocus={autoFocus} /></label>

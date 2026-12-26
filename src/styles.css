@@ -1048,7 +1048,7 @@ button.plcardhead.invsubhead, button.plcardhead.invsubhead:hover, button.plcardh
 /* Toast links: people and store managers, Integrations cards */
 .toastwho { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .toastsearch { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 8px; }
-.toastsearch .searchbox { max-width: none; }
+.toastsearch .searchbox { max-width: none; flex: none; }
 .toasthits { display: flex; flex-direction: column; border: 1.5px solid var(--line, #e5e1dc); border-radius: 12px; overflow: hidden; background: #fff; }
 .toasthits p { margin: 8px 12px; }
 button.toasthit, button.toasthit:hover, button.toasthit:focus { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: #fff; color: var(--ink); border: 0; border-bottom: 1px solid var(--line, #eee); border-radius: 0; padding: 8px 12px; box-shadow: none; transform: none; font-weight: 400; }
