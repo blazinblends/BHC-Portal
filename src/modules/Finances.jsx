@@ -462,12 +462,12 @@ function Expenses({ data, cfg, store, from, to, pFrom, pTo }) {
   const tog = (k) => setOpen((o) => ({ ...o, [k]: !o[k] }))
   return (
     <section>
-      <div className="plstats">
+      <div className="plstats plstats5">
         <Stat main label="Total expenses" value={m0(total)} note={`${pct(share(total, T.rev))} of net sales · ${changeNote(total, ptotal)}`} />
-        {KIND_ORDER.slice(0, 4).map((g) => { const v = cur.filter((l) => l.group === g).reduce((a, l) => a + l.a, 0); return <Stat key={g} label={g} value={pct(share(v, T.rev))} note={m0(v)} /> }).slice(0, 3)}
+        {KIND_ORDER.slice(0, 4).map((g) => { const v = cur.filter((l) => l.group === g).reduce((a, l) => a + l.a, 0); return <Stat key={g} label={g} value={pct(share(v, T.rev))} note={m0(v)} /> })}
       </div>
       <Card title="Expenses" sub={`${rangeLabel(from, to)} · tap a line to see ${by === 'cat' ? 'the suppliers' : 'the categories'}`}>
-        <div className="ofilters finfilter"><div className="seg">{[['cat', 'By category'], ['sup', 'By supplier']].map(([k, l]) => <button key={k} className={by === k ? 'on' : ''} onClick={() => { setBy(k); setOpen({}) }}>{l}</button>)}</div></div>
+        <div className="finexpby"><div className="seg">{[['cat', 'By category'], ['sup', 'By supplier']].map(([k, l]) => <button key={k} className={by === k ? 'on' : ''} onClick={() => { setBy(k); setOpen({}) }}>{l}</button>)}</div></div>
         <div className="scroll"><table className="grid pltable fintable finstate">
           <thead><tr><th className="left">{by === 'cat' ? 'Category' : 'Supplier'}</th><th>Amount</th><th>% of net sales</th><th>% of expenses</th><th></th><th>Previous period</th><th>Change</th></tr></thead>
           <tbody>
