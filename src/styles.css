@@ -1208,8 +1208,7 @@ button.oresumehead, button.oresumehead:hover, button.oresumehead:active, button.
 .finsplitbar i { display: block; height: 100%; }
 .finsplitleg { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 8px; font-size: 13px; }
 .finsplitleg b { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
-.plstats.plstats5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.plstats.plstats5 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @media (max-width: 900px) { .plstats.plstats5 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 900px) { .plstats.plstats5 > :first-child { grid-column: 1 / -1; } }
 .finsplit { padding: 12px 16px 4px; }
 .finwarn { background: #fff4e5; border: 1px solid #f3c27a; border-radius: 10px; padding: 10px 14px; margin: 0 0 12px; font-size: 14px; }

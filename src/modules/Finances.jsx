@@ -386,6 +386,7 @@ function PL({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal })
         <Stat label="Food cost" value={has ? pct(T.foodPct) : '—'} note={has ? `${m0(T.cogs)}${g('food_pct') != null ? ` · goal ${pct(g('food_pct'), 0)}` : ''}` : 'no purchases yet'} bad={has && g('food_pct') != null && T.foodPct > g('food_pct')} />
         <Stat label="Labor" value={pct(T.laborPct)} note={`${m0(T.labor)}${g('labor_pct') != null ? ` · goal ${pct(g('labor_pct'), 0)}` : ''}`} bad={g('labor_pct') != null && T.laborPct > g('labor_pct')} />
         <Stat label="Prime cost" value={has ? pct(T.primePct) : '—'} note={has ? `${m0(T.prime)} food + labor${g('prime_pct') != null ? ` · goal ${pct(g('prime_pct'), 0)}` : ''}` : 'needs food cost'} bad={has && g('prime_pct') != null && T.primePct > g('prime_pct')} />
+        <Stat label="Other expenses" value={has ? pct(T.opexPct) : '—'} note={has ? `${m0(T.opex)} · chemicals, equipment, repairs, fees` : 'needs expenses'} />
         <Stat label="Total cost" value={has ? pct(T.totalPct) : '—'} note={has ? `${m0(T.totalExp)} · everything the store spent` : 'needs expenses'} />
       </div>
       {(() => {   // Toast days still missing in this period → the % are not final
