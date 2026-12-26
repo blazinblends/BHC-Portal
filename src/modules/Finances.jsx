@@ -988,8 +988,8 @@ function Analytics({ data, cfg, storeName, stores }) {
           <div className="seg"><button className={vals ? 'on' : ''} onClick={() => setVals(!vals)}>{vals ? 'Hide values' : 'Show values'}</button></div>
         </div>
         <StorePick lines={lines} on={on} setOn={setOn} />
-        <div className="finchart"><Lines labels={labels} longs={longs} series={shown.map((l) => ({ name: l.code, color: l.color, v: l.v }))} fmt={M[3]} onTip={setTip} zero={false} H={440} steps={8} values={vals}
-          vfmt={M[0] === 'sales' ? short(m0) : pctMetric ? (v) => v.toFixed(0) + '%' : (v) => '$' + Math.round(v)} /></div>
+        {!shown.length ? <p className="muted small finpad">Pick the stores to compare in the list above.</p> : <div className="finchart"><Lines labels={labels} longs={longs} series={shown.map((l) => ({ name: l.code, color: l.color, v: l.v }))} fmt={M[3]} onTip={setTip} zero={false} H={440} steps={8} values={vals}
+          vfmt={M[0] === 'sales' ? short(m0) : pctMetric ? (v) => v.toFixed(0) + '%' : (v) => '$' + Math.round(v)} /></div>}
         {shown.length > 0 && <div className="finlegend finlegendfoot">{shown.map((l) => <span key={l.code} className="finkey"><i style={{ background: l.color }} /><b>{l.code}</b>&nbsp;· {l.name.split(' · ')[1]}</span>)}</div>}
         {(M[0] === 'food' || M[0] === 'profit') && !data.exps.length && <NoExpenses />}
       </Card>
