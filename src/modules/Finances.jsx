@@ -62,47 +62,18 @@ const share = (a, b) => (b > 0 ? (100 * a) / b : null)
 const delta = (cur, prev) => (prev > 0 && cur != null ? (100 * (cur - prev)) / prev : null)
 
 /* ── data ─────────────────────────────────────────── */
+// one call: the database returns the Toast days, the expenses and the spice orders already costed (fin_report_data)
 async function loadAll(from, to) {
-  const days = []
-  for (let i = 0; i < 30; i++) {
-    const r = check(await sb.from('toast_daily').select('store_code,business_date,net_sales,third_party_sales,orders,labor_hours,labor_cost')
-      .gte('business_date', from).lte('business_date', to).order('business_date').order('store_code').range(i * 1000, i * 1000 + 999))
-    days.push(...r); if (r.length < 1000) break
+  const { data, error } = await sb.rpc('fin_report_data', { p_from: from, p_to: to })
+  if (error) throw new Error(error.message)
+  const num = (x, ks) => { for (const k of ks) if (x[k] != null) x[k] = Number(x[k]); return x }
+  return {
+    days: (data.days || []).map((r) => num(r, ['net_sales', 'third_party_sales', 'orders', 'labor_hours', 'labor_cost'])),
+    exps: (data.exps || []).map((r) => num(r, ['amount'])),
+    charges: (data.charges || []).map((r) => num(r, ['amount', 'missing'])),
   }
-  const exps = []
-  for (let i = 0; i < 30; i++) {
-    const r = check(await sb.from('fin_expenses').select('*').gte('spent_on', from).lte('spent_on', to)
-      .order('spent_on', { ascending: false }).order('id', { ascending: false }).range(i * 1000, i * 1000 + 999))
-    exps.push(...r); if (r.length < 1000) break
-  }
-  return { days, exps, charges: await spiceCharges(from, to) }
 }
 
-// what each store ordered from Production, at recipe cost, on the day it was shipped / delivered
-async function spiceCharges(from, to) {
-  const day = (t) => (t ? new Date(t).toLocaleDateString('en-CA', { timeZone: TZ }) : null)
-  const orders = check(await sb.from('orders').select('id,store_code,status,placed_at,shipped_at,delivered_at,received_at,cancelled_at')
-    .is('cancelled_at', null).gte('placed_at', addDay(from, -45) + 'T00:00:00Z').lte('placed_at', addDay(to, 1) + 'T23:59:59Z'))
-    .map((o) => ({ ...o, day: day(o.delivered_at || o.received_at || o.shipped_at) }))
-    .filter((o) => o.day && o.day >= from && o.day <= to && o.status !== 'Cancelled')
-  if (!orders.length) return []
-  const lines = []
-  for (let i = 0; i < orders.length; i += 200) lines.push(...check(await sb.from('order_lines').select('order_id,product_id,actual_qty,final_qty').in('order_id', orders.slice(i, i + 200).map((o) => o.id))))
-  const costs = await loadCosts()
-  const out = []
-  for (const o of orders) {
-    let amount = 0, missing = 0
-    for (const l of lines) {
-      if (l.order_id !== o.id) continue
-      const q = Number(l.final_qty ?? l.actual_qty) || 0
-      if (!q) continue
-      const u = costs.costOfAt(l.product_id, o.day).perUnit      // the prices of the day it shipped
-      if (u == null) missing++; else amount += q * u
-    }
-    out.push({ spent_on: o.day, store_code: o.store_code, category: 'spices', amount: Math.round(amount * 100) / 100, missing })
-  }
-  return out
-}
 
 // totals for one store (or 'all') between two dates
 function totals({ days, exps, charges = [], feePct = 0 }, from, to, store, burden) {
