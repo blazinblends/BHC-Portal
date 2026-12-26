@@ -388,6 +388,13 @@ function PL({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal })
         <Stat label="Prime cost" value={has ? pct(T.primePct) : '—'} note={has ? `${m0(T.prime)} food + labor${g('prime_pct') != null ? ` · goal ${pct(g('prime_pct'), 0)}` : ''}` : 'needs food cost'} bad={has && g('prime_pct') != null && T.primePct > g('prime_pct')} />
         <Stat label="Total cost" value={has ? pct(T.totalPct) : '—'} note={has ? `${m0(T.totalExp)} · everything the store spent` : 'needs expenses'} />
       </div>
+      {(() => {   // Toast days still missing in this period → the % are not final
+        const last = to < todayCT() ? to : addDay(todayCT(), -1)
+        if (last < from) return null
+        const want = daysBetween(from, last)
+        const got = new Set(data.days.filter((r) => r.business_date >= from && r.business_date <= last && (store === 'all' || r.store_code === store)).map((r) => r.business_date)).size
+        return got < want ? <p className="finwarn"><b>Toast sales loaded for {got} of {want} days</b> in this period. Purchases are complete, so the percentages read high until the missing days come in.</p> : null
+      })()}
       {!has && <NoExpenses />}
       <Card title="P&L Statement" sub={`${store === 'all' ? 'All stores' : storeName(store)} · ${rangeLabel(from, to)} · tap a line to see what is in it`}>
         <Statement T={T} P={P} has={has} cfg={cfg} g={g} />
