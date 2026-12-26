@@ -426,7 +426,7 @@ function PL({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal })
 
 /* ── Sales ────────────────────────────────────────── */
 /* ── Expenses: every cost of the period, by kind or by supplier (tap one to see the other) ── */
-const KIND_ORDER = ['Food cost', 'Labor', 'Delivery apps', 'Other expenses', 'Production (not in store P&L)']
+const KIND_ORDER = ['Food cost', 'Labor', 'Other expenses', 'Production (not in store P&L)']
 function expenseLines(t, cfg) {
   // one line per (category, supplier); labor and the delivery-app commission come from Toast
   const out = []
@@ -437,7 +437,6 @@ function expenseLines(t, cfg) {
   }
   if (t.wages) out.push({ cat: 'Wages', sup: 'Payroll (Toast)', group: 'Labor', a: t.wages })
   if (t.burdenAmt) out.push({ cat: `Payroll taxes & benefits (${cfg.burden}%)`, sup: 'Payroll (Toast)', group: 'Labor', a: t.burdenAmt })
-  if (t.fee) out.push({ cat: `Delivery app commission (${cfg.feePct}%)`, sup: 'DoorDash · Uber Eats · Grubhub', group: 'Delivery apps', a: t.fee })
   return out
 }
 function Expenses({ data, cfg, store, from, to, pFrom, pTo }) {
@@ -463,13 +462,14 @@ function Expenses({ data, cfg, store, from, to, pFrom, pTo }) {
   return (
     <section>
       <div className="plstats plstats5">
-        <Stat main label="Total expenses" value={m0(total)} note={`${pct(share(total, T.sales))} of sales · ${changeNote(total, ptotal)}`} />
-        {KIND_ORDER.slice(0, 4).map((g) => { const v = cur.filter((l) => l.group === g).reduce((a, l) => a + l.a, 0); return <Stat key={g} label={g} value={pct(share(v, T.sales))} note={m0(v)} /> })}
+        <Stat main label="Total expenses" value={m0(total)} note={`${pct(share(total, T.rev))} of net sales · ${changeNote(total, ptotal)}`} />
+        <Stat label="Net sales" value={m0(T.rev)} note={`${m0(T.sales)} gross − ${m0(T.fee)} app commission`} />
+        {['Food cost', 'Labor', 'Other expenses'].map((g) => { const v = cur.filter((l) => l.group === g).reduce((a, l) => a + l.a, 0); return <Stat key={g} label={g} value={pct(share(v, T.rev))} note={m0(v)} /> })}
       </div>
       <Card title="Expenses" sub={`${rangeLabel(from, to)} · tap a line to see ${by === 'cat' ? 'the suppliers' : 'the categories'}`}>
         <div className="finexpby"><div className="seg">{[['cat', 'By category'], ['sup', 'By supplier']].map(([k, l]) => <button key={k} className={by === k ? 'on' : ''} onClick={() => { setBy(k); setOpen({}) }}>{l}</button>)}</div></div>
         <div className="scroll"><table className="grid pltable fintable finstate">
-          <thead><tr><th className="left">{by === 'cat' ? 'Category' : 'Supplier'}</th><th>Amount</th><th>% of sales</th><th>% of expenses</th><th></th><th>Previous period</th><th>Change</th></tr></thead>
+          <thead><tr><th className="left">{by === 'cat' ? 'Category' : 'Supplier'}</th><th>Amount</th><th>% of net sales</th><th>% of expenses</th><th></th><th>Previous period</th><th>Change</th></tr></thead>
           <tbody>
             {groups.map(([g, ls]) => (
               <React.Fragment key={g}>
@@ -479,7 +479,7 @@ function Expenses({ data, cfg, store, from, to, pFrom, pTo }) {
                     <tr className={'finopen'} onClick={() => tog(r.k)}>
                       <td className="left"><span className={'fincaret' + (open[r.k] ? ' on' : '')} />{r.k}</td>
                       <td>{m0(r.cur)}</td>
-                      <td>{g.startsWith('Production') ? '' : pct(share(r.cur, T.sales))}</td>
+                      <td>{g.startsWith('Production') ? '' : pct(share(r.cur, T.rev))}</td>
                       <td>{g.startsWith('Production') ? '' : pct(share(r.cur, total))}</td>
                       <td className="finbarcell"><span className="finvbar"><i style={{ width: `${Math.max(2, (100 * r.cur) / max)}%` }} /></span></td>
                       <td className="muted">{r.prev ? m0(r.prev) : '—'}</td>
@@ -487,15 +487,15 @@ function Expenses({ data, cfg, store, from, to, pFrom, pTo }) {
                     </tr>
                     {open[r.k] && r.kids.map((c) => (
                       <tr key={c.k} className="finkid">
-                        <td className="left">{c.k}</td><td>{m0(c.cur)}</td><td>{g.startsWith('Production') ? '' : pct(share(c.cur, T.sales))}</td><td>{g.startsWith('Production') ? '' : pct(share(c.cur, total))}</td><td></td>
+                        <td className="left">{c.k}</td><td>{m0(c.cur)}</td><td>{g.startsWith('Production') ? '' : pct(share(c.cur, T.rev))}</td><td>{g.startsWith('Production') ? '' : pct(share(c.cur, total))}</td><td></td>
                         <td className="muted">{c.prev ? m0(c.prev) : '—'}</td><td><Change v={delta(c.cur, c.prev)} good="down" /></td>
                       </tr>))}
                   </React.Fragment>))}
               </React.Fragment>))}
-            <tr className="finbold finhi"><td className="left">Total expenses (store)</td><td>{m0(total)}</td><td>{pct(share(total, T.sales))}</td><td>100%</td><td></td><td className="muted">{ptotal ? m0(ptotal) : '—'}</td><td><Change v={delta(total, ptotal)} good="down" /></td></tr>
+            <tr className="finbold finhi"><td className="left">Total expenses (store)</td><td>{m0(total)}</td><td>{pct(share(total, T.rev))}</td><td>100%</td><td></td><td className="muted">{ptotal ? m0(ptotal) : '—'}</td><td><Change v={delta(total, ptotal)} good="down" /></td></tr>
           </tbody>
         </table></div>
-        <p className="muted small">Here the delivery apps’ commission is shown as one more expense, so every % is on gross sales (Toast). Shared company bills are split among the stores by their share of sales. Production buys raw ingredients for the spice blends; the stores pay for them through Spices &amp; Sauces, so Production is shown apart.</p>
+        <p className="muted small">Every % is on net sales: Toast sales minus the delivery apps’ commission (that commission is taken off sales, so it is not listed here as an expense). Shared company bills are split among the stores by their share of net sales. Production buys raw ingredients for the spice blends; the stores pay for them through Spices &amp; Sauces, so Production is shown apart.</p>
       </Card>
     </section>
   )
