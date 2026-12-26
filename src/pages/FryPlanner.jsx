@@ -53,7 +53,7 @@ function useHistory(st, P) {
     setRows(null)
     const all = []
     for (let page = 0; page < 30; page++) {
-      const { data, error } = await sb.from('toast_item_hours').select('business_date,hour,item_name,is_modifier,qty').eq('store_code', st.code).in('business_date', P.all).range(page * 1000, page * 1000 + 999)
+      const { data, error } = await sb.from('toast_item_hours').select('business_date,hour,item_name,is_modifier,qty').eq('store_code', st.code).in('business_date', P.all).order('business_date').order('hour').order('item_name').order('is_modifier').range(page * 1000, page * 1000 + 999)   // a fixed order, or pages repeat and skip rows
       if (error) { setErr(error.message); break }
       all.push(...data); if (data.length < 1000) break
     }
@@ -77,7 +77,7 @@ function useOrderHistory(st, date, weeks, map) {
       const ok = new Set((have || []).map((x) => x.business_date))
       const lines = []
       for (let page = 0; page < 40; page++) {
-        const { data, error } = await sb.from('toast_order_lines').select('business_date,order_guid,t,item_name,qty').eq('store_code', st.code).in('business_date', [...ok]).range(page * 1000, page * 1000 + 999)
+        const { data, error } = await sb.from('toast_order_lines').select('business_date,order_guid,t,item_name,qty').eq('store_code', st.code).in('business_date', [...ok]).order('business_date').order('order_guid').order('item_name').order('is_modifier').order('t').order('qty').range(page * 1000, page * 1000 + 999)
         if (error || !data) break
         lines.push(...data); if (data.length < 1000) break
       }

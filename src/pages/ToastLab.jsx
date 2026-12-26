@@ -36,7 +36,7 @@ export default function ToastLab({ ref_ }) {
     const all = []
     for (let page = 0; page < 50; page++) {
       const { data, error } = await sb.from('toast_tickets').select('store_code,business_date,opened_at,started_at,seconds,items,dining_option,source')
-        .gte('business_date', from).lte('business_date', to).range(page * 1000, page * 1000 + 999)
+        .gte('business_date', from).lte('business_date', to).order('store_code').order('business_date').order('order_guid').range(page * 1000, page * 1000 + 999)
       if (error) { setM({ err: error.message }); break }
       all.push(...data); if (data.length < 1000) break
     }
