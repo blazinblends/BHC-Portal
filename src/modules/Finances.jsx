@@ -857,7 +857,8 @@ function MonthlyTrend({ data, cfg, store, storeName, to, onTip }) {
     const end = addDay(addDay(m, 32).slice(0, 7) + '-01', -1), b = end > to ? to : end
     if (m < startData) break
     const t = totals(data, m, b, store, cfg.burden)
-    if (t.sales > 0) months.unshift({ k: m, b, partial: b < end, t })
+    // only the run of months with Toast sales for (nearly) every day: a month with missing days would look wrong
+    if (!(t.sales > 0) || t.days < 0.9 * daysBetween(m, b)) { if (months.length) break } else months.unshift({ k: m, b, partial: b < end, t })
     m = addDay(m, -1).slice(0, 7) + '-01'
   }
   if (!months.length) return null
