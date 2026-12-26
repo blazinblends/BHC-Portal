@@ -136,7 +136,7 @@ function totals({ days, exps, charges = [], feePct = 0 }, from, to, store, burde
   for (const c of charges) {
     if (!inR(c.spent_on) || (store !== 'all' && c.store_code !== store)) continue
     byCat.spices = (byCat.spices || 0) + n(c.amount); nExp++
-    addV('spices', 'Production', n(c.amount))
+    addV('spices', 'Production (spices & sauces)', n(c.amount))
   }
   const cogs = CATS.filter((c) => c[2] === 'cogs').reduce((a, c) => a + (byCat[c[0]] || 0), 0)
   const opex = CATS.filter((c) => c[2] === 'opex').reduce((a, c) => a + (byCat[c[0]] || 0), 0)
@@ -294,7 +294,7 @@ function Statement({ T, P, has, cfg, g }) {
       <tr className={(bold ? 'finbold' : '') + (hi ? ' finhi' : '') + (depth ? ' finkid' : '') + (kids?.length ? ' finopen' : '')} onClick={kids?.length ? () => tog(k) : undefined}>
         <td className="left">{kids?.length ? <span className={'fincaret' + (open[k] ? ' on' : '')} /> : depth ? null : <span className="fincaret none" />}{label}
           {goalKey && g(goalKey) != null && <span className="muted small"> · goal {pct(g(goalKey), 0)}</span>}</td>
-        <td className={neg && cur < 0 ? 'neg' : ''}>{m0(cur)}</td>
+        <td className={neg && cur < 0 ? 'neg' : ''}>{cur < 0 ? '−' + m0(-cur) : m0(cur)}</td>
         <td>{noPct ? '' : pc(Math.abs(cur), base)}</td>
         <td className="finbarcell">{bar != null && <span className="finvbar"><i style={{ width: `${Math.max(2, 100 * bar)}%` }} /></span>}</td>
         <td className="muted">{prev ? m0(prev) : '—'}</td>
