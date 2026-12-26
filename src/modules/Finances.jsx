@@ -846,7 +846,41 @@ const METRICS = [
   ['ticket', 'Average ticket', (t) => t.avgTicket, (v) => money(v), 'up'], ['labor', 'Labor %', (t) => t.laborPct, (v) => pct(v), 'down'],
   ['splh', 'Sales per labor hour', (t) => t.splh, (v) => money(v), 'up'], ['prime', 'Prime cost %', (t) => t.primePct, (v) => pct(v), 'down'],
 ]
-function Analytics({ data, cfg, stores, from, to, pFrom, pTo, lyFrom, lyTo }) {
+// month by month: net sales in dollars on top, and what each cost took of it (in %) below
+const TREND = [['foodPct', 'Food cost', '#f08c00'], ['laborPct', 'Labor', '#1971c2'], ['opexPct', 'Other expenses', '#868e96'], ['profitPct', 'Profit', '#2b8a3e']]
+function MonthlyTrend({ data, cfg, store, storeName, to, onTip }) {
+  const [on, setOn] = useState({})
+  const startData = [...data.days].map((r) => r.business_date).sort()[0] || to
+  const months = []
+  let m = to.slice(0, 7) + '-01'
+  for (let i = 0; i < 12; i++) {
+    const end = addDay(addDay(m, 32).slice(0, 7) + '-01', -1), b = end > to ? to : end
+    if (m < startData) break
+    const t = totals(data, m, b, store, cfg.burden)
+    if (t.sales > 0) months.unshift({ k: m, b, partial: b < end, t })
+    m = addDay(m, -1).slice(0, 7) + '-01'
+  }
+  if (!months.length) return null
+  const mname = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' })
+  const label = (x) => mname(x.k) + (x.partial ? '*' : '')
+  const shown = TREND.filter(([k]) => on[k] !== false)
+  return (
+    <Card title="Monthly Trend" sub={`${store === 'all' ? 'All stores' : storeName(store)} · net sales after the delivery apps' commission, and what each cost took of it${months.some((x) => x.partial) ? ' · * month so far' : ''}`}>
+      <div className="finsubhead small muted">Net sales</div>
+      <div className="finchart"><Columns data={months.map((x) => ({ k: x.k, label: label(x), long: label(x), v: x.t.rev }))} color="#e30b0b" fmt={m0} onTip={onTip}
+        tipText={(d) => `${d.long}: ${m0(d.v)} net sales`} /></div>
+      <div className="finsubhead small muted">% of net sales</div>
+      <div className="finlegend">{TREND.map(([k, l, c]) => <button key={k} className={'chip' + (on[k] !== false ? ' on' : '')} onClick={() => setOn({ ...on, [k]: on[k] === false })}><i style={{ background: c }} />{l}</button>)}</div>
+      <div className="finchart"><Lines labels={months.map(label)} longs={months.map(label)} series={shown.map(([k, l, c]) => ({ name: l, color: c, v: months.map((x) => x.t[k]) }))} fmt={(v) => pct(v)} onTip={onTip} /></div>
+      <div className="scroll"><table className="grid pltable fintable">
+        <thead><tr><th className="left">Month</th><th>Net sales</th>{TREND.map(([k, l]) => <th key={k}>{l} %</th>)}</tr></thead>
+        <tbody>{months.map((x) => <tr key={x.k}><td className="left"><b>{label(x)}</b></td><td>{m0(x.t.rev)}</td>{TREND.map(([k]) => <td key={k}>{pct(x.t[k])}</td>)}</tr>)}</tbody>
+      </table></div>
+    </Card>
+  )
+}
+
+function Analytics({ data, cfg, store, storeName, stores, from, to, pFrom, pTo, lyFrom, lyTo }) {
   const [tipEl, setTip] = useTip()
   const [metric, setMetric] = useState('sales')
   const [group, setGroup] = useState('week')
@@ -873,6 +907,7 @@ function Analytics({ data, cfg, stores, from, to, pFrom, pTo, lyFrom, lyTo }) {
         <div className="seg">{METRICS.map(([k, l]) => <button key={k} className={metric === k ? 'on' : ''} onClick={() => setMetric(k)}>{l}</button>)}</div>
         <div className="seg">{[['week', 'Weekly'], ['day', 'Daily · this period']].map(([k, l]) => <button key={k} className={group === k ? 'on' : ''} onClick={() => setGroup(k)}>{l}</button>)}</div>
       </div></div>
+      <MonthlyTrend data={data} cfg={cfg} store={store} storeName={storeName} to={to} onTip={setTip} />
       <Card title={`${M[1]} by Store`} sub={group === 'week' ? `Week by week up to ${dlong(end)}${metric === 'sales' || metric === 'orders' ? ' · per week: short weeks and closed days are scaled to 7 days' : ''}` : `Day by day · ${rangeLabel(from, to)}`}>
         <div className="finlegend">{lines.map((l) => <button key={l.code} className={'chip' + (on[l.code] !== false ? ' on' : '')} onClick={() => setOn({ ...on, [l.code]: on[l.code] === false })}><i style={{ background: l.color }} />{l.code}</button>)}</div>
         <div className="finchart"><Lines labels={keys.map(([a]) => dshort(a))} longs={keys.map(([a, b]) => group === 'week' ? `Week of ${dshort(a)}` : dlong(a))} series={shown.map((l) => ({ name: l.code, color: l.color, v: l.v }))} fmt={M[3]} onTip={setTip} zero={!pctMetric} /></div>
@@ -928,7 +963,7 @@ function Lines({ labels, longs, series, fmt, onTip, goal = null, zero = true }) 
   const all = series.flatMap((s) => s.v).filter((v) => v != null).concat(goal != null ? [goal] : [])
   if (!all.length) return <p className="muted small finpad">No data for this period.</p>
   const hi = niceMax(Math.max(...all) * 1.05), lo0 = Math.min(...all)
-  const lo = zero ? 0 : Math.max(0, Math.floor((lo0 * 0.9) / (hi / 10)) * (hi / 10))
+  const lo = lo0 < 0 ? -niceMax(-lo0 * 1.1) : zero ? 0 : Math.max(0, Math.floor((lo0 * 0.9) / (hi / 10)) * (hi / 10))
   const n = labels.length, x = (i) => L + (n === 1 ? (W - L - 10) / 2 : (i * (W - L - 20)) / (n - 1))
   const y = (v) => T + (H - T - B) * (1 - (v - lo) / (hi - lo || 1)), every = Math.ceil(n / 12)
   const path = (vs) => { let d = '', pen = false; vs.forEach((v, i) => { if (v == null) { pen = false; return } d += `${pen ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)} `; pen = true }); return d }
