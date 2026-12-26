@@ -846,10 +846,10 @@ const METRICS = [
   ['ticket', 'Average ticket', (t) => t.avgTicket, (v) => money(v), 'up'], ['labor', 'Labor %', (t) => t.laborPct, (v) => pct(v), 'down'],
   ['splh', 'Sales per labor hour', (t) => t.splh, (v) => money(v), 'up'], ['prime', 'Prime cost %', (t) => t.primePct, (v) => pct(v), 'down'],
 ]
-// month by month: net sales in dollars on top, and what each cost took of it (in %) below
-const TREND = [['foodPct', 'Food cost', '#f08c00'], ['laborPct', 'Labor', '#1971c2'], ['opexPct', 'Other expenses', '#868e96'], ['profitPct', 'Profit', '#2b8a3e']]
+// month by month: each bar is the month's net sales, filled by what each cost took of it; what is left on top is the profit
+// same colors as the P&L Report's "Where each sales dollar went" bar
+const TREND = [['cogs', 'foodPct', 'Food cost', '#d62828'], ['labor', 'laborPct', 'Labor', '#f77f00'], ['opex', 'opexPct', 'Operating expenses', '#7a7a7a']]
 function MonthlyTrend({ data, cfg, store, storeName, to, onTip }) {
-  const [on, setOn] = useState({})
   const startData = [...data.days].map((r) => r.business_date).sort()[0] || to
   const months = []
   let m = to.slice(0, 7) + '-01'
@@ -863,20 +863,44 @@ function MonthlyTrend({ data, cfg, store, storeName, to, onTip }) {
   if (!months.length) return null
   const mname = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' })
   const label = (x) => mname(x.k) + (x.partial ? '*' : '')
-  const shown = TREND.filter(([k]) => on[k] !== false)
+  const tip = (x) => `${label(x)} · Net sales ${m0(x.t.rev)} · ` + TREND.map(([k, pk, l]) => `${l} ${m0(x.t[k])} (${pct(x.t[pk])})`).join(' · ') + ` · ${x.t.profit < 0 ? 'Loss' : 'Profit'} ${m0(x.t.profit)} (${pct(x.t.profitPct)})`
   return (
-    <Card title="Monthly Trend" sub={`${store === 'all' ? 'All stores' : storeName(store)} · net sales after the delivery apps' commission, and what each cost took of it${months.some((x) => x.partial) ? ' · * month so far' : ''}`}>
-      <div className="finsubhead small muted">Net sales</div>
-      <div className="finchart"><Columns data={months.map((x) => ({ k: x.k, label: label(x), long: label(x), v: x.t.rev }))} color="#e30b0b" fmt={m0} onTip={onTip}
-        tipText={(d) => `${d.long}: ${m0(d.v)} net sales`} /></div>
-      <div className="finsubhead small muted">% of net sales</div>
-      <div className="finlegend">{TREND.map(([k, l, c]) => <button key={k} className={'chip' + (on[k] !== false ? ' on' : '')} onClick={() => setOn({ ...on, [k]: on[k] === false })}><i style={{ background: c }} />{l}</button>)}</div>
-      <div className="finchart"><Lines labels={months.map(label)} longs={months.map(label)} series={shown.map(([k, l, c]) => ({ name: l, color: c, v: months.map((x) => x.t[k]) }))} fmt={(v) => pct(v)} onTip={onTip} /></div>
+    <Card title="Monthly Trend" sub={`${store === 'all' ? 'All stores' : storeName(store)} · each bar is the month's net sales (after the delivery apps' commission), filled by what each cost took of it${months.some((x) => x.partial) ? ' · * month so far' : ''}`}>
+      <div className="finlegend">{[...TREND.map(([, , l, c]) => [l, c]), ['Profit', '#2a9d8f']].map(([l, c]) => <span key={l} className="finkey"><i style={{ background: c }} />{l}</span>)}</div>
+      <div className="finchart"><Stacked months={months} label={label} onTip={onTip} tip={tip} /></div>
       <div className="scroll"><table className="grid pltable fintable">
-        <thead><tr><th className="left">Month</th><th>Net sales</th>{TREND.map(([k, l]) => <th key={k}>{l} %</th>)}</tr></thead>
-        <tbody>{months.map((x) => <tr key={x.k}><td className="left"><b>{label(x)}</b></td><td>{m0(x.t.rev)}</td>{TREND.map(([k]) => <td key={k}>{pct(x.t[k])}</td>)}</tr>)}</tbody>
+        <thead><tr><th className="left">Month</th><th>Net sales</th>{TREND.map(([k, , l]) => <th key={k}>{l} %</th>)}<th>Profit %</th><th>Profit</th></tr></thead>
+        <tbody>{months.map((x) => <tr key={x.k}><td className="left"><b>{label(x)}</b></td><td>{m0(x.t.rev)}</td>{TREND.map(([k, pk]) => <td key={k}>{pct(x.t[pk])}</td>)}<td>{pct(x.t.profitPct)}</td><td>{m0(x.t.profit)}</td></tr>)}</tbody>
       </table></div>
     </Card>
+  )
+}
+function Stacked({ months, label, onTip, tip }) {
+  const W = 900, H = 300, B = 30, T = 18, L = 64
+  const max = niceMax(Math.max(...months.map((x) => Math.max(x.t.rev, x.t.cogs + x.t.labor + x.t.opex))))
+  const n = months.length, slot = (W - L - 10) / n, bw = Math.max(14, Math.min(70, slot - 14))
+  const y = (v) => T + (H - T - B) * (1 - v / max), h = (v) => ((H - T - B) * v) / max
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="chart" role="img" aria-label="Monthly net sales and costs">
+      {[0, max / 2, max].map((t) => <g key={t}><line x1={L} x2={W - 10} y1={y(t)} y2={y(t)} stroke="#ececec" /><text x={L - 8} y={y(t) + 4} textAnchor="end" className="ax">{short(m0)(t)}</text></g>)}
+      {months.map((x, i) => {
+        const bx = L + i * slot + (slot - bw) / 2
+        let acc = 0
+        const segs = TREND.map(([k, pk, , c]) => { const v = Math.max(0, x.t[k]); const s = { y0: acc, v, c, p: x.t[pk] }; acc += v; return s })
+        if (x.t.profit > 0) segs.push({ y0: acc, v: x.t.profit, c: '#2a9d8f', p: x.t.profitPct })
+        return (
+          <g key={x.k} onMouseMove={(e) => onTip({ x: e.clientX, y: e.clientY, text: tip(x) })} onMouseLeave={() => onTip(null)}>
+            <rect x={L + i * slot} y={T} width={slot} height={H - T - B} fill="transparent" />
+            {segs.map((s, j) => s.v > 0 && <g key={j}>
+              <rect x={bx} y={y(s.y0 + s.v)} width={bw} height={h(s.v)} fill={s.c} />
+              {h(s.v) >= 15 && bw >= 30 && <text x={bx + bw / 2} y={y(s.y0 + s.v / 2) + 4} textAnchor="middle" className="vl" fill="#fff">{pct(s.p, 0)}</text>}
+            </g>)}
+            {x.t.profit < 0 && <line x1={bx - 4} x2={bx + bw + 4} y1={y(x.t.rev)} y2={y(x.t.rev)} stroke="#222" strokeWidth="2.5" />}
+            <text x={bx + bw / 2} y={y(Math.max(x.t.rev, acc)) - 6} textAnchor="middle" className="vl">{short(m0)(x.t.rev)}</text>
+            <text x={bx + bw / 2} y={H - 10} textAnchor="middle" className="ax">{label(x)}</text>
+          </g>)
+      })}
+    </svg>
   )
 }
 

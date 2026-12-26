@@ -1236,3 +1236,5 @@ button.oresumehead, button.oresumehead:hover, button.oresumehead:active, button.
 .finperiodbar .ofilterbtns select { flex: 1; min-width: 0; }
 
 .finsubhead { padding: 12px 16px 0; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+.finkey { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; margin-right: 12px; }
+.finkey i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
