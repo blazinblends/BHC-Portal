@@ -133,7 +133,7 @@ export default function App() {
       <Shell me={me} ws={ws} current={view === 'home' ? 'home' : view} onPassword={changePassword}>
       <ErrorBoundary k={hash}>
       {view === 'home' && <main><Desktop me={me} ws={ws} /></main>}
-      {view === 'workspace' && <main><Access ws={ws} reloadWs={reloadWs} ref_={ref} /></main>}
+      {view === 'workspace' && <main><Access ws={ws} reloadWs={reloadWs} ref_={ref} reloadRef={reloadRef} /></main>}
       {view === 'stores' && <main><Stores ref_={ref} reloadRef={reloadRef} /></main>}
       {view === 'integrations' && <main><Integrations ref_={ref} reloadRef={reloadRef} /></main>}
       {view === 'toastlab' && <main><ToastLab ref_={ref} /></main>}

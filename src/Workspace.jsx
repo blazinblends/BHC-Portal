@@ -257,7 +257,7 @@ function ToastSearch({ emps, onPick, store, placeholder = 'Search Toast employee
 }
 
 // master account: add people and set, in one card, their modules and their role in each
-export function Access({ ws, reloadWs, ref_ }) {
+export function Access({ ws, reloadWs, ref_, reloadRef }) {
   const [users, setUsers] = useState(null)
   const [grants, setGrants] = useState([])
   const [evalRoles, setEvalRoles] = useState({})
@@ -296,8 +296,12 @@ export function Access({ ws, reloadWs, ref_ }) {
   }
 
   // card.toast: undefined = not chosen (found by e-mail if it matches), '' = not linked, guid = linked
-  const openNew = () => { setM(null); setCard({ isNew: true, email: '', name: '', active: true, roles: {}, toast: undefined, was: null }) }
-  const openEdit = (u) => { setM(null); setCard({ isNew: false, email: u.email, name: u.name || '', active: !!u.active, roles: rolesOf(u, grants, evalRoles, invRoles, finRoles), toast: u.toast_employee || undefined, was: u.toast_employee || null }) }
+  const openNew = () => { setM(null); setCard({ isNew: true, email: '', name: '', active: true, roles: {}, toast: undefined, was: null, mgr: false, mgrOf: [], mgrWas: [] }) }
+  const openEdit = (u) => {
+    setM(null)
+    const ms = storeOf(u.email) ? [] : managedBy(ref_.stores, emps, toastOf(u.email, u.toast_employee).e?.guid, u.name).map((x) => x.code)
+    setCard({ isNew: false, email: u.email, name: u.name || '', active: !!u.active, roles: rolesOf(u, grants, evalRoles, invRoles, finRoles), toast: u.toast_employee || undefined, was: u.toast_employee || null, mgr: ms.length > 0, mgrOf: ms, mgrWas: ms })
+  }
   async function save() {
     try {
       const c = card
@@ -311,11 +315,24 @@ export function Access({ ws, reloadWs, ref_ }) {
       if (isStore && !st) throw new Error('This e-mail doesn’t belong to any store. Add it to the store’s card in Stores first.')
       const who = isStore ? st.manager_name || st.name : c.name.trim()
       if (!who) throw new Error('Type the person’s name.')
+      if (!isStore && c.mgr && !c.mgrOf.length) throw new Error('Store Manager: choose the store or stores they manage.')
       if (!c.active && !c.isNew && !await ask.confirm(`Deactivate ${who}? They won’t be able to sign in to any module.`)) return
       check(await sb.rpc('save_person', { p_email: email, p_name: who, p_store: st?.code || null, p_active: c.active,
         p_prod: c.roles.production || null, p_eval: c.roles.evaluations || null, p_inv: c.roles.inventory || null, p_fin: c.roles.finances || null }))
       const link = isStore ? null : toastOf(email, c.toast).e?.guid || null
       if (link !== (c.was || null)) check(await sb.rpc('set_user_toast', { p_email: email, p_guid: link }))
+      // Store Manager: each store they manage shows them as its manager (their Toast record in that store, when there is one)
+      if (!isStore) {
+        const want = c.mgr ? c.mgrOf : []
+        const person = link ? sameOf(emps, link) : []
+        let changed = false
+        for (const code of want) {
+          const st = ref_.stores.find((x) => x.code === code); const g = person.find((e) => e.store_code === code)?.guid || link || null
+          if (st && (st.manager_name !== who || (st.manager_employee || null) !== g)) { check(await sb.from('stores').update({ manager_name: who, manager_employee: g }).eq('code', code)); changed = true }
+        }
+        for (const code of c.mgrWas.filter((x) => !want.includes(x))) { check(await sb.from('stores').update({ manager_name: null, manager_employee: null }).eq('code', code)); changed = true }
+        if (changed && reloadRef) await reloadRef()
+      }
       setCard(null)
       setM({ ok: c.isNew ? `${who} added. They create their own password with "First time here? Create your password".` : `${who} saved.` })
       await load(); reloadWs()
@@ -441,11 +458,22 @@ export function Access({ ws, reloadWs, ref_ }) {
                       placeholder={card.isNew ? 'Bring from Toast: search by name or e-mail' : 'Search Toast employees by name or e-mail'} />
                     {!empsReady ? <p className="muted small">Loading Toast employees…</p> : !emps.length && <p className="muted small">No Toast employees yet. Bring them in Integrations › Toast.</p>}</>}
               </> })()}
-            {!card.isNew && !storeOf(card.email) && (() => { const t = toastOf(card.email, card.toast); const ms = managedBy(ref_.stores, emps, t.e?.guid, card.name); return ms.length > 0 && <>
-              <div className="permsec">Store manager of <span>Set in each store’s card</span></div>
-              {ms.map((x) => <div key={x.code} className="storelink"><Icon name="bag" size={18} /><span><b>{x.code} · {x.name}</b>
-                <span className="pemail">{x.email ? `Store account: ${x.email}` : 'No store e-mail yet'} · <a href="#stores">Open in Stores</a></span></span></div>)}
-            </> })()}
+            {!storeOf(card.email) && <>
+              <div className="permsec">Store Manager <span>The stores they manage. To work as the store they sign in with each store’s e-mail</span></div>
+              <div className={'modperm' + (card.mgr ? ' on' : '')}>
+                <label className="modcheck">
+                  <input type="checkbox" checked={card.mgr} onChange={(e) => setCard({ ...card, mgr: e.target.checked })} />
+                  <Icon name="bag" size={18} /><b>Store Manager</b>
+                  {card.mgr ? (card.mgrOf.length ? <span className="rolepill r-store">{card.mgrOf.length} {card.mgrOf.length === 1 ? 'store' : 'stores'}</span> : <span className="rolepill r-pick">Choose the stores</span>) : <span className="noaccess">Not a store manager</span>}
+                </label>
+                {card.mgr && <div className="roleopts">{ref_.stores.filter((x) => x.active !== false || card.mgrOf.includes(x.code)).map((x) => {
+                  const on = card.mgrOf.includes(x.code), other = !on && x.manager_name && x.manager_name !== card.name ? x.manager_name : ''
+                  return <label key={x.code} className={'roleopt' + (on ? ' on' : '')}>
+                    <input type="checkbox" checked={on} onChange={() => setCard({ ...card, mgrOf: on ? card.mgrOf.filter((c) => c !== x.code) : [...card.mgrOf, x.code] })} />
+                    <span><b>{x.code} · {x.name}</b><span className="roledesc">{x.email ? `Store account: ${x.email}` : 'No store e-mail yet'}{other ? ` · now managed by ${other}` : ''}</span></span>
+                  </label> })}</div>}
+              </div>
+            </>}
             <div className="permsec">Modules &amp; roles <span>Tick a module to give access, then pick one role</span></div>
             {mods.map((mo) => {
               const on = card.roles[mo.key] != null
@@ -459,7 +487,7 @@ export function Access({ ws, reloadWs, ref_ }) {
                     {on ? (cur ? <span className={'rolepill r-' + cur}>{roleName(mo.key, cur)}</span> : <span className="rolepill r-pick">Choose a role</span>)
                       : <span className="noaccess">No access</span>}
                   </label>
-                  {on && <div className="roleopts">{MODULE_ROLES[mo.key].map(([k, l, d]) => (
+                  {on && <div className="roleopts">{MODULE_ROLES[mo.key].filter(([k]) => k !== 'store' || storeOf(card.email) || cur === 'store').map(([k, l, d]) => (
                     <label key={k} className={'roleopt ro-' + k + (cur === k ? ' on' : '')}>
                       <input type="radio" name={'role-' + mo.key} checked={cur === k} onChange={() => setRole(mo.key, k)} />
                       <span><span className={'rolepill r-' + k}>{l}</span><span className="roledesc">{d}</span></span>
