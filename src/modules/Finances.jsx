@@ -158,7 +158,7 @@ function totals({ days, exps, charges = [], feePct = 0 }, from, to, store, burde
 /* ── module ───────────────────────────────────────── */
 export default function Finances({ me, ref_, route }) {
   const [sub] = route
-  const tabs = [['pl', 'P&L Report'], ['sales', 'Sales'], ['labor', 'Labor'], ['food', 'Food Cost'], ['goals', 'Goals'], ['analytics', 'Analytics']]
+  const tabs = [['pl', 'P&L Report'], ['sales', 'Sales'], ['expenses', 'Expenses'], ['labor', 'Labor'], ['food', 'Food Cost'], ['goals', 'Goals'], ['analytics', 'Analytics']]
   const cur = tabs.find((t) => t[0] === sub) ? sub : 'pl'
   const [preset, setPreset] = useState(() => { try { return sessionStorage.getItem('finPeriod') || 'thismonth' } catch { return 'thismonth' } })
   const [cFrom, setCFrom] = useState(''), [cTo, setCTo] = useState('')
@@ -222,6 +222,7 @@ export default function Finances({ me, ref_, route }) {
         {!err && data && cfg && <>
           {cur === 'pl' && <PL {...ctx} />}
           {cur === 'sales' && <Sales {...ctx} />}
+          {cur === 'expenses' && <Expenses {...ctx} />}
           {cur === 'labor' && <Labor {...ctx} />}
           {cur === 'food' && <Food {...ctx} />}
           {cur === 'goals' && <Goals {...ctx} />}
@@ -424,6 +425,82 @@ function PL({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal })
 }
 
 /* ── Sales ────────────────────────────────────────── */
+/* ── Expenses: every cost of the period, by kind or by supplier (tap one to see the other) ── */
+const KIND_ORDER = ['Food cost', 'Labor', 'Delivery apps', 'Other expenses', 'Production (not in store P&L)']
+function expenseLines(t, cfg) {
+  // one line per (category, supplier); labor and the delivery-app commission come from Toast
+  const out = []
+  for (const [c, vs] of Object.entries(t.vend || {})) {
+    const kind = CATS.find((x) => x[0] === c)?.[2]
+    const group = kind === 'cogs' ? 'Food cost' : kind === 'out' ? 'Production (not in store P&L)' : 'Other expenses'
+    for (const [v, a] of Object.entries(vs)) out.push({ cat: catName(c), sup: v, group, a })
+  }
+  if (t.wages) out.push({ cat: 'Wages', sup: 'Payroll (Toast)', group: 'Labor', a: t.wages })
+  if (t.burdenAmt) out.push({ cat: `Payroll taxes & benefits (${cfg.burden}%)`, sup: 'Payroll (Toast)', group: 'Labor', a: t.burdenAmt })
+  if (t.fee) out.push({ cat: `Delivery app commission (${cfg.feePct}%)`, sup: 'DoorDash · Uber Eats · Grubhub', group: 'Delivery apps', a: t.fee })
+  return out
+}
+function Expenses({ data, cfg, store, from, to, pFrom, pTo }) {
+  const [by, setBy] = useState('cat')
+  const [open, setOpen] = useState({})
+  const T = totals(data, from, to, store, cfg.burden), P = totals(data, pFrom, pTo, store, cfg.burden)
+  const cur = expenseLines(T, cfg), prev = expenseLines(P, cfg)
+  const inStore = (l) => l.group !== 'Production (not in store P&L)'
+  const key = (l) => (by === 'cat' ? l.cat : inStore(l) ? l.sup : `${l.sup} · for Production`), sub = (l) => (by === 'cat' ? l.sup : l.cat)
+  const rows = {}
+  const put = (ls, w) => { for (const l of ls) {
+    const r = (rows[key(l)] ||= { k: key(l), group: l.group, prod: !inStore(l), cur: 0, prev: 0, kids: {} }); r[w] += l.a
+    const kd = (r.kids[sub(l)] ||= { k: sub(l), cur: 0, prev: 0 }); kd[w] += l.a } }
+  put(cur, 'cur'); put(prev, 'prev')
+  const list = Object.values(rows).map((r) => ({ ...r, kids: Object.values(r.kids).sort((a, b) => b.cur - a.cur) }))
+  const total = cur.filter(inStore).reduce((a, l) => a + l.a, 0), ptotal = prev.filter(inStore).reduce((a, l) => a + l.a, 0)
+  const max = Math.max(1, ...list.map((r) => r.cur))
+  const groups = by === 'cat' ? KIND_ORDER.map((g) => [g, list.filter((r) => r.group === g).sort((a, b) => b.cur - a.cur)]).filter(([, l]) => l.length)
+    : (() => {
+        return [['In the store P&L', list.filter((r) => !r.prod)], ['Production (not in store P&L)', list.filter((r) => r.prod)]]
+          .map(([g, l]) => [g, l.sort((x, y) => y.cur - x.cur)]).filter(([, l]) => l.length) })()
+  const tog = (k) => setOpen((o) => ({ ...o, [k]: !o[k] }))
+  return (
+    <section>
+      <div className="plstats">
+        <Stat main label="Total expenses" value={m0(total)} note={`${pct(share(total, T.rev))} of net sales · ${changeNote(total, ptotal)}`} />
+        {KIND_ORDER.slice(0, 4).map((g) => { const v = cur.filter((l) => l.group === g).reduce((a, l) => a + l.a, 0); return <Stat key={g} label={g} value={pct(share(v, T.rev))} note={m0(v)} /> }).slice(0, 3)}
+      </div>
+      <Card title="Expenses" sub={`${rangeLabel(from, to)} · tap a line to see ${by === 'cat' ? 'the suppliers' : 'the categories'}`}>
+        <div className="ofilters finfilter"><div className="seg">{[['cat', 'By category'], ['sup', 'By supplier']].map(([k, l]) => <button key={k} className={by === k ? 'on' : ''} onClick={() => { setBy(k); setOpen({}) }}>{l}</button>)}</div></div>
+        <div className="scroll"><table className="grid pltable fintable finstate">
+          <thead><tr><th className="left">{by === 'cat' ? 'Category' : 'Supplier'}</th><th>Amount</th><th>% of net sales</th><th>% of expenses</th><th></th><th>Previous period</th><th>Change</th></tr></thead>
+          <tbody>
+            {groups.map(([g, ls]) => (
+              <React.Fragment key={g}>
+                <tr className="finsec"><td className="left" colSpan={7}>{g}</td></tr>
+                {ls.map((r) => (
+                  <React.Fragment key={r.k}>
+                    <tr className={'finopen'} onClick={() => tog(r.k)}>
+                      <td className="left"><span className={'fincaret' + (open[r.k] ? ' on' : '')} />{r.k}</td>
+                      <td>{m0(r.cur)}</td>
+                      <td>{g.startsWith('Production') ? '' : pct(share(r.cur, T.rev))}</td>
+                      <td>{g.startsWith('Production') ? '' : pct(share(r.cur, total))}</td>
+                      <td className="finbarcell"><span className="finvbar"><i style={{ width: `${Math.max(2, (100 * r.cur) / max)}%` }} /></span></td>
+                      <td className="muted">{r.prev ? m0(r.prev) : '—'}</td>
+                      <td><Change v={delta(r.cur, r.prev)} good="down" /></td>
+                    </tr>
+                    {open[r.k] && r.kids.map((c) => (
+                      <tr key={c.k} className="finkid">
+                        <td className="left">{c.k}</td><td>{m0(c.cur)}</td><td>{g.startsWith('Production') ? '' : pct(share(c.cur, T.rev))}</td><td>{g.startsWith('Production') ? '' : pct(share(c.cur, total))}</td><td></td>
+                        <td className="muted">{c.prev ? m0(c.prev) : '—'}</td><td><Change v={delta(c.cur, c.prev)} good="down" /></td>
+                      </tr>))}
+                  </React.Fragment>))}
+              </React.Fragment>))}
+            <tr className="finbold finhi"><td className="left">Total expenses (store)</td><td>{m0(total)}</td><td>{pct(share(total, T.rev))}</td><td>100%</td><td></td><td className="muted">{ptotal ? m0(ptotal) : '—'}</td><td><Change v={delta(total, ptotal)} good="down" /></td></tr>
+          </tbody>
+        </table></div>
+        <p className="muted small">Net sales are after the delivery apps’ commission. Shared company bills are split among the stores by their share of sales. Production buys raw ingredients for the spice blends; the stores pay for them through Spices &amp; Sauces, so Production is shown apart.</p>
+      </Card>
+    </section>
+  )
+}
+
 function Sales({ data, cfg, store, stores, from, to, pFrom, pTo, lyFrom, lyTo, goal }) {
   const [tipEl, setTip] = useTip()
   const T = totals(data, from, to, store, cfg.burden), P = totals(data, pFrom, pTo, store, cfg.burden), LY = totals(data, lyFrom, lyTo, store, cfg.burden)
