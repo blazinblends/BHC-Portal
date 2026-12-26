@@ -9,7 +9,7 @@ import { ask } from '../dialog.jsx'
 import React, { useEffect, useMemo, useState } from 'react'
 import Icon from '../Icon.jsx'
 import { sb, check } from '../lib.js'
-import { money, loadCosts } from '../cost.js'
+import { money, loadCosts, packCost } from '../cost.js'
 
 const TZ = 'America/Chicago'
 const todayCT = () => new Date().toLocaleDateString('en-CA', { timeZone: TZ })
@@ -723,6 +723,16 @@ function Goals({ data, cfg, setCfg, stores, from, to, goal, reload }) {
 /* ── Production & Supply: what Production buys (raw ingredients) against what it charges the stores ── */
 function Production({ data, cfg, stores, storeName, from, to, pFrom, pTo }) {
   const [by, setBy] = useState('sup')
+  const [stock, setStock] = useState(null)   // what is in the plant now, at cost, from the Production counts
+  useEffect(() => {
+    (async () => {
+      const [c, st, pl] = await Promise.all([loadCosts(), sb.from('ingredient_stock').select('ingredient_id,on_hand,counted_at'), sb.from('production_list').select('product_id,name,on_hand,counted_at')])
+      let ing = 0, fin = 0, last = null, missing = 0
+      for (const r of check(st)) { const i = c.ingById[r.ingredient_id], pc = packCost(c.priceById[r.ingredient_id]); if (!i || !Number(r.on_hand)) continue; if (pc == null) { missing++; continue } ing += Number(r.on_hand) * pc; if (r.counted_at && (!last || r.counted_at > last)) last = r.counted_at }
+      for (const r of check(pl)) { if (!Number(r.on_hand)) continue; const u = c.costOf(r.product_id).perUnit; if (u == null) { missing++; continue } fin += Number(r.on_hand) * u; if (r.counted_at && (!last || r.counted_at > last)) last = r.counted_at }
+      setStock({ ing, fin, last, missing })
+    })().catch(() => setStock({ err: true }))
+  }, [])
   const sum = (f, a, b) => {
     const inR = (d) => d >= a && d <= b
     const buys = data.exps.filter((e) => e.category === 'production' && inR(e.spent_on))
@@ -744,7 +754,8 @@ function Production({ data, cfg, stores, storeName, from, to, pFrom, pTo }) {
       <div className="plstats plstats3">
         <Stat main label="Charged to the stores" value={m0(T.ch)} note={`spices & sauces · ${changeNote(T.ch, P.ch)}`} />
         <Stat tone="dark" label="Ingredient purchases" value={m0(T.buys)} note={changeNote(T.buys, P.buys)} />
-        <Stat tone={margin >= 0 ? 'green' : 'loss'} label={margin >= 0 ? 'Production margin' : 'Production loss'} value={m0(Math.abs(margin))} note={T.ch ? `${pct(share(margin, T.ch))} of what it charged` : 'nothing charged yet'} />
+        <Stat tone="green" label="Stock in the plant (now)" value={!stock ? '…' : stock.err ? '—' : m0(stock.ing + stock.fin)}
+          note={!stock || stock.err ? 'from the Production counts' : `${m0(stock.ing)} ingredients · ${m0(stock.fin)} finished blends${stock.last ? ` · counted ${new Date(stock.last).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : ''}`} />
       </div>
       <Card title="Ingredient Purchases" sub={`${rangeLabel(from, to)} · raw ingredients and supplies bought for the spice blends and sauces, all accounts`}>
         <div className="finexpby"><div className="seg">{[['sup', 'By supplier'], ['acct', 'By account it was billed to']].map(([k, l]) => <button key={k} className={by === k ? 'on' : ''} onClick={() => setBy(k)}>{l}</button>)}</div></div>
@@ -766,7 +777,7 @@ function Production({ data, cfg, stores, storeName, from, to, pFrom, pTo }) {
             {stRows.length > 0 && <tr className="finbold finhi"><td className="left">All stores</td><td>{m0(T.ch)}</td><td>100%</td><td className="muted">{P.ch ? m0(P.ch) : '—'}</td><td><Change v={delta(T.ch, P.ch)} good="up" /></td></tr>}
           </tbody>
         </table></div>
-        <p className="muted small">The margin compares what Production charged the stores with the ingredients it bought in the same period; stock on the shelf can make one month look high and the next one low.</p>
+        <p className="muted small">Production charges the stores only the recipe cost, so it makes no profit. In this period it bought {m0(T.buys)} and charged {m0(T.ch)}: the {m0(Math.abs(margin))} {margin < 0 ? 'more it bought' : 'more it charged'} {margin < 0 ? 'went into the plant’s stock or was lost' : 'came out of stock bought before'}. Stock in the plant is today’s count, at the latest prices and recipe cost.</p>
       </Card>
     </section>
   )
