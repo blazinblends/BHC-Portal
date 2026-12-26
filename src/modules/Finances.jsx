@@ -366,6 +366,10 @@ function PL({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal })
   const P = totals(data, pFrom, pTo, store, cfg.burden)
   const has = T.nExp > 0
   const g = (m) => goal(store, m)
+  // the cards show the % big and the dollars small, or the other way round (Net sales is always in dollars)
+  const [big, setBigRaw] = useState(() => { try { return localStorage.getItem('fin.cardsBig') || 'pct' } catch { return 'pct' } })
+  const setBig = (v) => { setBigRaw(v); try { localStorage.setItem('fin.cardsBig', v) } catch {} }
+  const two = (p, d, extra = '') => (big === 'pct' ? [pct(p), d + extra] : [d, pct(p) + extra])
   const line = (label, cur, prev, opts = {}) => ({ label, cur, prev, ...opts })
   const L = [
     { head: 'Sales' },
@@ -398,16 +402,17 @@ function PL({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal })
   ])
   return (
     <section>
+      <div className="fincardbar finbigbar"><div className="seg" role="group" aria-label="Show big">{[['pct', '%'], ['usd', '$']].map(([k, l]) => <button key={k} className={big === k ? 'on' : ''} onClick={() => setBig(k)} title={k === 'pct' ? 'Percentages big' : 'Dollars big'}>{l}</button>)}</div></div>
       <div className="plstats plstats3">
         <Stat main label="Net sales" value={m0(T.rev)} note={`${m0(T.sales)} gross · ${m0(T.fee)} app commission`} />
-        <Stat tone="dark" label="Total cost" value={has ? pct(T.totalPct) : '—'} note={has ? m0(T.totalExp) : 'needs expenses'} />
-        <Stat tone={T.profit >= 0 ? 'green' : 'loss'} label={T.profit >= 0 ? 'Profit' : 'Loss'} value={has ? m0(Math.abs(T.profit)) : '—'} note={has ? `${pct(T.profitPct)} of net sales · ${changeNote(T.profit, P.profit)}` : 'needs expenses'} />
+        {(() => { const [v, n] = two(T.totalPct, m0(T.totalExp)); return <Stat tone="dark" label="Total cost" value={has ? v : '—'} note={has ? n : 'needs expenses'} /> })()}
+        {(() => { const [v, n] = two(T.profitPct, (T.profit < 0 ? '-' : '') + m0(Math.abs(T.profit)), ` · ${changeNote(T.profit, P.profit)}`); return <Stat tone={T.profit >= 0 ? 'green' : 'loss'} label={T.profit >= 0 ? 'Profit' : 'Loss'} value={has ? v : '—'} note={has ? n : 'needs expenses'} /> })()}
       </div>
       <div className="plstats plstats4">
-        <Stat label="Food cost" value={has ? pct(T.foodPct) : '—'} note={has ? `${m0(T.cogs)}${g('food_pct') != null ? ` · goal ${pct(g('food_pct'), 0)}` : ''}` : 'no purchases yet'} bad={has && g('food_pct') != null && T.foodPct > g('food_pct')} />
-        <Stat label="Labor" value={pct(T.laborPct)} note={`${m0(T.labor)}${g('labor_pct') != null ? ` · goal ${pct(g('labor_pct'), 0)}` : ''}`} bad={g('labor_pct') != null && T.laborPct > g('labor_pct')} />
-        <Stat label="Prime cost" value={has ? pct(T.primePct) : '—'} note={has ? `${m0(T.prime)}${g('prime_pct') != null ? ` · goal ${pct(g('prime_pct'), 0)}` : ''}` : 'needs food cost'} bad={has && g('prime_pct') != null && T.primePct > g('prime_pct')} />
-        <Stat label="Other expenses" value={has ? pct(T.opexPct) : '—'} note={has ? m0(T.opex) : 'needs expenses'} />
+        {(() => { const [v, n] = two(T.foodPct, m0(T.cogs), g('food_pct') != null ? ` · goal ${pct(g('food_pct'), 0)}` : ''); return <Stat label="Food cost" value={has ? v : '—'} note={has ? n : 'no purchases yet'} bad={has && g('food_pct') != null && T.foodPct > g('food_pct')} /> })()}
+        {(() => { const [v, n] = two(T.laborPct, m0(T.labor), g('labor_pct') != null ? ` · goal ${pct(g('labor_pct'), 0)}` : ''); return <Stat label="Labor" value={v} note={n} bad={g('labor_pct') != null && T.laborPct > g('labor_pct')} /> })()}
+        {(() => { const [v, n] = two(T.primePct, m0(T.prime), g('prime_pct') != null ? ` · goal ${pct(g('prime_pct'), 0)}` : ''); return <Stat label="Prime cost" value={has ? v : '—'} note={has ? n : 'needs food cost'} bad={has && g('prime_pct') != null && T.primePct > g('prime_pct')} /> })()}
+        {(() => { const [v, n] = two(T.opexPct, m0(T.opex)); return <Stat label="Other expenses" value={has ? v : '—'} note={has ? n : 'needs expenses'} /> })()}
       </div>
       {(() => {   // Toast days still missing in this period → the % are not final
         const last = to < todayCT() ? to : addDay(todayCT(), -1)

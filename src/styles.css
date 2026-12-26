@@ -1261,3 +1261,5 @@ button.oresumehead, button.oresumehead:hover, button.oresumehead:active, button.
 @media (max-width: 560px) { .storekpistats { grid-template-columns: 1fr; } }
 .tag.kpilive { background: #e6f4ea; color: #2b8a3e; }
 .fin .plstat small { font-size: 14px; font-weight: 600; }
+.finbigbar { padding: 0 0 8px; justify-content: flex-end; }
+.finbigbar .seg button { min-width: 40px; }

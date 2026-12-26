@@ -333,7 +333,7 @@ Deno.serve(async (req) => {
     if (!Deno.env.get("TOAST_CLIENT_ID") || !Deno.env.get("TOAST_CLIENT_SECRET")) return json({ error: "The Toast secrets are not set in Supabase (TOAST_CLIENT_ID, TOAST_CLIENT_SECRET)." }, 400);
     const body = await req.json().catch(() => ({}));
     const { action, date, store } = body;
-    if (cron && !["catchup", "orders_backfill", "orders_history", "today"].includes(action)) return json({ error: "Not allowed." }, 403);
+    if (cron && !["catchup", "orders_backfill", "orders_history", "today", "price_check"].includes(action)) return json({ error: "Not allowed." }, 403);
     if (action === "orders_history") {
       // one store's orders, order by order, for a range of past days (newest first); a few days per call
       const toD = body.to, per = Number(body.days) || 8;
@@ -372,6 +372,35 @@ Deno.serve(async (req) => {
         done.push(d.business_date);
       }
       return json({ ok: true, done });
+    }
+    if (action === "price_check") {
+      // read only: the unit price of each item in the delivery apps' orders vs the store's own orders, one store and day
+      const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+      const token = await toastToken();
+      const { data: s } = await admin.from("stores").select("code,toast_guid").eq("code", store).maybeSingle();
+      if (!s?.toast_guid) return json({ error: "store not linked" }, 400);
+      const orders: any[] = [];
+      await salesFor(token, s.toast_guid, String(date).replaceAll("-", ""), orders);
+      const din = await diningOptions(token, s.toast_guid).catch(() => new Map());
+      const agg = new Map<string, any>();
+      for (const o of orders) {
+        if (o.voided || o.deleted) continue;
+        const ch = APP_RE.test(din.get(o.diningOption?.guid) || "") ? (din.get(o.diningOption?.guid) || "app") : "store";
+        for (const c of o.checks || []) {
+          if (c.voided || c.deleted) continue;
+          for (const x of c.selections || []) {
+            if (x.voided || x.deleted) continue;
+            const q = Number(x.quantity || 1); if (!q) continue;
+            const k = (x.displayName || x.item?.name || "?") + "|" + ch;
+            const a = agg.get(k) || { item: x.displayName || x.item?.name, channel: ch, qty: 0, pre: 0, price: 0, receipt: 0 };
+            a.qty += q; a.pre += Number(x.preDiscountPrice ?? x.price ?? 0); a.price += Number(x.price || 0); a.receipt += Number(x.receiptLinePrice || 0) * q;
+            agg.set(k, a);
+          }
+        }
+      }
+      const rows = [...agg.values()].map((a) => ({ item: a.item, channel: a.channel, qty: a.qty, unit_pre_discount: Math.round(a.pre / a.qty * 100) / 100, unit_paid: Math.round(a.price / a.qty * 100) / 100, unit_menu: Math.round(a.receipt / a.qty * 100) / 100 }))
+        .sort((x, y) => x.item.localeCompare(y.item) || x.channel.localeCompare(y.channel));
+      return json({ store, date, orders: orders.length, channels: [...new Set([...din.values()])], rows });
     }
     if (action === "today") {
       // the day in progress, every 5 minutes: sales, delivery-app sales and the labor so far (people still clocked in
