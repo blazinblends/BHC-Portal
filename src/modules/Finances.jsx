@@ -990,6 +990,7 @@ function Analytics({ data, cfg, storeName, stores }) {
         <StorePick lines={lines} on={on} setOn={setOn} />
         <div className="finchart"><Lines labels={labels} longs={longs} series={shown.map((l) => ({ name: l.code, color: l.color, v: l.v }))} fmt={M[3]} onTip={setTip} zero={false} H={440} steps={8} values={vals}
           vfmt={M[0] === 'sales' ? short(m0) : pctMetric ? (v) => v.toFixed(0) + '%' : (v) => '$' + Math.round(v)} /></div>
+        {shown.length > 0 && <div className="finlegend finlegendfoot">{shown.map((l) => <span key={l.code} className="finkey"><i style={{ background: l.color }} /><b>{l.code}</b>&nbsp;· {l.name.split(' · ')[1]}</span>)}</div>}
         {(M[0] === 'food' || M[0] === 'profit') && !data.exps.length && <NoExpenses />}
       </Card>
       <Card title="Store Ranking" sub={`${M[1]} · ${rangeLabel(rFrom, rTo)} · ${M[4] === 'up' ? 'highest' : 'lowest'} first · vs ${rangeLabel(pFrom, pTo)} and the same days last year`}>
@@ -1013,6 +1014,7 @@ function Analytics({ data, cfg, storeName, stores }) {
 // a drop-down list of the stores on the chart: each with its line's color, ticked when shown
 function StorePick({ lines, on, setOn }) {
   const [open, setOpen] = useState(false)
+  const [q, setQ] = useState('')
   const n = lines.filter((l) => on[l.code] !== false).length
   useEffect(() => { if (!open) return; const close = () => setOpen(false); document.addEventListener('click', close); return () => document.removeEventListener('click', close) }, [open])
   const all = (v) => setOn(Object.fromEntries(lines.map((l) => [l.code, v])))
@@ -1023,8 +1025,9 @@ function StorePick({ lines, on, setOn }) {
         Stores: {n === lines.length ? 'all' : `${n} of ${lines.length}`} shown <span className="storepickcaret"><Icon name="right" size={14} /></span></button>
       {open && <div className="storepickmenu">
         <div className="storepickall"><button type="button" className="small" onClick={() => all(true)}>Show all</button><button type="button" className="small" onClick={() => all(false)}>Hide all</button></div>
-        {lines.map((l) => <label key={l.code} className="storepickrow"><input type="checkbox" checked={on[l.code] !== false} onChange={() => setOn({ ...on, [l.code]: on[l.code] === false })} />
-          <i style={{ background: l.color }} /><span><b>{l.code}</b> · {l.name.split(' · ')[1]}</span></label>)}
+        <div className="storepicksearch"><input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search stores" aria-label="Search stores" /></div>
+        <div className="storepicklist">{lines.filter((l) => !q || l.name.toLowerCase().includes(q.toLowerCase())).map((l) => <label key={l.code} className="storepickrow"><input type="checkbox" checked={on[l.code] !== false} onChange={() => setOn({ ...on, [l.code]: on[l.code] === false })} />
+          <i style={{ background: l.color }} /><span><b>{l.code}</b> · {l.name.split(' · ')[1]}</span></label>)}</div>
       </div>}
     </div>)
 }

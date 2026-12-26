@@ -1251,3 +1251,8 @@ button.oresumehead, button.oresumehead:hover, button.oresumehead:active, button.
 .storepickrow { display: flex; align-items: center; gap: 10px; padding: 7px 12px; margin: 0; cursor: pointer; font-size: 14px; }
 .storepickrow input { margin: 0; }
 .storepickcaret { display: inline-flex; transform: rotate(90deg); }
+.storepicksearch { padding: 8px 12px 4px; }
+.storepicksearch input { width: 100%; box-sizing: border-box; margin: 0; padding: 7px 10px; font-size: 14px; }
+.storepicklist { max-height: 320px; overflow-y: auto; }
+.finlegendfoot { padding: 4px 16px 14px; gap: 6px 4px; }
+.finlegendfoot .finkey i { border-radius: 50%; }
