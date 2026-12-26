@@ -49,8 +49,9 @@ const catName = (k) => CATS.find((c) => c[0] === k)?.[1] || k
 const AUTO = ['spices']   // filled in automatically, never entered by hand
 const SOURCES = { manual: 'Entered by hand', email: 'From e-mail', card: 'Card charge', import: 'Imported' }
 
+// sales: a monthly goal per store (the company's is the sum of the stores'); the % goals: one for the company, a store may have its own
 const GOALS = [
-  ['sales_week', 'Weekly sales', '$', 'up'], ['avg_ticket', 'Average ticket', '$', 'up'],
+  ['sales_month', 'Monthly net sales', '$', 'up'],
   ['food_pct', 'Food cost %', '%', 'down'], ['labor_pct', 'Labor %', '%', 'down'],
   ['prime_pct', 'Prime cost %', '%', 'down'], ['profit_pct', 'Operating profit %', '%', 'up'],
 ]
@@ -202,6 +203,10 @@ export default function Finances({ me, ref_, route }) {
   const stores = ref_.stores.filter((s) => s.active !== false)
   const storeName = (c) => (c == null ? 'All stores' : `${c} · ${ref_.stores.find((s) => s.code === c)?.name || ''}`)
   const goal = (scope, metric) => {
+    if (metric === 'sales_month') {
+      if (scope === 'all') { const gs = (cfg?.goals || []).filter((x) => x.metric === 'sales_month' && x.scope !== 'ALL'); return gs.length ? gs.reduce((a, x) => a + Number(x.target), 0) : null }
+      const g = cfg?.goals.find((x) => x.scope === scope && x.metric === 'sales_month'); return g ? Number(g.target) : null
+    }
     const g = cfg?.goals.find((x) => x.scope === (scope === 'all' ? 'ALL' : scope) && x.metric === metric) || (scope !== 'all' ? cfg?.goals.find((x) => x.scope === 'ALL' && x.metric === metric) : null)
     return g ? Number(g.target) : null
   }
@@ -534,7 +539,7 @@ function Sales({ data, cfg, store, stores, from, to, pFrom, pTo, lyFrom, lyTo, g
   const T = totals(data, from, to, store, cfg.burden), P = totals(data, pFrom, pTo, store, cfg.burden), LY = totals(data, lyFrom, lyTo, store, cfg.burden)
   const series = bucketSeries(data, from, to, store, cfg.burden, (t) => t.sales)
   const per = stores.map((s) => ({ s, t: totals(data, from, to, s.code, cfg.burden), p: totals(data, pFrom, pTo, s.code, cfg.burden), ly: totals(data, lyFrom, lyTo, s.code, cfg.burden) })).filter((x) => x.t.sales > 0 || x.p.sales > 0)
-  const wk = goal(store, 'sales_week')
+  const mg = goal(store, 'sales_month'), mgPeriod = mg != null ? mg * daysBetween(from, to) / 30.44 : null   // the monthly goal for this period's days
   // average sales by weekday (days with sales only)
   const wd = (code) => { const sum = Array(7).fill(0), n = Array(7).fill(0); for (const r of data.days) { if (r.business_date < from || r.business_date > to || (code !== 'all' && r.store_code !== code) || !(Number(r.net_sales) > 0)) continue; const k = dowOf(r.business_date); sum[k] += Number(r.net_sales) } const seen = {}; for (const r of data.days) { if (r.business_date < from || r.business_date > to || (code !== 'all' && r.store_code !== code) || !(Number(r.net_sales) > 0)) continue; const key = r.business_date; if (!seen[key]) { seen[key] = 1; n[dowOf(key)]++ } } return sum.map((s, i) => (n[i] ? s / n[i] : null)) }
   const wdRows = [...(store === 'all' ? stores.filter((s) => per.some((x) => x.s.code === s.code)) : stores.filter((s) => s.code === store)).map((s) => ({ k: s.code, label: `${s.code} · ${s.name}`, v: wd(s.code) })), ...(store === 'all' ? [{ k: 'all', label: 'All stores', v: wd('all'), bold: true }] : [])]
@@ -543,12 +548,12 @@ function Sales({ data, cfg, store, stores, from, to, pFrom, pTo, lyFrom, lyTo, g
       <div className="plstats plstats3">
         <Stat label="Net sales (Toast)" value={m0(T.sales)} note={changeNote(T.sales, P.sales)} />
         <Stat tone="dark" label="Delivery apps commission" value={m0(T.fee)} note={`${cfg.feePct}% of ${m0(T.third)} app sales`} />
-        <Stat main label="Net sales after fees" value={m0(T.rev)} note={changeNote(T.rev, P.rev)} />
+        <Stat main label="Net sales after fees" value={m0(T.rev)} note={mgPeriod != null ? `goal ${m0(mgPeriod)} for these days · ${changeNote(T.rev, P.rev)}` : changeNote(T.rev, P.rev)} />
       </div>
       <div className="plstats plstats3">
         <Stat label="Orders" value={T.orders.toLocaleString('en-US')} note={changeNote(T.orders, P.orders)} />
         <Stat label="Average ticket" value={money(T.avgTicket)} note={changeNote(T.avgTicket, P.avgTicket)} />
-        <Stat label="Sales per week" value={m0(T.perWeek)} note={wk != null ? `goal ${m0(wk)}` : LY.sales ? changeNote(T.sales, LY.sales, 'same days last year') : `${T.days} day(s) with sales`} bad={wk != null && T.perWeek < wk} />
+        <Stat label="Sales per week" value={m0(T.perWeek)} note={LY.sales ? changeNote(T.sales, LY.sales, 'same days last year') : `${T.days} day(s) with sales`} />
       </div>
       <Card title="Sales Trend" sub={`Net sales (Toast) · ${series.byWeek ? 'week by week (Monday start)' : 'day by day'} · ${rangeLabel(from, to)}`}>
         <div className="fincardbar"><div className="seg"><button className={vals ? 'on' : ''} onClick={() => setVals(!vals)}>{vals ? 'Hide values' : 'Show values'}</button></div></div>
@@ -709,32 +714,34 @@ function Goals({ data, cfg, setCfg, stores, from, to, goal, reload, isMaster }) 
     setBusy(true); setMsg('')
     try {
       const up = [], del = []
-      for (const sc of scopes) for (const [m] of GOALS) { const v = vals[sc.k + '|' + m]; if (v === undefined || v === '') del.push([sc.k, m]); else up.push({ scope: sc.k, metric: m, target: Number(v), updated_at: new Date().toISOString() }) }
+      for (const sc of scopes) for (const [m] of GOALS) { if (m === 'sales_month' && sc.k === 'ALL') continue; const v = vals[sc.k + '|' + m]; if (v === undefined || v === '') del.push([sc.k, m]); else up.push({ scope: sc.k, metric: m, target: Number(v), updated_at: new Date().toISOString() }) }
       if (up.length) check(await sb.from('fin_goals').upsert(up))
       for (const [s, m] of del) if (cfg.goals.some((g) => g.scope === s && g.metric === m)) check(await sb.from('fin_goals').delete().eq('scope', s).eq('metric', m))
       setMsg('Saved.'); reload()
     } catch (e) { ask.alert(e.message) } finally { setBusy(false) }
   }
   const rows = [{ k: 'all', label: 'All stores', bold: true }, ...stores.map((s) => ({ k: s.code, label: `${s.code} · ${s.name}` }))]
-  const actual = (t, m) => ({ sales_week: t.perWeek, avg_ticket: t.avgTicket, food_pct: t.foodPct, labor_pct: t.laborPct, prime_pct: t.primePct, profit_pct: t.profitPct }[m])
+  const actual = (t, m) => ({ sales_month: t.rev, food_pct: t.foodPct, labor_pct: t.laborPct, prime_pct: t.primePct, profit_pct: t.profitPct }[m])
+  const share = daysBetween(from, to) / 30.44   // a monthly sales goal, for the days of the period
+  const goalFor = (k, m) => { const g = goal(k, m); return g != null && m === 'sales_month' ? g * share : g }
   return (
     <section>
-      <Card title="Business Goals" sub={`Targets for the whole company and for each store. A blank store cell uses the company goal.${isMaster ? '' : ' Only the master account changes them.'}`} foot={isMaster ? <>{msg && <span className="pwok">{msg}</span>}<button className="small" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save goals'}</button></> : null}>
+      <Card title="Business Goals" sub={`Monthly net sales: one goal per store; the company's is their sum. The % goals: the company's, and a store's own when it is filled in.${isMaster ? '' : ' Only the master account changes them.'}`} foot={isMaster ? <>{msg && <span className="pwok">{msg}</span>}<button className="small" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save goals'}</button></> : null}>
         <div className="scroll"><table className="grid pltable fintable fingoals">
           <thead><tr><th className="left">Goal</th>{scopes.map((s) => <th key={s.k}>{s.label}</th>)}</tr></thead>
           <tbody>{GOALS.map(([m, label, unit, dir]) => (
-            <tr key={m}><td className="left">{label}<div className="muted small">{dir === 'up' ? 'at least' : 'at most'} · {unit === '$' ? 'dollars' : '% of sales'}</div></td>
-              {scopes.map((s) => <td key={s.k}><input type="number" disabled={!isMaster} step={unit === '$' ? '1' : '0.1'} min="0" value={vals[s.k + '|' + m] ?? ''} placeholder={s.k === 'ALL' ? '—' : vals['ALL|' + m] || '—'}
-                onChange={(e) => setVals({ ...vals, [s.k + '|' + m]: e.target.value })} aria-label={`${label} · ${s.label}`} /></td>)}</tr>))}</tbody>
+            <tr key={m}><td className="left">{label}<div className="muted small">{dir === 'up' ? 'at least' : 'at most'} · {unit === '$' ? 'dollars a month' : '% of net sales'}</div></td>
+              {scopes.map((s) => <td key={s.k}>{m === 'sales_month' && s.k === 'ALL' ? <span className="muted">{m0(scopes.slice(1).reduce((a, x) => a + (Number(vals[x.k + '|sales_month']) || 0), 0)) || '—'}</span> : <input type="number" disabled={!isMaster} step={unit === '$' ? '1' : '0.1'} min="0" value={vals[s.k + '|' + m] ?? ''} placeholder={s.k === 'ALL' || m === 'sales_month' ? '—' : vals['ALL|' + m] || '—'}
+                onChange={(e) => setVals({ ...vals, [s.k + '|' + m]: e.target.value })} aria-label={`${label} · ${s.label}`} />}</td>)}</tr>))}</tbody>
         </table></div>
       </Card>
-      <Card title="Goal Tracking" sub={`${rangeLabel(from, to)} · each store against its goals`}>
+      <Card title="Goal Tracking" sub={`${rangeLabel(from, to)} · each store against its goals (the monthly sales goal is taken for these days)`}>
         <div className="scroll"><table className="grid pltable fintable">
           <thead><tr><th className="left">Store</th>{GOALS.map(([m, l]) => <th key={m}>{l}</th>)}</tr></thead>
           <tbody>{rows.map((r) => { const t = totals(data, from, to, r.k, cfg.burden); return (
             <tr key={r.k} className={r.bold ? 'finbold' : ''}><td className="left">{r.label}</td>
-              {GOALS.map(([m, , unit, dir]) => { const v = actual(t, m), g = goal(r.k, m); return (
-                <td key={m}><div>{unit === '$' ? (m === 'avg_ticket' ? money(v) : m0(v)) : pct(v)}</div>{g != null && v != null && <GoalPill v={v} goal={g} dir={dir} money={unit === '$'} />}</td>) })}</tr>) })}</tbody>
+              {GOALS.map(([m, , unit, dir]) => { const v = actual(t, m), g = goalFor(r.k, m); return (
+                <td key={m}><div>{unit === '$' ? m0(v) : pct(v)}</div>{g != null && v != null && <GoalPill v={v} goal={g} dir={dir} money={unit === '$'} />}</td>) })}</tr>) })}</tbody>
         </table></div>
       </Card>
     </section>
