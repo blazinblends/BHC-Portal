@@ -1263,3 +1263,4 @@ button.oresumehead, button.oresumehead:hover, button.oresumehead:active, button.
 .fin .plstat small { font-size: 14px; font-weight: 600; }
 .finbigbar { padding: 0 0 8px; justify-content: flex-end; }
 .finbigbar .seg button { min-width: 40px; }
+.plcardhead .cardlink { background: #fff; color: #111; border: 1.5px solid #111; border-radius: 8px; padding: 4px 10px; font-size: 13px; font-weight: 700; text-decoration: none; white-space: nowrap; }

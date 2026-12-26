@@ -676,6 +676,37 @@ function Food({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal,
 
 /* ── Goals ────────────────────────────────────────── */
 function Goals({ data, cfg, setCfg, stores, from, to, goal, reload, isMaster }) {
+  const rows = [{ k: 'all', label: 'All stores', bold: true }, ...stores.map((s) => ({ k: s.code, label: `${s.code} · ${s.name}` }))]
+  const actual = (t, m) => ({ sales_month: t.rev, food_pct: t.foodPct, labor_pct: t.laborPct, prime_pct: t.primePct, profit_pct: t.profitPct }[m])
+  const share = daysBetween(from, to) / 30.44   // a monthly sales goal, for the days of the period
+  const goalFor = (k, m) => { const g = goal(k, m); return g != null && m === 'sales_month' ? g * share : g }
+  return (
+    <section>
+      <Card title="Business Goals" sub={`The targets each store is measured against.${isMaster ? '' : ' Only the master account changes them.'}`} right={isMaster ? <a className="small cardlink" href="#fin/settings">Change in Settings</a> : null}>
+        <div className="scroll"><table className="grid pltable fintable">
+          <thead><tr><th className="left">Goal</th><th>All stores</th>{stores.map((s) => <th key={s.code}>{s.code}</th>)}</tr></thead>
+          <tbody>{GOALS.map(([m, label, unit, dir]) => (
+            <tr key={m}><td className="left">{label}<div className="muted small">{dir === 'up' ? 'at least' : 'at most'} · {unit === '$' ? 'dollars a month' : '% of net sales'}</div></td>
+              {['all', ...stores.map((s) => s.code)].map((k) => { const v = goal(k, m); return <td key={k}>{v == null ? '—' : unit === '$' ? m0(v) : pct(v)}</td> })}</tr>))}</tbody>
+        </table></div>
+      </Card>
+      <Card title="Goal Tracking" sub={`${rangeLabel(from, to)} · each store against its goals (the monthly sales goal is taken for these days)`}>
+        <div className="scroll"><table className="grid pltable fintable">
+          <thead><tr><th className="left">Store</th>{GOALS.map(([m, l]) => <th key={m}>{l}</th>)}</tr></thead>
+          <tbody>{rows.map((r) => { const t = totals(data, from, to, r.k, cfg.burden); return (
+            <tr key={r.k} className={r.bold ? 'finbold' : ''}><td className="left">{r.label}</td>
+              {GOALS.map(([m, , unit, dir]) => { const v = actual(t, m), g = goalFor(r.k, m); return (
+                <td key={m}><div>{unit === '$' ? m0(v) : pct(v)}</div>{g != null && v != null && <GoalPill v={v} goal={g} dir={dir} money={unit === '$'} />}</td>) })}</tr>) })}</tbody>
+        </table></div>
+      </Card>
+    </section>
+  )
+}
+
+
+// Settings › Business Goals: the master account sets the goals here
+function GoalsEditor({ cfg, stores, reload }) {
+  const isMaster = true
   const scopes = [{ k: 'ALL', label: 'All stores' }, ...stores.map((s) => ({ k: s.code, label: s.code }))]
   const init = () => Object.fromEntries(cfg.goals.map((g) => [g.scope + '|' + g.metric, String(Number(g.target))]))
   const [vals, setVals] = useState(init)
@@ -691,10 +722,6 @@ function Goals({ data, cfg, setCfg, stores, from, to, goal, reload, isMaster }) 
       setMsg('Saved.'); reload()
     } catch (e) { ask.alert(e.message) } finally { setBusy(false) }
   }
-  const rows = [{ k: 'all', label: 'All stores', bold: true }, ...stores.map((s) => ({ k: s.code, label: `${s.code} · ${s.name}` }))]
-  const actual = (t, m) => ({ sales_month: t.rev, food_pct: t.foodPct, labor_pct: t.laborPct, prime_pct: t.primePct, profit_pct: t.profitPct }[m])
-  const share = daysBetween(from, to) / 30.44   // a monthly sales goal, for the days of the period
-  const goalFor = (k, m) => { const g = goal(k, m); return g != null && m === 'sales_month' ? g * share : g }
   return (
     <section>
       <Card title="Business Goals" sub={`Monthly net sales: one goal per store; the company's is their sum. The % goals: the company's, and a store's own when it is filled in.${isMaster ? '' : ' Only the master account changes them.'}`} foot={isMaster ? <>{msg && <span className="pwok">{msg}</span>}<button className="small" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save goals'}</button></> : null}>
@@ -704,15 +731,6 @@ function Goals({ data, cfg, setCfg, stores, from, to, goal, reload, isMaster }) 
             <tr key={m}><td className="left">{label}<div className="muted small">{dir === 'up' ? 'at least' : 'at most'} · {unit === '$' ? 'dollars a month' : '% of net sales'}</div></td>
               {scopes.map((s) => <td key={s.k}>{m === 'sales_month' && s.k === 'ALL' ? <span className="muted">{m0(scopes.slice(1).reduce((a, x) => a + (Number(vals[x.k + '|sales_month']) || 0), 0)) || '—'}</span> : <input type="number" disabled={!isMaster} step={unit === '$' ? '1' : '0.1'} min="0" value={vals[s.k + '|' + m] ?? ''} placeholder={s.k === 'ALL' || m === 'sales_month' ? '—' : vals['ALL|' + m] || '—'}
                 onChange={(e) => setVals({ ...vals, [s.k + '|' + m]: e.target.value })} aria-label={`${label} · ${s.label}`} />}</td>)}</tr>))}</tbody>
-        </table></div>
-      </Card>
-      <Card title="Goal Tracking" sub={`${rangeLabel(from, to)} · each store against its goals (the monthly sales goal is taken for these days)`}>
-        <div className="scroll"><table className="grid pltable fintable">
-          <thead><tr><th className="left">Store</th>{GOALS.map(([m, l]) => <th key={m}>{l}</th>)}</tr></thead>
-          <tbody>{rows.map((r) => { const t = totals(data, from, to, r.k, cfg.burden); return (
-            <tr key={r.k} className={r.bold ? 'finbold' : ''}><td className="left">{r.label}</td>
-              {GOALS.map(([m, , unit, dir]) => { const v = actual(t, m), g = goalFor(r.k, m); return (
-                <td key={m}><div>{unit === '$' ? m0(v) : pct(v)}</div>{g != null && v != null && <GoalPill v={v} goal={g} dir={dir} money={unit === '$'} />}</td>) })}</tr>) })}</tbody>
         </table></div>
       </Card>
     </section>
@@ -783,7 +801,7 @@ function Production({ data, cfg, stores, storeName, from, to, pFrom, pTo }) {
 }
 
 /* ── Settings: numbers every report uses, and the rules that sort supplier items into categories ── */
-function Settings({ cfg, reload }) {
+function Settings({ cfg, reload, stores }) {
   const [burden, setBurden] = useState(String(cfg.burden))
   const [feePct, setFeePct] = useState(String(cfg.feePct))
   const [hFrom, setHFrom] = useState(cfg.historyFrom)
@@ -807,6 +825,7 @@ function Settings({ cfg, reload }) {
   const opts = CATS.filter((c) => !AUTO.includes(c[0]))
   return (
     <section>
+      <GoalsEditor cfg={cfg} stores={stores} reload={reload} />
       <Card title="Report Settings" sub="Used by every Finances report" foot={<>{msg && <span className="pwok">{msg}</span>}<button className="small" disabled={busy} onClick={saveCfg}>{busy ? 'Saving…' : 'Save settings'}</button></>}>
         <div className="finform finburden">
           <label>History starts on<input type="date" value={hFrom} onChange={(e) => setHFrom(e.target.value)} /></label>
