@@ -462,8 +462,8 @@ function Expenses({ data, cfg, store, from, to, pFrom, pTo }) {
   return (
     <section>
       <div className="plstats plstats5">
-        <Stat main label="Total expenses" value={m0(total)} note={`${pct(share(total, T.rev))} of net sales · ${changeNote(total, ptotal)}`} />
-        <Stat label="Net sales" value={m0(T.rev)} note={`${m0(T.sales)} gross − ${m0(T.fee)} app commission`} />
+        <Stat main label="Net sales" value={m0(T.rev)} note={`${m0(T.sales)} gross − ${m0(T.fee)} app commission`} />
+        <Stat label="Total expenses" value={pct(share(total, T.rev))} note={`${m0(total)} · ${changeNote(total, ptotal)}`} />
         {['Food cost', 'Labor', 'Other expenses'].map((g) => { const v = cur.filter((l) => l.group === g).reduce((a, l) => a + l.a, 0); return <Stat key={g} label={g} value={pct(share(v, T.rev))} note={m0(v)} /> })}
       </div>
       <Card title="Expenses" sub={`${rangeLabel(from, to)} · tap a line to see ${by === 'cat' ? 'the suppliers' : 'the categories'}`}>
