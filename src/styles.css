@@ -1260,3 +1260,4 @@ button.oresumehead, button.oresumehead:hover, button.oresumehead:active, button.
 .storekpistats { padding: 14px 16px 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); display: grid; gap: 12px; }
 @media (max-width: 560px) { .storekpistats { grid-template-columns: 1fr; } }
 .tag.kpilive { background: #e6f4ea; color: #2b8a3e; }
+.fin .plstat small { font-size: 14px; font-weight: 600; }
