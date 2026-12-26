@@ -16,21 +16,21 @@ begin
   select coalesce(jsonb_agg(jsonb_build_object('id', id, 'store_code', store_code, 'spent_on', spent_on, 'vendor', vendor, 'category', category,
            'amount', amount, 'invoice_no', invoice_no, 'source', source, 'note', note) order by spent_on desc, id desc), '[]') into e
     from fin_expenses where spent_on between p_from and p_to;
-  with o as (
+  -- each order line costed once (materialized: inlined, it was costed again for every order)
+  with o as materialized (
     select o.id, o.store_code, (coalesce(o.delivered_at, o.received_at, o.shipped_at) at time zone 'America/Chicago')::date as day
       from orders o
      where o.cancelled_at is null and o.status <> 'Cancelled'
        and o.placed_at >= (p_from - 45)::timestamptz and o.placed_at <= (p_to + 2)::timestamptz
-  ), l as (
-    select o.id, o.store_code, o.day, coalesce(l.final_qty, l.actual_qty, 0) q, fin_product_unit_cost(l.product_id, o.day) u
+  ), l as materialized (
+    select o.id, o.store_code, o.day, coalesce(l.final_qty, l.actual_qty, 0) q,
+           case when coalesce(l.final_qty, l.actual_qty, 0) <> 0 then fin_product_unit_cost(l.product_id, o.day) end u
       from o join order_lines l on l.order_id = o.id
      where o.day between p_from and p_to
   ), per as (
-    select o.id, o.store_code, o.day, round(coalesce(sum(l.q * l.u) filter (where l.q <> 0 and l.u is not null), 0), 2) amount,
-           count(*) filter (where l.q <> 0 and l.u is null) missing
-      from o left join l on l.id = o.id
-     where o.day between p_from and p_to
-     group by o.id, o.store_code, o.day
+    select id, store_code, day, round(coalesce(sum(q * u) filter (where q <> 0 and u is not null), 0), 2) amount,
+           count(*) filter (where q <> 0 and u is null) missing
+      from l group by id, store_code, day
   )
   select coalesce(jsonb_agg(jsonb_build_object('spent_on', day, 'store_code', store_code, 'category', 'spices', 'amount', amount, 'missing', missing)), '[]') into c from per;
   return jsonb_build_object('days', d, 'exps', e, 'charges', c);
