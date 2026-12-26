@@ -225,6 +225,12 @@ const byGuid = (emps, g) => g ? emps.find((e) => e.guid === g) : null
 const byEmail = (emps, email) => { const x = (email || '').trim().toLowerCase(); return x ? emps.find((e) => e.email === x) : null }
 // Toast keeps one record per store: the same person (same e-mail) in several stores is one person
 const sameOf = (emps, g) => { const e0 = emps.find((e) => e.guid === g); return emps.filter((e) => e.guid === g || (e0?.email && e.email === e0.email)) }
+// the stores a person manages: their Toast profile (any of their per-store records) is the store's manager
+const managedBy = (stores, emps, guid, name) => {
+  const gs = new Set(guid ? sameOf(emps, guid).map((e) => e.guid).concat(guid) : [])
+  const nm = (name || '').trim().toLowerCase()
+  return stores.filter((s) => (s.manager_employee && gs.has(s.manager_employee)) || (!s.manager_employee && nm && (s.manager_name || '').trim().toLowerCase() === nm))
+}
 const storesOfGuid = (emps, g) => [...new Set(sameOf(emps, g).map((e) => e.store_code))].sort()
 function ToastPerson({ e, emps, note }) {
   if (!e) return null
@@ -323,6 +329,7 @@ export function Access({ ws, reloadWs, ref_ }) {
   }
   const fold = (t) => (t || '').toLowerCase()
   const shown = users.filter((u) => {
+    if (storeOf(u.email)) return false   // a store's e-mail is the store's account: it lives in Stores
     if (q && !fold(`${u.name} ${u.email} ${u.store_code || ''} ${storeName(u.store_code)}`).includes(fold(q))) return false
     if (fActive === 'active' && !u.active) return false
     if (fActive === 'inactive' && u.active) return false
@@ -339,9 +346,9 @@ export function Access({ ws, reloadWs, ref_ }) {
   return (
     <section>
       <h2>Users &amp; Permissions</h2>
-      <p className="muted">Each card shows the modules a person can open and their role in each. Click Edit to change them. Only the master account can change this.</p>
+      <p className="muted">The people who use the portal: each card shows the modules they can open and their role in each. Store accounts (each store’s e-mail) are in <a href="#stores">Stores</a>. Only the master account can change this.</p>
       <div className="row listtools">
-        <label className="searchbox"><Icon name="search" size={18} /><input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search people or stores" aria-label="Search people" /></label>
+        <label className="searchbox"><Icon name="search" size={18} /><input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search people" aria-label="Search people" /></label>
         <button className="primary" onClick={openNew}>+ Add person</button>
       </div>
       <div className="row filters">
@@ -374,6 +381,8 @@ export function Access({ ws, reloadWs, ref_ }) {
                     : <span className="toastsync off"><Icon name="refresh" size={13} />Not linked to Toast</span> })()}</span>
               </span>
               <span className="pmods">
+                {(() => { const t = empsReady ? toastOf(u.email, u.toast_employee) : null; const ms = managedBy(ref_.stores, emps, t?.e?.guid, u.name); return ms.length > 0 &&
+                  <span className="pmod"><Icon name="bag" size={16} /><span className="pmodname">{ms.map((x) => `${x.code} · ${x.name}`).join(', ')}</span><span className="rolepill r-store">Store Manager</span></span> })()}
                 {u.is_ws_admin ? <span className="pmod"><Icon name="key" size={16} /><span className="pmodname">All modules</span><span className="rolepill r-master">Master · full access</span></span>
                   : has.length ? has.map((mo) => (
                     <span key={mo.key} className="pmod">
@@ -432,6 +441,11 @@ export function Access({ ws, reloadWs, ref_ }) {
                       placeholder={card.isNew ? 'Bring from Toast: search by name or e-mail' : 'Search Toast employees by name or e-mail'} />
                     {!empsReady ? <p className="muted small">Loading Toast employees…</p> : !emps.length && <p className="muted small">No Toast employees yet. Bring them in Integrations › Toast.</p>}</>}
               </> })()}
+            {!card.isNew && !storeOf(card.email) && (() => { const t = toastOf(card.email, card.toast); const ms = managedBy(ref_.stores, emps, t.e?.guid, card.name); return ms.length > 0 && <>
+              <div className="permsec">Store manager of <span>Set in each store’s card</span></div>
+              {ms.map((x) => <div key={x.code} className="storelink"><Icon name="bag" size={18} /><span><b>{x.code} · {x.name}</b>
+                <span className="pemail">{x.email ? `Store account: ${x.email}` : 'No store e-mail yet'} · <a href="#stores">Open in Stores</a></span></span></div>)}
+            </> })()}
             <div className="permsec">Modules &amp; roles <span>Tick a module to give access, then pick one role</span></div>
             {mods.map((mo) => {
               const on = card.roles[mo.key] != null
@@ -511,12 +525,40 @@ export function Stores({ ref_, reloadRef }) {
       if (code && card) { const fresh = (data.stores || []).find((x) => x.store_code === code); if (fresh && !fresh.error) setCard((c) => c && { ...c, address: fresh.address ?? c.address }) }
     } catch (e) { setM({ err: e.message }) } finally { setSyncing('') }
   }
+  // the store's account (its e-mail) in the portal, and the people who use the portal (to find the manager's own account)
+  const [people, setPeople] = useState([])
+  const [mods, setMods] = useState([])
+  const [accts, setAccts] = useState({})
+  const loadAccounts = async () => {
+    const { data } = await sb.from('app_users').select('email,name,store_code,active,toast_employee')
+    setPeople(data || [])
+    const g = {}; (data || []).forEach((u) => { if (u.active && u.store_code) (g[u.store_code] ||= []).push(u) }); setManagers(g)
+    const { data: um } = await sb.from('user_modules').select('email,module_key'); setMods(um || [])
+    const a = await sb.rpc('admin_accounts'); if (!a.error) setAccts(Object.fromEntries(a.data.map((x) => [x.email, x])))
+  }
   useEffect(() => { (async () => {
-    const { data } = await sb.from('app_users').select('email,name,store_code,active').not('store_code', 'is', null)
-    const g = {}; (data || []).forEach((u) => { if (u.active) (g[u.store_code] ||= []).push(u) }); setManagers(g)
+    await loadAccounts()
     const { data: h } = await sb.from('store_managers').select('*').order('id', { ascending: false })
     const x = {}; (h || []).forEach((y) => (x[y.store_code] ||= []).push(y)); setHist(x)
   })() }, [ref_.stores])
+  const acctOf = (email) => people.find((u) => u.email === (email || '').trim().toLowerCase())
+  // the manager's own portal account, when they have one (linked to the same person in Toast)
+  const mgrUser = (r) => { if (!r.manager_employee) return null; const gs = new Set(sameOf(emps, r.manager_employee).map((e) => e.guid)); return people.find((u) => u.active && !rows.some((x) => x.email === u.email) && u.toast_employee && gs.has(u.toast_employee)) || null }
+  const modName = { production: 'Production & Supply', evaluations: 'Evaluations', inventory: 'Store Inventory', finances: 'Finances' }
+  async function resetStorePw(email) {
+    const temp = 'Bhc-' + Math.floor(1000 + Math.random() * 9000) + '-' + Math.random().toString(36).slice(2, 6)
+    const pw = await ask.prompt(`New temporary password for ${email}:\n(at least 8 characters — give it to the store manager; they can change it from the menu)`, temp)
+    if (pw === null) return
+    try { check(await sb.rpc('admin_set_password', { p_email: email, p_password: pw })); setM({ ok: `Password for ${email} is now:  ${pw}` }) } catch (x) { ask.alert(x.message) }
+  }
+  // gives the store's e-mail its portal account: Store Manager in Production & Supply, Evaluations and Store Inventory
+  async function giveAccess(c) {
+    try {
+      const email = c.email.trim().toLowerCase()
+      check(await sb.rpc('save_person', { p_email: email, p_name: c.manager_name || c.name, p_store: c.code, p_active: true, p_prod: 'store', p_eval: 'store', p_inv: 'store', p_fin: null }))
+      await loadAccounts(); setM({ ok: `${email} can now sign in as ${c.code}. It sets its password with “Create account” on the sign-in page.` })
+    } catch (x) { ask.alert(x.message) }
+  }
   async function save() {
     try {
       const c = card
@@ -564,7 +606,10 @@ export function Stores({ ref_, reloadRef }) {
               <span className="pmods">
                 <span className="pmod"><Icon name="user" size={16} /><span className="pmodname">{r.manager_name || <span className="muted">Unassigned</span>}</span>{r.manager_name && <span className="rolepill r-store">Store Manager</span>}
                   {r.manager_name && empsReady && <span className={'toastsync ' + (byGuid(emps, r.manager_employee) ? 'on' : 'off')}><Icon name="refresh" size={13} />{byGuid(emps, r.manager_employee) ? 'Linked to Toast' : 'Not linked to Toast'}</span>}</span>
-                <span className="pemail">{r.email ? r.email + (mg.some((u) => u.email === r.email) ? '' : ' · no portal access yet') : 'No store e-mail yet'}</span>
+                {(() => { const mu = mgrUser(r); return mu && <span className="pemail">Their own account: {mu.email}</span> })()}
+                <span className="pmod"><Icon name="key" size={16} /><span className="pmodname">{r.email || <span className="muted">No store e-mail yet</span>}</span>
+                  {r.email && (mg.some((u) => u.email === r.email) ? <span className="rolepill r-viewer">Store account</span> : <span className="rolepill r-none">No portal access yet</span>)}</span>
+                {r.email && accts[r.email] && <span className="pemail">{accts[r.email].last_sign_in_at ? 'Last sign-in ' + new Date(accts[r.email].last_sign_in_at).toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', year: 'numeric' }) : 'Never signed in'}</span>}
               </span>
               <span className="pedit"><button className="small editbtn" onClick={() => { setM(null); setCard({ isNew: false, code: r.code, name: r.name, address: r.address || '', email: r.email || '', manager_name: r.manager_name || '', manager_employee: r.manager_employee || '', active: !!r.active, sort: r.sort }) }} aria-label={'Edit ' + r.code}><Icon name="edit" size={15} /> Edit</button></span>
             </article>)
@@ -627,10 +672,21 @@ export function Stores({ ref_, reloadRef }) {
                 <div className="permsec">Manager history</div>
                 <ul className="mgrhist">{hist[card.code].map((h) => <li key={h.id}><b>{h.name}</b><span className="pemail">{h.to_date ? `${day(h.from_date)} – ${day(h.to_date)}` : `Since ${day(h.from_date)}`}</span></li>)}</ul>
               </>}
-              <div className="permsec">Portal access</div>
-              <p className="muted small">{!card.email ? 'Add the store e-mail first.' : (managers[card.code] || []).some((u) => u.email === card.email.trim().toLowerCase())
-                ? 'This e-mail is Store Manager in the portal. It shows the name written here.'
-                : 'No access yet. In Users & Permissions, add this e-mail with the role Store Manager.'}</p>
+              <div className="permsec">Store account <span>The store’s e-mail signs in to the portal as the store; its manager uses it</span></div>
+              {(() => {
+                const email = (card.email || '').trim().toLowerCase(), saved = rows.find((x) => x.code === card.code)?.email || ''
+                if (!email) return <p className="muted small">Add the store e-mail first.</p>
+                if (email !== saved) return <p className="muted small">Save the new e-mail first; then you can give it portal access here.</p>
+                const u = acctOf(email), a = accts[email]
+                if (!u || !u.active) return <div className="storelink none"><Icon name="key" size={18} /><span><b>{email}</b><span className="pemail">{u ? 'Inactive: it can’t sign in.' : 'No portal access yet.'}</span></span>
+                  {!u && <button type="button" className="small" onClick={() => giveAccess(card)}>Give access</button>}</div>
+                const um = mods.filter((x) => x.email === email).map((x) => modName[x.module_key] || x.module_key)
+                return <div className="storelink"><Icon name="key" size={18} /><span><b>{email}</b>
+                  <span className="pemail">{um.length ? 'Store Manager in ' + um.join(', ') : 'No modules'}</span>
+                  <span className="pemail">{a ? (a.last_sign_in_at ? 'Password created · last sign-in ' + new Date(a.last_sign_in_at).toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', year: 'numeric' }) : 'Password created · never signed in') : 'No password yet: it creates it with “Create account” on the sign-in page'}</span></span>
+                  {a && <button type="button" className="small" onClick={() => resetStorePw(email)}>Reset password</button>}</div>
+              })()}
+              {(() => { const r = rows.find((x) => x.code === card.code) || {}; const mu = mgrUser({ ...r, manager_employee: card.manager_employee }); return mu && <p className="muted small">The manager also has their own account, <b>{mu.email}</b>, for other work in the portal. See it in <a href="#workspace">Users &amp; Permissions</a>.</p> })()}
               <div className="permsec">Status</div>
               <label className={'activetoggle' + (card.active ? ' on' : '')}><input type="checkbox" checked={card.active} onChange={(e) => setCard({ ...card, active: e.target.checked })} />
                 <span className="status"><i />{card.active ? 'Active — appears for new orders and scorecards' : 'Inactive — kept in the history only'}</span></label>
