@@ -1019,14 +1019,14 @@ function StorePick({ lines, on, setOn }) {
   useEffect(() => { if (!open) return; const close = () => setOpen(false); document.addEventListener('click', close); return () => document.removeEventListener('click', close) }, [open])
   const all = (v) => setOn(Object.fromEntries(lines.map((l) => [l.code, v])))
   return (
-    <div className="storepick" onClick={(e) => e.stopPropagation()}>
-      <button type="button" className="small storepickbtn" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <span className="storepickdots">{lines.filter((l) => on[l.code] !== false).slice(0, 9).map((l) => <i key={l.code} style={{ background: l.color }} />)}</span>
-        Stores: {n === lines.length ? 'all' : `${n} of ${lines.length}`} shown <span className="storepickcaret"><Icon name="right" size={14} /></span></button>
-      {open && <div className="storepickmenu">
-        <div className="storepickall"><button type="button" className="small" onClick={() => all(true)}>Show all</button><button type="button" className="small" onClick={() => all(false)}>Hide all</button></div>
-        <div className="storepicksearch"><input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search stores" aria-label="Search stores" /></div>
-        <div className="storepicklist">{lines.filter((l) => !q || l.name.toLowerCase().includes(q.toLowerCase())).map((l) => <label key={l.code} className="storepickrow"><input type="checkbox" checked={on[l.code] !== false} onChange={() => setOn({ ...on, [l.code]: on[l.code] === false })} />
+    <div className="finpick" onClick={(e) => e.stopPropagation()}>
+      <button type="button" className="small finpickbtn" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <span className="finpickdots">{lines.filter((l) => on[l.code] !== false).slice(0, 9).map((l) => <i key={l.code} style={{ background: l.color }} />)}</span>
+        Stores: {n === lines.length ? 'all' : `${n} of ${lines.length}`} shown <span className="finpickcaret"><Icon name="right" size={14} /></span></button>
+      {open && <div className="finpickmenu">
+        <div className="finpickall"><button type="button" className="small" onClick={() => all(true)}>Show all</button><button type="button" className="small" onClick={() => all(false)}>Hide all</button></div>
+        <div className="finpicksearch"><input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search stores" aria-label="Search stores" /></div>
+        <div className="finpicklist">{lines.filter((l) => !q || l.name.toLowerCase().includes(q.toLowerCase())).map((l) => <label key={l.code} className="finpickrow"><input type="checkbox" checked={on[l.code] !== false} onChange={() => setOn({ ...on, [l.code]: on[l.code] === false })} />
           <i style={{ background: l.color }} /><span><b>{l.code}</b> · {l.name.split(' · ')[1]}</span></label>)}</div>
       </div>}
     </div>)
