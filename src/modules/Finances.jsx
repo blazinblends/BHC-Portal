@@ -382,7 +382,7 @@ function PL({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal })
   ])
   return (
     <section>
-      <div className="plstats plstats5">
+      <div className="plstats plstats3">
         <Stat main label="Net sales" value={m0(T.rev)} note={`${m0(T.sales)} gross · ${m0(T.fee)} app commission`} />
         <Stat tone="dark" label="Total cost" value={has ? pct(T.totalPct) : '—'} note={has ? `${m0(T.totalExp)} · everything the store spent` : 'needs expenses'} />
         <Stat tone={T.profit >= 0 ? 'green' : 'loss'} label={T.profit >= 0 ? 'Profit' : 'Loss'} value={has ? m0(Math.abs(T.profit)) : '—'} note={has ? `${pct(T.profitPct)} of net sales · ${changeNote(T.profit, P.profit)}` : 'needs expenses'} />
@@ -464,7 +464,7 @@ function Expenses({ data, cfg, store, from, to, pFrom, pTo }) {
   const tog = (k) => setOpen((o) => ({ ...o, [k]: !o[k] }))
   return (
     <section>
-      <div className="plstats plstats5">
+      <div className="plstats plstats3">
         <Stat main label="Net sales" value={m0(T.rev)} note={`${m0(T.sales)} gross − ${m0(T.fee)} app commission`} />
         <Stat tone="dark" label="Total expenses" value={m0(total)} note={`${pct(share(total, T.rev))} of net sales · ${changeNote(total, ptotal)}`} />
         <Stat tone={T.rev - total >= 0 ? 'green' : 'loss'} label={T.rev - total >= 0 ? 'Profit' : 'Loss'} value={m0(Math.abs(T.rev - total))} note={`${pct(share(T.rev - total, T.rev))} of net sales`} />
