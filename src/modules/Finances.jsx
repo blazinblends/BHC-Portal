@@ -183,7 +183,10 @@ export default function Finances({ me, ref_, route }) {
         const [d, g, s] = await Promise.all([loadAll(loadFrom, to), sb.from('fin_goals').select('*'), sb.from('fin_settings').select('*').maybeSingle()])
         if (!live) return
         const st = check(s), fp = st?.delivery_fee_pct == null ? 30 : Number(st.delivery_fee_pct)
-        setData({ ...d, feePct: fp }); setCfg({ goals: check(g), burden: Number(st?.labor_burden_pct) || 0, feePct: fp })
+        const hf = st?.history_from || '2026-01-01'   // the history cut-off: data before it is left out of every report
+        const keep = (k) => (r) => r[k] >= hf
+        setData({ days: d.days.filter(keep('business_date')), exps: d.exps.filter(keep('spent_on')), charges: d.charges.filter(keep('spent_on')), feePct: fp })
+        setCfg({ goals: check(g), burden: Number(st?.labor_burden_pct) || 0, feePct: fp, historyFrom: hf })
       } catch (e) { if (live) setErr(e.message) }
     })()
     return () => { live = false }
@@ -786,6 +789,7 @@ function Production({ data, cfg, stores, storeName, from, to, pFrom, pTo }) {
 function Settings({ cfg, reload }) {
   const [burden, setBurden] = useState(String(cfg.burden))
   const [feePct, setFeePct] = useState(String(cfg.feePct))
+  const [hFrom, setHFrom] = useState(cfg.historyFrom)
   const [rules, setRules] = useState(null)
   const [nr, setNr] = useState({ pattern: '', category: 'production', note: '' })
   const [busy, setBusy] = useState(false)
@@ -794,7 +798,7 @@ function Settings({ cfg, reload }) {
   useEffect(() => { loadRules().catch((e) => ask.alert(e.message)) }, [])
   async function saveCfg() {
     setBusy(true); setMsg('')
-    try { check(await sb.from('fin_settings').update({ labor_burden_pct: Number(burden) || 0, delivery_fee_pct: Number(feePct) || 0, updated_at: new Date().toISOString() }).eq('id', 1)); setMsg('Saved.'); reload() }
+    try { check(await sb.from('fin_settings').update({ labor_burden_pct: Number(burden) || 0, delivery_fee_pct: Number(feePct) || 0, history_from: hFrom || '2026-01-01', updated_at: new Date().toISOString() }).eq('id', 1)); setMsg('Saved.'); reload() }
     catch (e) { ask.alert(e.message) } finally { setBusy(false) }
   }
   async function addRule() {
@@ -807,6 +811,10 @@ function Settings({ cfg, reload }) {
   return (
     <section>
       <Card title="Report Settings" sub="Used by every Finances report" foot={<>{msg && <span className="pwok">{msg}</span>}<button className="small" disabled={busy} onClick={saveCfg}>{busy ? 'Saving…' : 'Save settings'}</button></>}>
+        <div className="finform finburden">
+          <label>History starts on<input type="date" value={hFrom} onChange={(e) => setHFrom(e.target.value)} /></label>
+          <p className="muted small">The cut-off for complete, consistent data. Sales, purchases and expenses before this date are left out of every report.</p>
+        </div>
         <div className="finform finburden">
           <label>Delivery apps commission (% of DoorDash, Uber Eats and Grubhub sales)<input type="number" min="0" max="100" step="0.1" value={feePct} onChange={(e) => setFeePct(e.target.value)} /></label>
           <p className="muted small">Taken off each store’s sales; food, labor and profit % are worked out on what is left (net sales).</p>
