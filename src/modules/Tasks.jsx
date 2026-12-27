@@ -186,7 +186,10 @@ function DefForm({ form, setForm, can, roles, stores, reload }) {
         <label>Role<select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value, people: null, stores: null })}>{roleList.map(([r, l]) => <option key={r} value={r}>{l}</option>)}</select></label>
         <label>Task<input value={form.title} onChange={set('title')} placeholder="e.g. Deep clean the fryers" /></label>
         <label>Period<select value={form.freq} onChange={set('freq')}><option value="once">Once</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select></label>
-        {form.freq === 'once' && <label>Due date<input type="date" value={form.due_on} onChange={set('due_on')} /></label>}
+        {form.freq === 'once' && (() => { const t = todayCT(), tm = addDays(t, 1), pick = form.due_on === t ? 'today' : form.due_on === tm ? 'tomorrow' : 'date'
+          return <><label>Due<select value={form.duePick || pick} onChange={(e) => setForm({ ...form, duePick: e.target.value, due_on: e.target.value === 'today' ? t : e.target.value === 'tomorrow' ? tm : form.due_on })}>
+            <option value="today">Today</option><option value="tomorrow">Tomorrow</option><option value="date">Pick a date</option></select></label>
+            {(form.duePick || pick) === 'date' && <label>Due date<input type="date" min={t} value={form.due_on} onChange={set('due_on')} /></label>}</> })()}
         {form.freq === 'daily' && <div className="finwide muted small">Every day.</div>}
         {form.freq === 'weekly' && <div className="finwide"><span className="flabel">Days of the week</span>
           <div className="seg taskdays">{DAY3.map((d, i) => <button key={d} type="button" className={form.weekdays?.includes(i + 1) ? 'on' : ''} onClick={() => toggleIn('weekdays', i + 1)}>{d}</button>)}</div></div>}
