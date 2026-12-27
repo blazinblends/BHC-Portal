@@ -1,5 +1,6 @@
 import { ask } from './dialog.jsx'
 import Icon from './Icon.jsx'
+import { HelpButton } from './Help.jsx'
 import ErrorBoundary from './ErrorBoundary.jsx'
 import React, { useEffect, useState, useCallback } from 'react'
 import { sb, loadRef } from './lib.js'
@@ -125,6 +126,7 @@ export default function App() {
           </div>
         </div>
         <div className="topright">
+        <HelpButton view={view} />
         <div id="greetslot" className="greetslot">
           {view !== 'evaluations' && view !== 'inventory' && <Greeting me={me} roles={view === 'production' ? roles : view === 'finances' ? ['Management'] : view === 'home' && me.is_ws_admin ? ['Master account'] : []} />}
         </div>
