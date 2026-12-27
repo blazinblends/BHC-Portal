@@ -5,6 +5,7 @@
 // Delivery apps: their commission (a % of the DoorDash / Uber Eats / Grubhub sales Toast reports) is taken off the
 // store's sales, and every % is worked out on what is left. Spices & sauces: each store is charged, automatically,
 // the recipe cost of what it ordered from Production (the raw ingredients stay out of the store P&L).
+import { HelpTab } from '../Help.jsx'
 import { ask } from '../dialog.jsx'
 import React, { useEffect, useMemo, useState } from 'react'
 import Icon from '../Icon.jsx'
@@ -188,6 +189,7 @@ export default function Finances({ me, ref_, route }) {
     <>
       <nav className="tabs">
         {tabs.filter((t) => !t[2]).map(([k, l]) => <a key={k} href={'#fin/' + k} className={(k === 'pl' ? inPL : k === cur) ? 'on' : ''}>{l}</a>)}
+        <HelpTab />
         {isMaster && <a href="#fin/settings" className={'tabgear' + (cur === 'settings' ? ' on' : '')} aria-label="Finances settings" title="Settings"><Icon name="settings" size={20} /> <span>Settings</span></a>}
       </nav>
       <main className="fin">

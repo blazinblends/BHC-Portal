@@ -122,16 +122,22 @@ const G = {
   },
 }
 
-export function HelpButton({ view }) {
+// anything can open the guide of the current screen: the menu's Help and the "?" beside a module's Settings
+export const openHelp = () => dispatchEvent(new Event('openhelp'))
+export function HelpTab() {
+  return <button type="button" className="tabhelp" onClick={openHelp} aria-label="Help" title="Help">?</button>
+}
+export function HelpHost({ view }) {
   const [open, setOpen] = useState(false)
+  useEffect(() => { const o = () => setOpen(true); addEventListener('openhelp', o); return () => removeEventListener('openhelp', o) }, [])
   const [lang, setLangRaw] = useState(() => { try { return localStorage.getItem('helpLang') || ((navigator.language || '').startsWith('es') ? 'es' : 'en') } catch { return 'en' } })
   const setLang = (l) => { setLangRaw(l); try { localStorage.setItem('helpLang', l) } catch {} }
   useEffect(() => { if (!open) return; const k = (e) => e.key === 'Escape' && setOpen(false); addEventListener('keydown', k); return () => removeEventListener('keydown', k) }, [open])
   const g = G[view]?.[lang]
   if (!G[view]) return null
+  if (!open) return null
   return <>
-    <button className="helpbtn" onClick={() => setOpen(true)} aria-label="Help" title="Help">?</button>
-    {open && <div className="menuwrap cardwrap" onClick={() => setOpen(false)}>
+    {<div className="menuwrap cardwrap" onClick={() => setOpen(false)}>
       <div className="permcard helpcard" role="dialog" aria-label="Help" onClick={(e) => e.stopPropagation()}>
         <div className="permhead">
           <span className="avatar">?</span>

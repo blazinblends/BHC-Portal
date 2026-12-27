@@ -1,4 +1,5 @@
 // Fry Planner (master only, test): how much chicken and fries to drop, and when, per store and hour
+import { HelpTab } from '../Help.jsx'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { sb, check } from '../lib.js'
 import { replay, nextDrop, liveFactor, demand, simulateDay } from './fryLogic.js'
@@ -154,6 +155,7 @@ export default function FryPlanner({ ref_, reloadRef, route }) {
         <a href="#fryplanner/station" className={tab === 'station' ? 'on' : ''}>Station</a>
         <a href="#fryplanner" className={tab === 'plan' ? 'on' : ''}>Plan</a>
         <a href="#fryplanner/accuracy" className={tab === 'accuracy' ? 'on' : ''}>Accuracy Test</a>
+        <HelpTab />
         <a href="#fryplanner/settings" className={'tabgear' + (tab === 'settings' ? ' on' : '')} title="Settings"><Icon name="settings" size={20} /> <span>Settings</span></a>
       </nav>
       <main>

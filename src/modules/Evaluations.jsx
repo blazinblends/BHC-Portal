@@ -1,3 +1,4 @@
+import { HelpTab } from '../Help.jsx'
 import { ask } from '../dialog.jsx'
 // Evaluations module: store scorecards from general-management visits.
 import React, { useEffect, useMemo, useRef, useState } from 'react'
@@ -147,6 +148,7 @@ export default function Evaluations({ me, ref_, route }) {
     <>
       <nav className="tabs">
         {tabs.filter((t) => !t[2]).map(([k, l]) => <a key={k} href={'#eval/' + k} className={k === cur || (cur === 'card' && k === 'list') || (cur === 'emp' && k === 'team') ? 'on' : ''}>{l}</a>)}
+        <HelpTab />
         {role === 'admin' && <a href="#eval/settings" className={'tabgear' + (cur === 'settings' ? ' on' : '')} aria-label="Evaluations settings" title="Settings"><Icon name="settings" size={20} /> <span>Settings</span></a>}
       </nav>
       {gslot && createPortal(<Greeting me={me} roles={[role ? { admin: 'Admin', evaluator: 'Evaluator', viewer: 'Viewer' }[role] : `Store Manager · ${myStore}`]} />, gslot)}

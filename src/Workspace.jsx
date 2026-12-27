@@ -1,3 +1,4 @@
+import { openHelp } from './Help.jsx'
 import { ask } from './dialog.jsx'
 // BHC Workspace: the desktop of modules, the side menu, and who sees which module.
 import React, { useEffect, useState } from 'react'
@@ -127,6 +128,7 @@ function MenuBody({ me, ws, current, onPassword, onClose, side, onCollapse }) {
       {me.is_ws_admin && <a href="#stores" onClick={go} className={current === 'stores' ? 'on' : ''}><Icon name="bag" size={18} /> Stores</a>}
       {me.is_ws_admin && <a href="#integrations" onClick={go} className={current === 'integrations' ? 'on' : ''}><Icon name="refresh" size={18} /> Integrations</a>}
       <button className="drawerbtn" onClick={() => { go(); onPassword() }}><Icon name="lock" size={18} /> Change password</button>
+      <button className="drawerbtn" onClick={() => { go(); openHelp() }}><span className="drawerhelp">?</span> Help</button>
       <div className="drawerfill" />
       <button className="drawerbtn" onClick={() => { location.hash = '#home'; sb.auth.signOut() }}><Icon name="logout" size={18} /> Sign out</button>
     </nav>

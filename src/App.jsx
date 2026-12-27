@@ -1,6 +1,6 @@
 import { ask } from './dialog.jsx'
 import Icon from './Icon.jsx'
-import { HelpButton } from './Help.jsx'
+import { HelpHost, HelpTab } from './Help.jsx'
 import ErrorBoundary from './ErrorBoundary.jsx'
 import React, { useEffect, useState, useCallback } from 'react'
 import { sb, loadRef } from './lib.js'
@@ -126,13 +126,13 @@ export default function App() {
           </div>
         </div>
         <div className="topright">
-        <HelpButton view={view} />
         <div id="greetslot" className="greetslot">
           {view !== 'evaluations' && view !== 'inventory' && <Greeting me={me} roles={view === 'production' ? roles : view === 'finances' ? ['Management'] : view === 'home' && me.is_ws_admin ? ['Master account'] : []} />}
         </div>
         </div>
       </header>
       <Shell me={me} ws={ws} current={view === 'home' ? 'home' : view} onPassword={changePassword}>
+      <HelpHost view={view} />
       <ErrorBoundary k={hash}>
       {view === 'home' && <main><Desktop me={me} ws={ws} /></main>}
       {view === 'workspace' && <main><Access ws={ws} reloadWs={reloadWs} ref_={ref} reloadRef={reloadRef} /></main>}
@@ -148,6 +148,7 @@ export default function App() {
           {tabs.filter((t) => !t[2]).map(([k, label]) => (
             <a key={k} href={'#' + k} className={k === current ? 'on' : ''}>{label}</a>
           ))}
+          <HelpTab />
           {me.is_admin && <a href="#admin" className={'tabgear' + (current === 'admin' ? ' on' : '')} aria-label="Production & Supply settings" title="Settings"><Icon name="settings" size={20} /> <span>Settings</span></a>}
         </nav>
         {ro && <div className="viewbar"><Icon name="eye" /> View only — you can see everything, but changes are made by Production &amp; Supply management.</div>}

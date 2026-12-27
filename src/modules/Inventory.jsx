@@ -1,5 +1,6 @@
 // Store Inventory: each store counts the vendors it will order from today; the order is PAR − on hand
 // (rounded up), or the quantity typed in Actual order. Same system as the "BHC – Admin & History" Google Sheets.
+import { HelpTab } from '../Help.jsx'
 import { ask } from '../dialog.jsx'
 import React, { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -61,6 +62,7 @@ export default function Inventory({ me, ref_, route }) {
     <>
       <nav className="tabs">
         {tabs.filter((t) => !t[2]).map(([k, l]) => <a key={k} href={'#inv/' + k} className={k === cur ? 'on' : ''}>{l}</a>)}
+        <HelpTab />
         {isAdmin && <a href="#inv/settings" className={'tabgear' + (cur === 'settings' ? ' on' : '')} aria-label="Store Inventory settings" title="Settings"><Icon name="settings" size={20} /> <span>Settings</span></a>}
       </nav>
       {gslot && createPortal(<Greeting me={me} roles={[{ admin: 'Admin', viewer: 'Viewer' }[role] || `Store Manager · ${myStore}`]} />, gslot)}
