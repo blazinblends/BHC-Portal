@@ -937,7 +937,7 @@ function Goals({ data, cfg, setCfg, stores, from, to, goal, reload, isMaster }) 
   const goalFor = (k, m) => { const g = goal(k, m); return g != null && m === 'sales_month' ? g * share : g }
   return (
     <section>
-      <Card title="Business Goals" sub={`The targets each store is measured against.${isMaster ? '' : ' Only the master account changes them.'}`} right={isMaster ? <a className="small cardlink" href="#fin/settings">Change in Settings</a> : null}>
+      <Card title="Business Goals" sub={`The targets each store is measured against.${isMaster ? ' Change them in Settings.' : ' Only the master account changes them.'}`}>
         <div className="scroll"><table className="grid pltable fintable">
           <thead><tr><th className="left">Goal</th><th>All stores</th>{stores.map((s) => <th key={s.code}>{s.code}</th>)}</tr></thead>
           <tbody>{GOALS.map(([m, label, unit, dir]) => (
