@@ -59,6 +59,15 @@ const GOALS = [
 
 const m0 = (v) => money(v, 0)
 const pct = (v, d = 1) => (v == null || !isFinite(v) ? '—' : v.toFixed(d) + '%')
+// the cards' % / $ switch (P&L Report, Sales, Labor, Food Cost, Cost Summary): one setting, remembered on this device
+function useBig() {
+  const [big, setBigRaw] = useState(() => { try { return localStorage.getItem('fin.cardsBig') || 'pct' } catch { return 'pct' } })
+  useEffect(() => { const f = () => { try { setBigRaw(localStorage.getItem('fin.cardsBig') || 'pct') } catch {} }; addEventListener('finbig', f); return () => removeEventListener('finbig', f) }, [])
+  const setBig = (v) => { setBigRaw(v); try { localStorage.setItem('fin.cardsBig', v) } catch {} dispatchEvent(new Event('finbig')) }
+  const two = (p, d, extra = '') => (big === 'pct' ? [p == null ? '—' : pct(p), d + extra] : [d, (p == null ? '—' : pct(p)) + extra])
+  const bar = <div className="fincardbar finbigbar"><div className="seg" role="group" aria-label="Show big">{[['pct', '%'], ['usd', '$']].map(([k, l]) => <button key={k} className={big === k ? 'on' : ''} onClick={() => setBig(k)} title={k === 'pct' ? 'Percentages big' : 'Dollars big'}>{l}</button>)}</div></div>
+  return [big, setBig, two, bar]
+}
 // a goal: whole numbers without decimals, 21.5 as 21.5%
 const pctG = (v) => (v == null ? '—' : (Number.isInteger(v) ? v : v.toFixed(1)) + '%')
 const share = (a, b) => (b > 0 ? (100 * a) / b : null)
@@ -347,9 +356,7 @@ function PL({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal })
   const has = T.nExp > 0
   const g = (m) => goal(store, m)
   // the cards show the % big and the dollars small, or the other way round (Net sales is always in dollars)
-  const [big, setBigRaw] = useState(() => { try { return localStorage.getItem('fin.cardsBig') || 'pct' } catch { return 'pct' } })
-  const setBig = (v) => { setBigRaw(v); try { localStorage.setItem('fin.cardsBig', v) } catch {} }
-  const two = (p, d, extra = '') => (big === 'pct' ? [pct(p), d + extra] : [d, pct(p) + extra])
+  const [big, , two, bigBar] = useBig()
   const line = (label, cur, prev, opts = {}) => ({ label, cur, prev, ...opts })
   const L = [
     { head: 'Sales' },
@@ -382,7 +389,7 @@ function PL({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal })
   ])
   return (
     <section>
-      <div className="fincardbar finbigbar"><div className="seg" role="group" aria-label="Show big">{[['pct', '%'], ['usd', '$']].map(([k, l]) => <button key={k} className={big === k ? 'on' : ''} onClick={() => setBig(k)} title={k === 'pct' ? 'Percentages big' : 'Dollars big'}>{l}</button>)}</div></div>
+      {bigBar}
       <div className="plstats plstats3">
         <Stat main label="Net sales" value={m0(T.rev)} note={`${m0(T.sales)} gross · ${m0(T.fee)} app commission`} />
         {(() => { const [v, n] = two(T.totalPct, m0(T.totalExp)); return <Stat tone="dark" label="Total cost" value={has ? v : '—'} note={has ? n : 'needs expenses'} /> })()}
@@ -446,6 +453,7 @@ function expenseLines(t, cfg) {
 function Expenses({ data, cfg, store, from, to, pFrom, pTo }) {
   const [by, setBy] = useState('cat')
   const [open, setOpen] = useState({})
+  const [, , two, bigBar] = useBig()
   const T = totals(data, from, to, store, cfg.burden), P = totals(data, pFrom, pTo, store, cfg.burden)
   const cur = expenseLines(T, cfg), prev = expenseLines(P, cfg)
   const inStore = (l) => l.group !== 'Production (not in store P&L)'
@@ -465,13 +473,14 @@ function Expenses({ data, cfg, store, from, to, pFrom, pTo }) {
   const tog = (k) => setOpen((o) => ({ ...o, [k]: !o[k] }))
   return (
     <section>
+      {bigBar}
       <div className="plstats plstats3">
         <Stat main label="Net sales" value={m0(T.rev)} note={`${m0(T.sales)} gross − ${m0(T.fee)} app commission`} />
-        <Stat tone="dark" label="Total expenses" value={m0(total)} note={`${pct(share(total, T.rev))} of net sales · ${changeNote(total, ptotal)}`} />
-        <Stat tone={T.rev - total >= 0 ? 'green' : 'loss'} label={T.rev - total >= 0 ? 'Profit' : 'Loss'} value={m0(Math.abs(T.rev - total))} note={`${pct(share(T.rev - total, T.rev))} of net sales`} />
+        {(() => { const [v, n] = two(share(total, T.rev), m0(total), ` · ${changeNote(total, ptotal)}`); return <Stat tone="dark" label="Total expenses" value={v} note={n} /> })()}
+        {(() => { const [v, n] = two(share(T.rev - total, T.rev), (T.rev - total < 0 ? '-' : '') + m0(Math.abs(T.rev - total))); return <Stat tone={T.rev - total >= 0 ? 'green' : 'loss'} label={T.rev - total >= 0 ? 'Profit' : 'Loss'} value={v} note={n} /> })()}
       </div>
       <div className="plstats plstats5">
-        {['Food cost', 'Labor', 'Other expenses'].map((g) => { const v = cur.filter((l) => l.group === g).reduce((a, l) => a + l.a, 0); return <Stat key={g} label={g} value={pct(share(v, T.rev))} note={m0(v)} /> })}
+        {['Food cost', 'Labor', 'Other expenses'].map((g) => { const v = cur.filter((l) => l.group === g).reduce((a, l) => a + l.a, 0); const [a, b] = two(share(v, T.rev), m0(v)); return <Stat key={g} label={g} value={a} note={b} /> })}
       </div>
       <Card title="Cost Summary" sub={`${rangeLabel(from, to)} · tap a line to see ${by === 'cat' ? 'the suppliers' : 'the categories'}`}>
         <div className="finexpby"><div className="seg">{[['cat', 'By category'], ['sup', 'By supplier']].map(([k, l]) => <button key={k} className={by === k ? 'on' : ''} onClick={() => { setBy(k); setOpen({}) }}>{l}</button>)}</div></div>
@@ -509,6 +518,7 @@ function Expenses({ data, cfg, store, from, to, pFrom, pTo }) {
 }
 
 function Sales({ data, cfg, store, stores, from, to, pFrom, pTo, lyFrom, lyTo, goal }) {
+  const [, , two, bigBar] = useBig()
   const [tipEl, setTip] = useTip()
   const [vals, setVals] = useState(false)
   const T = totals(data, from, to, store, cfg.burden), P = totals(data, pFrom, pTo, store, cfg.burden), LY = totals(data, lyFrom, lyTo, store, cfg.burden)
@@ -520,9 +530,10 @@ function Sales({ data, cfg, store, stores, from, to, pFrom, pTo, lyFrom, lyTo, g
   const wdRows = [...(store === 'all' ? stores.filter((s) => per.some((x) => x.s.code === s.code)) : stores.filter((s) => s.code === store)).map((s) => ({ k: s.code, label: `${s.code} · ${s.name}`, v: wd(s.code) })), ...(store === 'all' ? [{ k: 'all', label: 'All stores', v: wd('all'), bold: true }] : [])]
   return (
     <section>
+      {bigBar}
       <div className="plstats plstats3">
         <Stat label="Net sales (Toast)" value={m0(T.sales)} note={changeNote(T.sales, P.sales)} />
-        <Stat tone="dark" label="Delivery apps commission" value={m0(T.fee)} note={`${cfg.feePct}% of ${m0(T.third)} app sales`} />
+        {(() => { const [v, n] = two(share(T.fee, T.sales), m0(T.fee), ` · ${cfg.feePct}% of ${m0(T.third)} app sales`); return <Stat tone="dark" label="Delivery apps commission" value={v} note={n} /> })()}
         <Stat main label="Net sales after fees" value={m0(T.rev)} note={mgPeriod != null ? `goal ${m0(mgPeriod)} for these days · ${changeNote(T.rev, P.rev)}` : changeNote(T.rev, P.rev)} />
       </div>
       <div className="plstats plstats3">
@@ -562,6 +573,7 @@ function Sales({ data, cfg, store, stores, from, to, pFrom, pTo, lyFrom, lyTo, g
 
 /* ── Labor ────────────────────────────────────────── */
 function Labor({ data, cfg, store, stores, from, to, pFrom, pTo, goal }) {
+  const [, , two, bigBar] = useBig()
   const [tipEl, setTip] = useTip()
   const T = totals(data, from, to, store, cfg.burden), P = totals(data, pFrom, pTo, store, cfg.burden)
   const g = goal(store, 'labor_pct')
@@ -569,8 +581,9 @@ function Labor({ data, cfg, store, stores, from, to, pFrom, pTo, goal }) {
   const per = stores.map((s) => ({ s, t: totals(data, from, to, s.code, cfg.burden), p: totals(data, pFrom, pTo, s.code, cfg.burden) })).filter((x) => x.t.sales > 0 || x.t.wages > 0)
   return (
     <section>
+      {bigBar}
       <div className="plstats">
-        <Stat main label="Labor %" value={pct(T.laborPct)} note={P.laborPct != null ? `${(T.laborPct - P.laborPct) > 0 ? '+' : ''}${(T.laborPct - P.laborPct).toFixed(1)} pts vs previous period` : 'no data for the previous period'} />
+        {(() => { const [v, n] = two(T.laborPct, m0(T.labor), ' · ' + (P.laborPct != null ? `${(T.laborPct - P.laborPct) > 0 ? '+' : ''}${(T.laborPct - P.laborPct).toFixed(1)} pts vs previous period` : 'no data for the previous period')); return <Stat main label="Labor" value={v} note={n} /> })()}
         <Stat label="Labor cost" value={m0(T.labor)} note={changeNote(T.labor, P.labor)} />
         <Stat label="Hours" value={Math.round(T.hours).toLocaleString('en-US')} note={changeNote(T.hours, P.hours)} />
         <Stat label="Sales per labor hour" value={money(T.splh)} note={changeNote(T.splh, P.splh)} />
@@ -598,6 +611,7 @@ function Labor({ data, cfg, store, stores, from, to, pFrom, pTo, goal }) {
 /* ── Food Cost (purchases & expenses) ─────────────── */
 const blank = () => ({ spent_on: todayCT(), store_code: '', vendor: '', category: 'food', amount: '', invoice_no: '', note: '' })
 function Food({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal, reload, me, canEdit }) {
+  const [, , two, bigBar] = useBig()
   const [form, setForm] = useState(null)
   const [busy, setBusy] = useState(false)
   const [q, setQ] = useState('')
@@ -642,10 +656,11 @@ function Food({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal,
           <label className="finwide">Note<input value={form.note} onChange={set('note')} placeholder="optional" /></label>
         </div>
       </Card>}
+      {bigBar}
       <div className="plstats">
-        <Stat main label="Food cost %" value={T.nExp ? pct(T.foodPct) : '—'} note={T.nExp ? `${m0(T.cogs)} cost of goods${goal(store, 'food_pct') != null ? ` · goal ${pctG(goal(store, 'food_pct'))}` : ''}` : 'no purchases yet'} />
+        {(() => { const [v, n] = two(T.foodPct, m0(T.cogs), goal(store, 'food_pct') != null ? ` · goal ${pctG(goal(store, 'food_pct'))}` : ''); return <Stat main label="Food cost" value={T.nExp ? v : '—'} note={T.nExp ? n : 'no purchases yet'} /> })()}
         <Stat label="Cost of goods" value={m0(T.cogs)} note={changeNote(T.cogs, P.cogs)} />
-        <Stat label="Operating expenses" value={m0(T.opex)} note={`${pct(T.opexPct)} of sales`} />
+        {(() => { const [v, n] = two(T.opexPct, m0(T.opex)); return <Stat label="Operating expenses" value={v} note={n} /> })()}
         <Stat label="Production & equipment" value={m0(T.outside)} note="not in the store P&L" />
       </div>
       <Card title="Cost by Category" sub={`${store === 'all' ? 'All stores' : storeName(store) + ' · own costs + its share of company costs'} · ${rangeLabel(from, to)}`}>
