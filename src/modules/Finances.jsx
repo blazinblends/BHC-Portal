@@ -573,7 +573,7 @@ function Labor({ data, cfg, store, stores, from, to, pFrom, pTo, goal }) {
         <Stat label="Hours" value={Math.round(T.hours).toLocaleString('en-US')} note={changeNote(T.hours, P.hours)} />
         <Stat label="Sales per labor hour" value={money(T.splh)} note={changeNote(T.splh, P.splh)} />
       </div>
-      <Card title="Labor % Trend" sub={`${series.byWeek ? 'Week by week' : 'Day by day'} · labor cost as % of net sales${g != null ? ` · goal ${pct(g, 0)}` : ''}`}>
+      <Card title="Labor % Trend" sub={`${series.byWeek ? 'Week by week' : 'Day by day'} · labor cost as % of net sales${g != null ? ` · goal ${pctG(g)}` : ''}`}>
         <div className="finchart"><Lines labels={series.pts.map((p) => p.label)} longs={series.pts.map((p) => p.long)} series={[{ name: 'Labor %', color: '#e30b0b', v: series.pts.map((p) => p.v) }]} goal={g} fmt={(v) => pct(v)} onTip={setTip} /></div>
       </Card>
       <Card title="Labor by Store" sub={`${rangeLabel(from, to)} · payroll taxes & benefits ${cfg.burden}%`}>
