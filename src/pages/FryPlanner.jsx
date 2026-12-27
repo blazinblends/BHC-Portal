@@ -1,5 +1,5 @@
 // Fry Planner (master only, test): how much chicken and fries to drop, and when, per store and hour
-import { HelpTab } from '../Help.jsx'
+import { HelpTab, Tip } from '../Help.jsx'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { sb, check } from '../lib.js'
 import { replay, nextDrop, liveFactor, demand, simulateDay } from './fryLogic.js'
@@ -297,6 +297,58 @@ function DropCard({ title, sub, list, unit, maxNote, basket }) {
   )
 }
 
+// Settings: one line on what each parameter does (the ? next to it)
+const FRY_TIPS = {
+ "chicken_cook": "Minutes the chicken takes in the fryer.",
+ "handling": "Minutes from the fryer to the warmer: draining and carrying the batch.",
+ "chicken_hold": "Longest a piece may stay in the warmer. After that it is thrown away.",
+ "chicken_min": "The smallest batch the station will ask for.",
+ "chicken_fryers": "How many fryers cook chicken.",
+ "chicken_baskets": "Baskets in each chicken fryer.",
+ "chicken_max": "Pieces that fit in one basket. With fryers and baskets, it sets the biggest drop.",
+ "confirm_grace": "If the cook drops a batch and doesn’t tap Cooked, after these minutes the station counts it in the warmer anyway.",
+ "fries_cook": "Minutes the fries take in the fryer.",
+ "fries_hold": "Longest fries may stay in the warmer before they are thrown away.",
+ "fries_overlap": "How much of a drop’s hold time the next drop overlaps it, so fresh fries are ready before the old ones run out.",
+ "fries_trigger": "A new drop of fries is asked for when this % of the current one is sold.",
+ "fries_min": "The smallest drop of fries the station will ask for.",
+ "fries_fryers": "How many fryers cook fries.",
+ "fries_baskets": "Baskets in each fries fryer.",
+ "fries_per_basket": "Portions of fries in one basket.",
+ "v2_weeks": "The forecast uses the same weekday of this many past weeks.",
+ "v2_halflife": "Older weeks count less: every this many weeks a week counts half as much.",
+ "v2_big": "A big order (catering) counts in full up to this many pieces, so one order doesn’t inflate the forecast.",
+ "v2_big_pct": "Above that size, only this % of the extra pieces counts in the forecast.",
+ "v2_smooth": "Spreads each past sale over this many minutes before and after, for a smoother forecast curve.",
+ "v2_cover": "Each batch is sized to cover the expected sales for this many minutes after it is ready.",
+ "v2_gap": "The station never asks for two drops closer than this.",
+ "v2_slots": "Most batches allowed in the warmer at the same time.",
+ "v2_phi": "How much sales jump around the forecast. Higher: more safety chicken is kept ready.",
+ "v2_surge_win": "Minutes of recent orders the surge looks at.",
+ "v2_surge_trig": "The surge turns on when orders in that window are this many times what the forecast expected. It counts orders, not pieces.",
+ "v2_surge_str": "How much of the extra demand is added to the plan while the surge is on.",
+ "v2_surge_cap": "The plan can go up to this many times the forecast, at most.",
+ "v2_surge_ahead": "Minutes ahead that the raised plan covers.",
+ "v2_surge_stay": "The surge stays on this long after orders slow down, so it doesn’t switch on and off.",
+ "v2_cto_below": "When fewer orders than this are expected per hour, chicken is cooked to order instead of kept in the warmer.",
+ "chicken_overlap": "Current engine: how much of a batch’s hold time the next batch overlaps it.",
+ "chicken_before": "Current engine: a new batch is asked for this many minutes before the one in the warmer expires.",
+ "chicken_trigger": "Current engine: a new batch is asked for when this % of the one in the warmer is sold.",
+ "drop_gap": "Current engine: the station never asks for two drops closer than this.",
+ "live_window": "Current engine: minutes of recent sales it compares with the forecast.",
+ "live_warmup": "Current engine: it doesn’t adjust until this long after opening.",
+ "live_up": "Current engine: when selling above the forecast, the plan follows this % of the difference.",
+ "live_down": "Current engine: when selling below the forecast, the plan follows this % of the difference.",
+ "live_floor": "Current engine: the adjusted plan never goes below this % of the forecast.",
+ "live_cap": "Current engine: the adjusted plan never goes above this % of the forecast.",
+ "live_min_expected": "Current engine: it only adjusts once the forecast expected at least this many pieces so far.",
+ "fc_w1": "Current engine forecast: how much last week counts.",
+ "fc_w2": "Current engine forecast: how much 2 weeks ago counts.",
+ "fc_w3": "Current engine forecast: how much 3 weeks ago counts.",
+ "fc_w4": "Current engine forecast: how much 4 weeks ago counts.",
+ "fc_ly": "Current engine forecast: how much the same day last year counts, in %."
+}
+
 function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
   const [c, setC] = useState(cfg)
   const [sold, setSold] = useState(null)
@@ -368,7 +420,7 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
     const hours = { ...(s.hours || {}), [day]: { ...(s.hours?.[day] || {}), [k]: v } }
     try { check(await sb.from('stores').update({ hours }).eq('code', code)); await reloadRef() } catch (e) { setM({ err: e.message }) }
   }
-  const field = (k, label, unit) => <label>{label}<span className="unitin"><input type="number" min="0" step="any" value={c[k] ?? ''} onChange={(e) => setC({ ...c, [k]: e.target.value })} />{unit && <i>{unit}</i>}</span></label>
+  const field = (k, label, unit) => <label>{label}<Tip text={FRY_TIPS[k]} /><span className="unitin"><input type="number" min="0" step="any" value={c[k] ?? ''} onChange={(e) => setC({ ...c, [k]: e.target.value })} />{unit && <i>{unit}</i>}</span></label>
   const cad = (h, o) => Math.max(1, Number(h) * (1 - Number(o) / 100))
   const num = (n, k) => Number(val(n, k)) || 0
   const step = (n, k, d) => setVal(n, k, Math.max(0, num(n, k) + d))
@@ -400,7 +452,7 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
       {m && <p className={m.err ? 'error' : 'ok'}>{m.err || m.ok}</p>}
       <h3 className="sethead">1 · How the station decides</h3>
       <div className="plcard">
-        <div className="plcardhead"><div><h3>Chicken engine</h3><span className="muted small">Which engine tells the cook when and how much chicken to drop. Fries always use the current engine.</span></div></div>
+        <div className="plcardhead"><div><h3>Chicken engine<Tip text="The engine that tells the cook when and how much chicken to drop. The new engine plans from the forecast and a safety buffer; the current one replaces batches as they sell." /></h3><span className="muted small">Which engine tells the cook when and how much chicken to drop. Fries always use the current engine.</span></div></div>
         <div className="detailsbody">
           <div className="enginepick">
             {[['off', 'Current engine only', 'Drops when the warmer is running low against the hourly forecast and today\'s sales.'],
@@ -414,7 +466,7 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
       </div>
 
       <div className="plcard">
-        <div className="plcardhead"><div><h3>Safety buffer <span className="tag beta">new engine</span></h3><span className="muted small">Extra chicken kept ready for sales above the forecast. More buffer: fewer customers wait, more chicken thrown away.</span></div></div>
+        <div className="plcardhead"><div><h3>Safety buffer<Tip text="Extra chicken kept ready above the forecast. More buffer: fewer customers wait, more chicken thrown away. Less buffer: the opposite." /> <span className="tag beta">new engine</span></h3><span className="muted small">Extra chicken kept ready for sales above the forecast. More buffer: fewer customers wait, more chicken thrown away.</span></div></div>
         <div className="detailsbody">
           <div className="knob">
             <span className="knobend">Less waste</span>
@@ -445,7 +497,7 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
             {field('chicken_hold', 'Max hold time', 'min')}{field('chicken_min', 'Smallest drop', 'pcs')}
             {field('chicken_fryers', 'Fryers', '')}{field('chicken_baskets', 'Baskets per fryer', '')}
             {field('chicken_max', 'Pieces per basket', 'pcs')}{field('confirm_grace', 'Cooked not tapped: in the warmer after', 'min')}
-            <label className="chk"><input type="checkbox" checked={c.chicken_skip_small !== false} onChange={(e) => setC({ ...c, chicken_skip_small: e.target.checked })} /> Skip drops below the smallest (off: round up)</label>
+            <label className="chk"><input type="checkbox" checked={c.chicken_skip_small !== false} onChange={(e) => setC({ ...c, chicken_skip_small: e.target.checked })} /> Skip drops below the smallest (off: round up)<Tip text="On: when the station would ask for fewer pieces than the smallest drop, it waits. Off: it rounds up to the smallest drop." /></label>
           </div>
           <p className="muted small">Chicken is ready {Number(c.chicken_cook || 0) + Number(c.handling || 0)} min after the drop and thrown away {c.chicken_hold} min after that. Biggest drop: {Number(c.chicken_fryers || 1) * Number(c.chicken_baskets || 2) * Number(c.chicken_max || 0) || '—'} pcs.</p></div>
         </div>
@@ -477,7 +529,7 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
           </div>
           <p className="muted small">The engine looks at the warmer when a drop made now would be ready. If it would hold less than the sales of the next {c2.cover} min plus the buffer, it asks for a drop. Defaults: {V2_DEFAULTS.weeks} weeks · {V2_DEFAULTS.halflife} · {V2_DEFAULTS.big} pcs + {V2_DEFAULTS.bigPct}% · ±{V2_DEFAULTS.smooth} min · {V2_DEFAULTS.cover} min · {V2_DEFAULTS.gap} min · {V2_DEFAULTS.slots} batches · {V2_DEFAULTS.phi}.</p>
           <h4 className="itemgroup">Surge adjustment</h4>
-          <label className="chk"><input type="checkbox" checked={c.v2_surge !== false} onChange={(e) => setC({ ...c, v2_surge: e.target.checked })} /> On: raise the forecast when orders run far above it</label>
+          <label className="chk"><input type="checkbox" checked={c.v2_surge !== false} onChange={(e) => setC({ ...c, v2_surge: e.target.checked })} /> On: raise the forecast when orders run far above it<Tip text="Surge: when orders come in much faster than the forecast, the plan goes up for a while. It counts orders, not pieces, so one big order doesn't set it off." /></label>
           <div className="detailgrid">
             {field('v2_surge_win', 'Window it looks at', 'min')}{field('v2_surge_trig', 'Trigger: orders vs expected', '×')}
             {field('v2_surge_str', 'Correction strength', '% of the excess')}{field('v2_surge_cap', 'Max correction', '×')}

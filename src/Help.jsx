@@ -154,3 +154,14 @@ export function HelpHost({ view }) {
     </div>}
   </>
 }
+
+// a "?" next to a setting: tap it for one or two lines on what the setting does
+export function Tip({ text }) {
+  const [open, setOpen] = useState(false)
+  useEffect(() => { if (!open) return; const c = () => setOpen(false); const t = setTimeout(() => addEventListener('click', c), 0); return () => { clearTimeout(t); removeEventListener('click', c) } }, [open])
+  if (!text) return null
+  return <span className="tipwrap">
+    <button type="button" className="tipbtn" aria-label="What is this?" aria-expanded={open} onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen(!open) }}>?</button>
+    {open && <span className="tipbox" role="tooltip" onClick={(e) => { e.preventDefault(); e.stopPropagation() }}>{text}</span>}
+  </span>
+}

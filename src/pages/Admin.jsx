@@ -1,3 +1,4 @@
+import { Tip } from '../Help.jsx'
 import Icon from '../Icon.jsx'
 import React, { useEffect, useState } from 'react'
 import { sb, check, fmt } from '../lib.js'
@@ -43,7 +44,7 @@ function Pars({ ref_, reloadRef }) {
   }
   return (
     <div className="plcard">
-      <div className="plcardhead"><div><h3>Store PARs</h3><span className="small">How much of each product every store should keep</span></div></div>
+      <div className="plcardhead"><div><h3>Store PARs<Tip text="How much of each product every store should keep. New orders suggest the PAR minus what the store has." /></h3><span className="small">How much of each product every store should keep</span></div></div>
       <div className="scroll">
         <table className="grid pltable matrix">
           <thead><tr><th className="left">Product</th>{stores.map((s) => <th key={s.code} title={s.name}>{s.code}</th>)}</tr></thead>
@@ -82,7 +83,7 @@ function Products({ ref_, reloadRef }) {
     <div className="plcard">
       <div className="plcardhead"><div><h3>Products</h3><span className="small">Spices and sauces the stores order</span></div></div>
       <div className="scroll"><table className="grid pltable">
-        <thead><tr><th>#</th><th className="left">Product</th><th>Category</th><th>Unit</th><th>Production PAR</th><th>Active</th></tr></thead>
+        <thead><tr><th>#</th><th className="left">Product</th><th>Category</th><th>Unit</th><th>Production PAR<Tip text="How much of this product Production should keep ready on the shelf. The Production List makes what is missing." /></th><th>Active<Tip text="Off: the stores can no longer order it. Its history stays." /></th></tr></thead>
         <tbody>
           {rows.map((r, i) => (
             <tr key={r.id || 'n' + i}>
@@ -129,7 +130,7 @@ function SupplyItems() {
     <div className="plcard">
       <div className="plcardhead"><div><h3>Supply Items</h3><span className="small">Products Blazin’ Hot Chicken buys and distributes to the stores. Turn one off to hide it without losing its history.</span></div></div>
       <div className="scroll"><table className="grid pltable">
-        <thead><tr><th>#</th><th className="left">Product</th><th>Category</th><th>Unit</th><th>Pack</th><th>Active</th></tr></thead>
+        <thead><tr><th>#</th><th className="left">Product</th><th>Category</th><th>Unit</th><th>Pack<Tip text="How many units come in one pack from the supplier." /></th><th>Active<Tip text="Off: it is hidden when ordering. Its history stays." /></th></tr></thead>
         <tbody>
           {rows.map((r, i) => (
             <tr key={r.id || 'n' + i}>
