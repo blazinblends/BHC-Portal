@@ -1330,3 +1330,10 @@ th .tipbox { font-weight: 500; }
 .taskstores { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 4px; }
 .taskstores .chk { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
 .flabel { display: block; font-weight: 700; font-size: 14px; }
+.taskpick { padding: 4px 0 0; }
+.taskpicknote { display: block; margin-top: 4px; }
+.finpickspecial { border-bottom: 1px solid var(--line); }
+.taskdays { flex-wrap: wrap; margin-top: 4px; }
+.taskdays button { min-width: 46px; }
+.taskmonth button { min-width: 38px; }
+.taskmonth .tasklast { min-width: 80px; }
