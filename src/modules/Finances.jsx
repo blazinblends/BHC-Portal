@@ -58,6 +58,8 @@ const GOALS = [
 
 const m0 = (v) => money(v, 0)
 const pct = (v, d = 1) => (v == null || !isFinite(v) ? '—' : v.toFixed(d) + '%')
+// a goal: whole numbers without decimals, 21.5 as 21.5%
+const pctG = (v) => (v == null ? '—' : (Number.isInteger(v) ? v : v.toFixed(1)) + '%')
 const share = (a, b) => (b > 0 ? (100 * a) / b : null)
 const delta = (cur, prev) => (prev > 0 && cur != null ? (100 * (cur - prev)) / prev : null)
 
@@ -385,9 +387,9 @@ function PL({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal })
         {(() => { const [v, n] = two(T.profitPct, (T.profit < 0 ? '-' : '') + m0(Math.abs(T.profit)), ` · ${changeNote(T.profit, P.profit)}`); return <Stat tone={T.profit >= 0 ? 'green' : 'loss'} label={T.profit >= 0 ? 'Profit' : 'Loss'} value={has ? v : '—'} note={has ? n : 'needs expenses'} /> })()}
       </div>
       <div className="plstats plstats4">
-        {(() => { const [v, n] = two(T.foodPct, m0(T.cogs), g('food_pct') != null ? ` · goal ${pct(g('food_pct'), 0)}` : ''); return <Stat label="Food cost" value={has ? v : '—'} note={has ? n : 'no purchases yet'} bad={has && g('food_pct') != null && T.foodPct > g('food_pct')} /> })()}
-        {(() => { const [v, n] = two(T.laborPct, m0(T.labor), g('labor_pct') != null ? ` · goal ${pct(g('labor_pct'), 0)}` : ''); return <Stat label="Labor" value={v} note={n} bad={g('labor_pct') != null && T.laborPct > g('labor_pct')} /> })()}
-        {(() => { const [v, n] = two(T.primePct, m0(T.prime), g('prime_pct') != null ? ` · goal ${pct(g('prime_pct'), 0)}` : ''); return <Stat label="Prime cost" value={has ? v : '—'} note={has ? n : 'needs food cost'} bad={has && g('prime_pct') != null && T.primePct > g('prime_pct')} /> })()}
+        {(() => { const [v, n] = two(T.foodPct, m0(T.cogs), g('food_pct') != null ? ` · goal ${pctG(g('food_pct'))}` : ''); return <Stat label="Food cost" value={has ? v : '—'} note={has ? n : 'no purchases yet'} bad={has && g('food_pct') != null && T.foodPct > g('food_pct')} /> })()}
+        {(() => { const [v, n] = two(T.laborPct, m0(T.labor), g('labor_pct') != null ? ` · goal ${pctG(g('labor_pct'))}` : ''); return <Stat label="Labor" value={v} note={n} bad={g('labor_pct') != null && T.laborPct > g('labor_pct')} /> })()}
+        {(() => { const [v, n] = two(T.primePct, m0(T.prime), g('prime_pct') != null ? ` · goal ${pctG(g('prime_pct'))}` : ''); return <Stat label="Prime cost" value={has ? v : '—'} note={has ? n : 'needs food cost'} bad={has && g('prime_pct') != null && T.primePct > g('prime_pct')} /> })()}
         {(() => { const [v, n] = two(T.opexPct, m0(T.opex)); return <Stat label="Other expenses" value={has ? v : '—'} note={has ? n : 'needs expenses'} /> })()}
       </div>
       {(() => {   // Toast days still missing in this period → the % are not final
@@ -639,7 +641,7 @@ function Food({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal,
         </div>
       </Card>}
       <div className="plstats">
-        <Stat main label="Food cost %" value={T.nExp ? pct(T.foodPct) : '—'} note={T.nExp ? `${m0(T.cogs)} cost of goods${goal(store, 'food_pct') != null ? ` · goal ${pct(goal(store, 'food_pct'), 0)}` : ''}` : 'no purchases yet'} />
+        <Stat main label="Food cost %" value={T.nExp ? pct(T.foodPct) : '—'} note={T.nExp ? `${m0(T.cogs)} cost of goods${goal(store, 'food_pct') != null ? ` · goal ${pctG(goal(store, 'food_pct'))}` : ''}` : 'no purchases yet'} />
         <Stat label="Cost of goods" value={m0(T.cogs)} note={changeNote(T.cogs, P.cogs)} />
         <Stat label="Operating expenses" value={m0(T.opex)} note={`${pct(T.opexPct)} of sales`} />
         <Stat label="Production & equipment" value={m0(T.outside)} note="not in the store P&L" />
