@@ -5,9 +5,11 @@ import React, { useEffect, useState } from 'react'
 import { ask } from '../dialog.jsx'
 import { sb, check } from '../lib.js'
 import { HelpTab } from '../Help.jsx'
+import { MODULE_ROLES } from '../Workspace.jsx'
 
 export const TASK_MODULES = [['production', 'Production & Supply'], ['inventory', 'Store Inventory'], ['evaluations', 'Evaluations'], ['finances', 'Finances']]
 const modName = (k) => TASK_MODULES.find((m) => m[0] === k)?.[1] || k
+const roleLabel = (m, r) => MODULE_ROLES[m]?.find((x) => x[0] === r)?.[1] || r
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 const TZ = 'America/Chicago'
 const todayCT = () => new Date().toLocaleDateString('en-CA', { timeZone: TZ })
@@ -76,24 +78,23 @@ function MyTasks({ list, onMark }) {
     </section>)
 }
 
-const blankDef = (module) => ({ module, title: '', details: '', assignee: 'store_managers', stores: null, freq: 'weekly', weekday: 1, monthday: 1, due_on: todayCT(), active: true })
+const blankDef = (module) => ({ module, title: '', details: '', role: 'store', people: null, stores: null, freq: 'weekly', weekday: 1, monthday: 1, due_on: todayCT(), active: true })
 
 function Manage({ can, reload, tick, onMark }) {
   const [defs, setDefs] = useState(null)
   const [items, setItems] = useState([])
-  const [people, setPeople] = useState([])
+  const [roles, setRoles] = useState([])
   const [stores, setStores] = useState([])
-  const [mod, setMod] = useState('all')
   const [form, setForm] = useState(null)
   const [open, setOpen] = useState(null)
   useEffect(() => {
-    Promise.all([sb.from('task_defs').select('*').order('module').order('title'), sb.rpc('task_items', { p_only_me: false }), sb.rpc('task_people'), sb.from('stores').select('code,name').eq('active', true).order('sort').order('code')])
-      .then(([d, i, p, s]) => { setDefs((d.data || []).filter((x) => can.includes(x.module))); setItems(i.data || []); setPeople(p.data || []); setStores(s.data || []) })
+    Promise.all([sb.from('task_defs').select('*').order('module').order('title'), sb.rpc('task_items', { p_only_me: false }), sb.rpc('task_roles'), sb.from('stores').select('code,name').eq('active', true).order('sort').order('code')])
+      .then(([d, i, p, s]) => { setDefs((d.data || []).filter((x) => can.includes(x.module))); setItems(i.data || []); setRoles(p.data || []); setStores(s.data || []) })
   }, [tick, can.join()])
   if (!defs) return <p className="muted">Loading…</p>
-  const who = (d) => d.assignee === 'store_managers' ? 'Store managers' : people.find((p) => p.email === d.assignee)?.name || d.assignee
-  const storesText = (d) => !d.stores ? (d.assignee === 'store_managers' ? 'every store' : '') : d.stores.length === stores.length ? 'every store' : d.stores.length === 1 ? stores.find((s) => s.code === d.stores[0])?.name || d.stores[0] : `${d.stores.length} stores`
-  const list = defs.filter((d) => mod === 'all' || d.module === mod)
+  const nameOf = (e) => roles.find((p) => p.email === e)?.name || e
+  const who = (d) => `${roleLabel(d.module, d.role)}${d.people ? `: ${d.people.map(nameOf).join(', ')}` : ''}`
+  const storesText = (d) => !d.stores ? (d.role === 'store' ? 'every store' : '') : d.stores.length === stores.length ? 'every store' : d.stores.length === 1 ? stores.find((s) => s.code === d.stores[0])?.name || d.stores[0] : `${d.stores.length} stores`
   async function toggle(d) {
     try { check(await sb.from('task_defs').update({ active: !d.active, updated_at: new Date().toISOString() }).eq('id', d.id)); reload() } catch (e) { ask.alert(e.message) }
   }
@@ -103,10 +104,12 @@ function Manage({ can, reload, tick, onMark }) {
   }
   return (
     <section>
-      <div className="fintopbar"><button className="primary" onClick={() => setForm(blankDef(mod === 'all' ? can[0] : mod))}>+ New task</button><span /></div>
-      {form && <DefForm form={form} setForm={setForm} can={can} people={people} stores={stores} reload={reload} />}
-      {can.length > 1 && <div className="ofilters"><div className="ofilterbar"><div className="seg">{[['all', 'All'], ...TASK_MODULES.filter((m) => can.includes(m[0]))].map(([k, l]) => <button key={k} className={mod === k ? 'on' : ''} onClick={() => setMod(k)}>{l}</button>)}</div></div></div>}
-      <div className="finlist">{list.map((d) => {
+      <div className="fintopbar"><button className="primary" onClick={() => setForm(blankDef(can[0]))}>+ New task</button><span /></div>
+      {form && <DefForm form={form} setForm={setForm} can={can} roles={roles} stores={stores} reload={reload} />}
+      {TASK_MODULES.filter(([k]) => can.includes(k)).map(([mk, ml]) => { const group = defs.filter((d) => d.module === mk); return (<React.Fragment key={mk}>
+      <h2 className="finh2">{ml}</h2>
+      {!group.length && <p className="muted">No tasks yet in {ml}.</p>}
+      <div className="finlist">{group.map((d) => {
         const its = items.filter((x) => x.def_id === d.id), done = its.filter((x) => x.done).length
         return (
           <article key={d.id} className={'orow finrow' + (d.active ? '' : ' task-off')}>
@@ -121,26 +124,30 @@ function Manage({ can, reload, tick, onMark }) {
               {!d.preset && <button className="small" onClick={() => del(d)}>Delete</button>}
             </div>
           </article>)
-      })}</div>
+      })}</div></React.Fragment>) })}
     </section>)
 }
 
-function DefForm({ form, setForm, can, people, stores, reload }) {
+function DefForm({ form, setForm, can, roles, stores, reload }) {
   const [busy, setBusy] = useState(false)
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value })
-  // store managers: no list = every store. A person: no list = not about a store; a list = one task per store
-  const forSM = form.assignee === 'store_managers'
-  const allStores = forSM && !form.stores
+  const roleList = (MODULE_ROLES[form.module] || []).filter(([r]) => r !== 'viewer')
+  const members = roles.filter((p) => p.module === form.module && p.role === form.role)
+  const isStore = form.role === 'store'
+  // Store Manager: no list = every store. Other roles: no list = not about a store; a list = one task per store
+  const allStores = isStore && !form.stores
   const toggleStore = (code) => {
-    const cur = form.stores || (forSM ? stores.map((s) => s.code) : [])
+    const cur = form.stores || (isStore ? stores.map((s) => s.code) : [])
     const next = cur.includes(code) ? cur.filter((c) => c !== code) : [...cur, code]
-    setForm({ ...form, stores: forSM && next.length === stores.length ? null : next.length ? next : forSM ? [] : null })
+    setForm({ ...form, stores: isStore && next.length === stores.length ? null : next.length ? next : isStore ? [] : null })
   }
+  const togglePerson = (email) => { const cur = form.people || []; const next = cur.includes(email) ? cur.filter((e) => e !== email) : [...cur, email]; setForm({ ...form, people: next }) }
   async function save() {
     const f = form
     if (!f.title.trim()) return ask.alert('Write the task.')
-    if (f.assignee === 'store_managers' && f.stores && !f.stores.length) return ask.alert('Choose at least one store.')
-    const row = { module: f.module, title: f.title.trim(), details: f.details.trim() || null, assignee: f.assignee, stores: f.stores, freq: f.freq,
+    if (isStore && f.stores && !f.stores.length) return ask.alert('Choose at least one store.')
+    if (f.people && !f.people.length) return ask.alert('Choose at least one person, or “Everyone with this role”.')
+    const row = { module: f.module, title: f.title.trim(), details: f.details.trim() || null, role: f.role, people: f.people, stores: f.stores, freq: f.freq,
       weekday: Number(f.weekday) || 1, monthday: Number(f.monthday) || 1, due_on: f.freq === 'once' ? f.due_on : null, active: f.active, updated_at: new Date().toISOString() }
     setBusy(true)
     try {
@@ -151,23 +158,31 @@ function DefForm({ form, setForm, can, people, stores, reload }) {
   }
   return (
     <div className="plcard">
-      <div className="plcardhead"><div><h3>{form.id ? 'Edit Task' : 'New Task'}</h3><span className="small">{form.preset ? 'Built-in task: choose who, how often and which stores' : 'Who does what, and how often'}</span></div></div>
+      <div className="plcardhead"><div><h3>{form.id ? 'Edit Task' : 'New Task'}</h3><span className="small">{form.preset ? 'Built-in task: choose the role, the people, how often and which stores' : 'Module, then the role and the people, then how often'}</span></div></div>
       <div className="finform">
-        <label>Module<select value={form.module} onChange={set('module')} disabled={!!form.preset}>{TASK_MODULES.filter((m) => can.includes(m[0])).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+        <label>Module<select value={form.module} onChange={(e) => setForm({ ...form, module: e.target.value, role: (MODULE_ROLES[e.target.value] || []).some(([r]) => r === 'store') ? 'store' : MODULE_ROLES[e.target.value]?.[0]?.[0], people: null, stores: null })} disabled={!!form.preset}>{TASK_MODULES.filter((m) => can.includes(m[0])).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+        <label>Role<select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value, people: null, stores: null })}>{roleList.map(([r, l]) => <option key={r} value={r}>{l}</option>)}</select></label>
         <label>Task<input value={form.title} onChange={set('title')} placeholder="e.g. Deep clean the fryers" /></label>
-        <label>For<select value={form.assignee} onChange={set('assignee')}><option value="store_managers">Store managers (each one, their store)</option>{people.filter((p) => !p.store_code).map((p) => <option key={p.email} value={p.email}>{p.name || p.email}</option>)}</select></label>
         <label>How often<select value={form.freq} onChange={set('freq')}><option value="once">Once</option><option value="daily">Every day</option><option value="weekly">Every week</option><option value="monthly">Every month</option></select></label>
         {form.freq === 'weekly' && <label>Due on<select value={form.weekday} onChange={set('weekday')}>{DAYS.map((d, i) => <option key={d} value={i + 1}>{d}</option>)}</select></label>}
         {form.freq === 'monthly' && <label>Due on day<input type="number" min="1" max="31" value={form.monthday} onChange={set('monthday')} /></label>}
         {form.freq === 'once' && <label>Due date<input type="date" value={form.due_on} onChange={set('due_on')} /></label>}
         <label className="finwide">Details<input value={form.details} onChange={set('details')} placeholder="optional" /></label>
+        <div className="finwide"><span className="flabel">People</span>
+          <div className="taskstores">
+            <label className="chk"><input type="checkbox" checked={!form.people} onChange={() => setForm({ ...form, people: form.people ? null : [] })} /> Everyone with this role</label>
+            {members.map((p) => <label key={p.email} className="chk"><input type="checkbox" checked={!form.people || form.people.includes(p.email)} disabled={!form.people} onChange={() => togglePerson(p.email)} /> {p.name || p.email}{isStore && p.store_code ? ` · ${p.store_code}` : ''}</label>)}
+            {!members.length && <span className="muted small">Nobody has this role yet. Give it in Users &amp; Permissions.</span>}
+          </div>
+          {!form.people && <span className="muted small">Whoever gets this role later gets the task too.</span>}
+        </div>
         <div className="finwide"><span className="flabel">Stores</span>
           <div className="taskstores">
-            {forSM ? <label className="chk"><input type="checkbox" checked={allStores} onChange={() => setForm({ ...form, stores: allStores ? [] : null })} /> All stores</label>
+            {isStore ? <label className="chk"><input type="checkbox" checked={allStores} onChange={() => setForm({ ...form, stores: allStores ? [] : null })} /> All stores</label>
               : <label className="chk"><input type="checkbox" checked={!form.stores?.length} onChange={() => setForm({ ...form, stores: form.stores?.length ? null : stores.map((s) => s.code) })} /> Not about a store</label>}
             {stores.map((s) => <label key={s.code} className="chk"><input type="checkbox" checked={allStores || !!form.stores?.includes(s.code)} onChange={() => toggleStore(s.code)} /> {s.code} · {s.name}</label>)}
           </div>
-          {!forSM && <span className="muted small">For a person: one task for each store ticked (e.g. a scorecard per store), or one task if it is not about a store.</span>}
+          <span className="muted small">{isStore ? 'Each store manager gets it for their own store.' : 'One task for each store ticked (e.g. a scorecard per store), or a single one when it is not about a store.'}</span>
         </div>
       </div>
       <div className="plcardfoot"><button className="small" onClick={() => setForm(null)}>Cancel</button><button className="small" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button></div>
