@@ -86,12 +86,13 @@ async function loadAll(from, to) {
     days: (data.days || []).map((r) => num(r, ['net_sales', 'third_party_sales', 'orders', 'labor_hours', 'labor_cost'])),
     exps: (data.exps || []).map((r) => num(r, ['amount'])),
     charges: (data.charges || []).map((r) => num(r, ['amount', 'missing'])),
+    income: (data.income || []).map((r) => num(r, ['amount'])),
   }
 }
 
 
 // totals for one store (or 'all') between two dates
-function totals({ days, exps, charges = [], feePct = 0 }, from, to, store, burden) {
+function totals({ days, exps, charges = [], income = [], feePct = 0 }, from, to, store, burden) {
   const inR = (d) => d >= from && d <= to
   const ds = days.filter((r) => inR(r.business_date))
   const mine = store === 'all' ? ds : ds.filter((r) => r.store_code === store)
@@ -103,16 +104,21 @@ function totals({ days, exps, charges = [], feePct = 0 }, from, to, store, burde
   const wages = mine.reduce((a, r) => a + n(r.labor_cost), 0)
   const third = mine.reduce((a, r) => a + n(r.third_party_sales), 0)
   const fee = third * (feePct / 100)
-  const rev = sales - fee                                       // what is left after the delivery apps' commission
+  // other income (outside Toast): the store's own + its share (by sales) of company-wide income
+  const allSales0 = ds.reduce((a, r) => a + n(r.net_sales), 0), part0 = store === 'all' ? 1 : allSales0 > 0 ? sales / allSales0 : 0
+  const other = income.filter((x) => inR(x.received_on)).reduce((a, x) => a + n(x.amount) * (store === 'all' || x.store_code === store ? 1 : x.store_code == null ? part0 : 0), 0)
+  const rev = sales - fee + other                               // what is left after the delivery apps' commission, plus other income
   const no3p = mine.filter((r) => n(r.net_sales) > 0 && r.third_party_sales == null).length
   const dayset = new Set(mine.filter((r) => n(r.net_sales) > 0).map((r) => r.business_date))
   // expenses: the store's own + its share (by sales) of company-wide ones
   const part = store === 'all' ? 1 : allSales > 0 ? sales / allSales : 0
   const byCat = {}, vend = {}   // vend: category → vendor → amount
   const addV = (c, v, a) => { (vend[c] ||= {}); vend[c][v] = (vend[c][v] || 0) + a }
-  let nExp = 0
+  let nExp = 0, corp = 0
   for (const e of exps) {
     if (!inR(e.spent_on)) continue
+    // corporate (management) expenses belong to no store: only on the company total, below the stores' profit
+    if (e.corporate) { if (store === 'all') corp += n(e.amount); continue }
     const k = store === 'all' || e.store_code === store ? 1 : e.store_code == null ? part : 0
     if (!k) continue
     byCat[e.category] = (byCat[e.category] || 0) + n(e.amount) * k
@@ -132,7 +138,7 @@ function totals({ days, exps, charges = [], feePct = 0 }, from, to, store, burde
   const prime = cogs + labor
   const days_ = dayset.size
   return {
-    sales, third, fee, rev, no3p, vend, orders, hours, wages, burdenAmt, labor, byCat, cogs, opex, outside, prime, nExp, days: days_,
+    sales, third, fee, other, corp, rev, no3p, vend, orders, hours, wages, burdenAmt, labor, byCat, cogs, opex, outside, prime, nExp, days: days_,
     profit: rev - prime - opex, avgTicket: orders ? sales / orders : null, splh: hours ? sales / hours : null,
     wage: hours ? wages / hours : null, perDay: days_ ? sales / days_ : null, perWeek: days_ ? (sales / days_) * 7 : null,
     laborPct: share(labor, rev), foodPct: nExp ? share(cogs, rev) : null, primePct: nExp ? share(prime, rev) : null,
@@ -179,7 +185,7 @@ export default function Finances({ me, ref_, route }) {
         const st = check(s), fp = st?.delivery_fee_pct == null ? 30 : Number(st.delivery_fee_pct)
         const hf = st?.history_from || '2026-01-01'   // the history cut-off: data before it is left out of every report
         const keep = (k) => (r) => r[k] >= hf
-        setData({ days: d.days.filter(keep('business_date')), exps: d.exps.filter(keep('spent_on')), charges: d.charges.filter(keep('spent_on')), feePct: fp })
+        setData({ days: d.days.filter(keep('business_date')), exps: d.exps.filter(keep('spent_on')), charges: d.charges.filter(keep('spent_on')), income: d.income.filter(keep('received_on')), feePct: fp })
         setCfg({ goals: check(g), burden: Number(st?.labor_burden_pct) || 0, feePct: fp, historyFrom: hf })
       } catch (e) { if (live) setErr(e.message) }
     })()
@@ -366,6 +372,7 @@ function PL({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal })
     { head: 'Sales' },
     line('Gross sales (Toast)', T.sales, P.sales, { noPct: true }),
     line(`Delivery apps commission (${cfg.feePct}% of ${m0(T.third)} app sales)`, -T.fee, -P.fee, { gross: true }),
+    ...(T.other || P.other ? [line('Other income (outside Toast)', T.other, P.other, { noPct: true })] : []),
     line('Net sales', T.rev, P.rev, { bold: true }),
     line('Orders', T.orders, P.orders, { count: true }),
     line('Average ticket', T.avgTicket, P.avgTicket, { cents: true, noPct: true }),
@@ -381,6 +388,10 @@ function PL({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal })
     ...CATS.filter((c) => c[2] === 'opex').map((c) => line(c[1], T.byCat[c[0]] || 0, P.byCat[c[0]] || 0, { cost: true })),
     line('Total operating expenses', T.opex, P.opex, { bold: true, cost: true }),
     line('Operating profit', T.profit, P.profit, { bold: true, hi: true, goal: 'profit_pct', profit: true, needs: true }),
+    ...(store === 'all' && (T.corp || P.corp) ? [
+      { head: 'Corporate' },
+      line('Corporate overhead (management)', T.corp, P.corp, { cost: true }),
+      line('Profit after corporate', T.profit - T.corp, P.profit - P.corp, { bold: true, hi: true, profit: true, needs: true })] : []),
     { head: 'Not in the store P&L' },
     ...CATS.filter((c) => c[2] === 'out').map((c) => line(c[1], T.byCat[c[0]] || 0, P.byCat[c[0]] || 0, { cost: true, noPct: true })),
   ]
@@ -523,7 +534,8 @@ function Expenses(props) {
   )
 }
 
-function Sales({ data, cfg, store, stores, from, to, pFrom, pTo, lyFrom, lyTo, goal }) {
+function Sales(props) {
+  const { data, cfg, store, stores, from, to, pFrom, pTo, lyFrom, lyTo, goal } = props
   const [, , two, bigBar] = useBig()
   const [tipEl, setTip] = useTip()
   const [vals, setVals] = useState(false)
@@ -581,6 +593,7 @@ function Sales({ data, cfg, store, stores, from, to, pFrom, pTo, lyFrom, lyTo, g
         </table></div>
         <p className="muted small finpad">The best day of each store is marked.</p>
       </Card>
+      <IncomeList {...props} />
       {tipEl}
     </section>
   )
@@ -636,6 +649,75 @@ function Labor({ data, cfg, store, stores, from, to, pFrom, pTo, goal }) {
   )
 }
 
+/* ── Other income: money in outside Toast (catering by check, a refund, a supplier rebate...) ── */
+const blankIncome = () => ({ received_on: todayCT(), store_code: '', source: '', amount: '', note: '' })
+function IncomeList({ data, store, stores, storeName, from, to, reload, canEdit }) {
+  const [form, setForm] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [open, setOpen] = useState(null)
+  const list = (data.income || []).filter((x) => x.received_on >= from && x.received_on <= to && (store === 'all' || x.store_code === store || x.store_code == null))
+  const total = list.reduce((a, x) => a + Number(x.amount || 0), 0)
+  async function save() {
+    const f = form
+    if (!f.source.trim()) return ask.alert('Write where the money came from.')
+    const amt = Number(f.amount)
+    if (f.amount === '' || !isFinite(amt) || amt === 0) return ask.alert('Write the amount.')
+    const row = { received_on: f.received_on, store_code: f.store_code || null, source: f.source.trim(), amount: amt, note: f.note.trim() || null, updated_at: new Date().toISOString() }
+    setBusy(true)
+    try {
+      if (f.id) check(await sb.from('fin_income').update(row).eq('id', f.id))
+      else check(await sb.from('fin_income').insert(row))
+      setForm(null); reload()
+    } catch (e) { ask.alert(e.message) } finally { setBusy(false) }
+  }
+  async function del(x) {
+    if (!await ask.confirm(`Delete ${x.source} · ${money(x.amount)} from ${dlong(x.received_on)}? This can’t be undone.`)) return false
+    try { check(await sb.from('fin_income').delete().eq('id', x.id)); reload(); return true } catch (e) { ask.alert(e.message); return false }
+  }
+  const set = (k) => (ev) => setForm({ ...form, [k]: ev.target.value })
+  const where = (x) => (x.store_code ? storeName(x.store_code) : 'Whole company (shared)')
+  return (
+    <section>
+      <h2 className="finh2">Other Income</h2>
+      {canEdit && <div className="finactions"><button className="primary" onClick={() => setForm(blankIncome())}>+ Add income</button></div>}
+      {canEdit && form && <Card title={form.id ? 'Edit Income' : 'New Income'} sub="Money that came in outside Toast: a catering paid by check, a refund, a supplier rebate" foot={<><button className="small" onClick={() => setForm(null)}>Cancel</button><button className="small" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button></>}>
+        <div className="finform">
+          <label>Date<input type="date" value={form.received_on} onChange={set('received_on')} /></label>
+          <label>Store<select value={form.store_code} onChange={set('store_code')}><option value="">Whole company (shared by sales)</option>{stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>
+          <label>From<input value={form.source} onChange={set('source')} placeholder="e.g. Catering, PFG rebate, refund" /></label>
+          <label>Amount ($)<input type="number" step="0.01" inputMode="decimal" value={form.amount} onChange={set('amount')} /></label>
+          <label className="finwide">Note<input value={form.note} onChange={set('note')} placeholder="optional" /></label>
+        </div>
+      </Card>}
+      {!list.length ? <p className="muted">No other income in this period. It is added to net sales as “Other income”.</p> : <div className="finxlist">
+        <div className="finxrow finxhead"><span>Date</span><span>From</span><span>Store</span><span></span><span className="finxamt">Amount</span></div>
+        {list.map((x) => (
+          <div key={x.id} role="button" tabIndex={0} className="finxrow" onClick={() => setOpen(x)} onKeyDown={(ev) => ev.key === 'Enter' && setOpen(x)}>
+            <span className="finxdate">{drow(x.received_on)}</span>
+            <span className="finxven"><b>{x.source}</b>{x.note && <small> · {x.note}</small>}</span>
+            <span className="finxstore">{where(x)}</span>
+            <span className="finxcat"></span>
+            <span className="finxamt">{money(x.amount)}</span>
+          </div>))}
+        <div className="finxrow finxhead"><span></span><span>Total</span><span></span><span></span><span className="finxamt">{money(total)}</span></div>
+      </div>}
+      {open && createPortal(<div className="menuwrap cardwrap" onClick={() => setOpen(null)}>
+        <div className="permcard finxcard" role="dialog" aria-label="Income" onClick={(ev) => ev.stopPropagation()}>
+          <div className="permhead">
+            <span className="pwho"><b>{open.source}</b><span className="pemail">{dlong(open.received_on)} · {where(open)}</span></span>
+            <button type="button" className="iconbtn" onClick={() => setOpen(null)} aria-label="Close"><Icon name="x" size={20} /></button>
+          </div>
+          <div className="finxinfo">
+            <div><span>Amount</span><b>{money(open.amount)}</b></div>
+            <div><span>Store</span><b>{where(open)}</b></div>
+            {open.note && <div className="finwide"><span>Note</span><b>{open.note}</b></div>}
+          </div>
+          {canEdit && <div className="finxbtns"><button className="small" onClick={() => { const x = open; setOpen(null); setForm({ ...x, store_code: x.store_code || '', amount: String(x.amount), note: x.note || '' }) }}>Edit</button><button className="small" onClick={async () => { if (await del(open)) setOpen(null) }}>Delete</button></div>}
+        </div>
+      </div>, document.body)}
+    </section>)
+}
+
 /* ── one purchase opened from the list: what it is and, for supplier invoices, what was bought ── */
 const drow = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: '2-digit', timeZone: 'UTC' })
 function ExpenseDetail({ e, storeName, canEdit, onClose, onEdit, onDelete }) {
@@ -650,7 +732,7 @@ function ExpenseDetail({ e, storeName, canEdit, onClose, onEdit, onDelete }) {
   return createPortal(<div className="menuwrap cardwrap" onClick={onClose}>
     <div className="permcard finxcard" role="dialog" aria-label={`${e.vendor} purchase`} onClick={(ev) => ev.stopPropagation()}>
       <div className="permhead">
-        <span className="pwho"><b>{e.vendor}</b><span className="pemail">{dlong(e.spent_on)} · {e.store_code ? storeName(e.store_code) : 'Whole company (shared)'}</span></span>
+        <span className="pwho"><b>{e.vendor}</b><span className="pemail">{dlong(e.spent_on)} · {e.corporate ? 'Corporate (management)' : e.store_code ? storeName(e.store_code) : 'Whole company (shared)'}</span></span>
         <button type="button" className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="x" size={20} /></button>
       </div>
       <div className="finxinfo">
@@ -684,7 +766,7 @@ function ExpenseList({ data, store, stores, storeName, from, to, reload, canEdit
   const [kind, setKind] = useState(only || 'all')
   const [more, setMore] = useState(60)
   const [open, setOpen] = useState(null)
-  const list = data.exps.filter((e) => e.spent_on >= from && e.spent_on <= to && (store === 'all' || e.store_code === store || e.store_code == null)
+  const list = data.exps.filter((e) => e.spent_on >= from && e.spent_on <= to && (store === 'all' || e.store_code === store || (e.store_code == null && !e.corporate))
     && (kind === 'all' || kind === CATS.find((c) => c[0] === e.category)?.[2]) && (!q || `${e.vendor} ${e.invoice_no || ''} ${e.note || ''}`.toLowerCase().includes(q.toLowerCase())))
   const vendors = [...new Set(data.exps.map((e) => e.vendor))].sort()
   async function save() {
@@ -692,7 +774,7 @@ function ExpenseList({ data, store, stores, storeName, from, to, reload, canEdit
     if (!f.vendor.trim()) return ask.alert('Write the vendor.')
     const amt = Number(f.amount)
     if (!(amt >= 0) || f.amount === '') return ask.alert('Write the amount.')
-    const row = { spent_on: f.spent_on, store_code: f.store_code || null, vendor: f.vendor.trim(), category: f.category, amount: amt, invoice_no: f.invoice_no.trim() || null, note: f.note.trim() || null, updated_at: new Date().toISOString() }
+    const row = { spent_on: f.spent_on, store_code: f.store_code && f.store_code !== '__corp' ? f.store_code : null, corporate: f.store_code === '__corp', vendor: f.vendor.trim(), category: f.category, amount: amt, invoice_no: f.invoice_no.trim() || null, note: f.note.trim() || null, updated_at: new Date().toISOString() }
     setBusy(true)
     try {
       if (f.id) check(await sb.from('fin_expenses').update(row).eq('id', f.id))
@@ -711,7 +793,7 @@ function ExpenseList({ data, store, stores, storeName, from, to, reload, canEdit
       {canEdit && form && <Card title={form.id ? 'Edit Expense' : 'New Expense'} sub="An invoice, a bill or a card charge" foot={<><button className="small" onClick={() => setForm(null)}>Cancel</button><button className="small" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button></>}>
         <div className="finform">
           <label>Date<input type="date" value={form.spent_on} onChange={set('spent_on')} /></label>
-          <label>Store<select value={form.store_code} onChange={set('store_code')}><option value="">Whole company (shared)</option>{stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>
+          <label>Store<select value={form.store_code} onChange={set('store_code')}><option value="">Whole company (shared)</option><option value="__corp">Corporate (management, in no store P&amp;L)</option>{stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>
           <label>Vendor<input list="finvendors" value={form.vendor} onChange={set('vendor')} placeholder="e.g. Sysco" /><datalist id="finvendors">{vendors.map((v) => <option key={v} value={v} />)}</datalist></label>
           <label>Category<select value={form.category} onChange={set('category')}>
             <optgroup label="Cost of goods (food cost)">{CATS.filter((c) => c[2] === 'cogs' && !AUTO.includes(c[0])).map((c) => <option key={c[0]} value={c[0]}>{c[1]}</option>)}</optgroup>
@@ -735,13 +817,13 @@ function ExpenseList({ data, store, stores, storeName, from, to, reload, canEdit
           <div key={e.id} role="button" tabIndex={0} className="finxrow" onClick={() => setOpen(e)} onKeyDown={(ev) => ev.key === 'Enter' && setOpen(e)}>
             <span className="finxdate">{drow(e.spent_on)}</span>
             <span className="finxven"><b>{e.vendor}</b>{e.invoice_no && <small> · #{e.invoice_no}</small>}</span>
-            <span className="finxstore">{e.store_code ? storeName(e.store_code) : 'Shared'}</span>
+            <span className="finxstore">{e.corporate ? 'Corporate' : e.store_code ? storeName(e.store_code) : 'Shared'}</span>
             <span className="finxcat"><i className={'finxdot fin-' + (CATS.find((c) => c[0] === e.category)?.[2] || 'opex')} />{catName(e.category)}</span>
             <span className="finxamt">{money(e.amount)}</span>
           </div>))}
       </div>}
       {open && <ExpenseDetail e={open} storeName={storeName} canEdit={canEdit} onClose={() => setOpen(null)}
-        onEdit={() => { const e = open; setOpen(null); setForm({ ...e, store_code: e.store_code || '', amount: String(e.amount), invoice_no: e.invoice_no || '', note: e.note || '' }); scrollTo({ top: 0, behavior: 'smooth' }) }}
+        onEdit={() => { const e = open; setOpen(null); setForm({ ...e, store_code: e.corporate ? '__corp' : e.store_code || '', amount: String(e.amount), invoice_no: e.invoice_no || '', note: e.note || '' }); scrollTo({ top: 0, behavior: 'smooth' }) }}
         onDelete={async () => { if (await del(open)) setOpen(null) }} />}
       {list.length > more && <p><button className="small" onClick={() => setMore(more + 60)}>Show more ({list.length - more} left)</button></p>}
     </section>
