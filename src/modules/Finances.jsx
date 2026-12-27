@@ -87,12 +87,13 @@ async function loadAll(from, to) {
     exps: (data.exps || []).map((r) => num(r, ['amount'])),
     charges: (data.charges || []).map((r) => num(r, ['amount', 'missing'])),
     income: (data.income || []).map((r) => num(r, ['amount'])),
+    labor: (data.labor || []).map((r) => num(r, ['amount'])),
   }
 }
 
 
 // totals for one store (or 'all') between two dates
-function totals({ days, exps, charges = [], income = [], feePct = 0 }, from, to, store, burden) {
+function totals({ days, exps, charges = [], income = [], labor: extraLab = [], feePct = 0 }, from, to, store, burden) {
   const inR = (d) => d >= from && d <= to
   const ds = days.filter((r) => inR(r.business_date))
   const mine = store === 'all' ? ds : ds.filter((r) => r.store_code === store)
@@ -106,6 +107,7 @@ function totals({ days, exps, charges = [], income = [], feePct = 0 }, from, to,
   const fee = third * (feePct / 100)
   // other income (outside Toast): the store's own + its share (by sales) of company-wide income
   const allSales0 = ds.reduce((a, r) => a + n(r.net_sales), 0), part0 = store === 'all' ? 1 : allSales0 > 0 ? sales / allSales0 : 0
+  const otherLabor = extraLab.filter((x) => inR(x.paid_on)).reduce((a, x) => a + n(x.amount) * (store === 'all' || x.store_code === store ? 1 : x.store_code == null ? part0 : 0), 0)
   const other = income.filter((x) => inR(x.received_on)).reduce((a, x) => a + n(x.amount) * (store === 'all' || x.store_code === store ? 1 : x.store_code == null ? part0 : 0), 0)
   const rev = sales - fee + other                               // what is left after the delivery apps' commission, plus other income
   const no3p = mine.filter((r) => n(r.net_sales) > 0 && r.third_party_sales == null).length
@@ -134,11 +136,11 @@ function totals({ days, exps, charges = [], income = [], feePct = 0 }, from, to,
   const opex = CATS.filter((c) => c[2] === 'opex').reduce((a, c) => a + (byCat[c[0]] || 0), 0)
   const outside = CATS.filter((c) => c[2] === 'out').reduce((a, c) => a + (byCat[c[0]] || 0), 0)
   const burdenAmt = wages * (burden / 100)
-  const labor = wages + burdenAmt
+  const labor = wages + burdenAmt + otherLabor                  // payroll from Toast + taxes & benefits + labor paid outside Toast
   const prime = cogs + labor
   const days_ = dayset.size
   return {
-    sales, third, fee, other, corp, rev, no3p, vend, orders, hours, wages, burdenAmt, labor, byCat, cogs, opex, outside, prime, nExp, days: days_,
+    sales, third, fee, other, otherLabor, corp, rev, no3p, vend, orders, hours, wages, burdenAmt, labor, byCat, cogs, opex, outside, prime, nExp, days: days_,
     profit: rev - prime - opex, avgTicket: orders ? sales / orders : null, splh: hours ? sales / hours : null,
     wage: hours ? wages / hours : null, perDay: days_ ? sales / days_ : null, perWeek: days_ ? (sales / days_) * 7 : null,
     laborPct: share(labor, rev), foodPct: nExp ? share(cogs, rev) : null, primePct: nExp ? share(prime, rev) : null,
@@ -185,7 +187,7 @@ export default function Finances({ me, ref_, route }) {
         const st = check(s), fp = st?.delivery_fee_pct == null ? 30 : Number(st.delivery_fee_pct)
         const hf = st?.history_from || '2026-01-01'   // the history cut-off: data before it is left out of every report
         const keep = (k) => (r) => r[k] >= hf
-        setData({ days: d.days.filter(keep('business_date')), exps: d.exps.filter(keep('spent_on')), charges: d.charges.filter(keep('spent_on')), income: d.income.filter(keep('received_on')), feePct: fp })
+        setData({ days: d.days.filter(keep('business_date')), exps: d.exps.filter(keep('spent_on')), charges: d.charges.filter(keep('spent_on')), income: d.income.filter(keep('received_on')), labor: d.labor.filter(keep('paid_on')), feePct: fp })
         setCfg({ goals: check(g), burden: Number(st?.labor_burden_pct) || 0, feePct: fp, historyFrom: hf })
       } catch (e) { if (live) setErr(e.message) }
     })()
@@ -382,6 +384,7 @@ function PL({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal })
     { head: 'Labor' },
     line('Wages (Toast)', T.wages, P.wages, { cost: true }),
     line(`Payroll taxes & benefits (${cfg.burden}%)`, T.burdenAmt, P.burdenAmt, { cost: true }),
+    ...(T.otherLabor || P.otherLabor ? [line('Other labor (outside Toast)', T.otherLabor, P.otherLabor, { cost: true })] : []),
     line('Total labor', T.labor, P.labor, { bold: true, cost: true, goal: 'labor_pct' }),
     line('Prime cost', T.prime, P.prime, { bold: true, cost: true, goal: 'prime_pct', hi: true, needs: true }),
     { head: 'Operating expenses' },
@@ -466,6 +469,7 @@ function expenseLines(t, cfg) {
   return out
 }
 function Expenses(props) {
+  const [expForm, setExpForm] = useState(null)
   const { data, cfg, store, from, to, pFrom, pTo, goal } = props
   const [by, setBy] = useState('cat')
   const [open, setOpen] = useState({})
@@ -489,7 +493,8 @@ function Expenses(props) {
   const tog = (k) => setOpen((o) => ({ ...o, [k]: !o[k] }))
   return (
     <section>
-      {bigBar}
+      <TopBar show={props.canEdit} label="+ Add expense" onAdd={() => setExpForm(blank())} bar={bigBar} />
+      <ExpenseList {...props} part="form" form={expForm} setForm={setExpForm} />
       <div className="plstats plstats3">
         <Stat main label="Net sales" value={m0(T.rev)} note={`${m0(T.sales)} gross − ${m0(T.fee)} app commission`} />
         {(() => { const [v, n] = two(share(total, T.rev), m0(total), ` · ${changeNote(total, ptotal)}`); return <Stat tone="dark" label="Total expenses" value={v} note={n} /> })()}
@@ -529,7 +534,7 @@ function Expenses(props) {
         </table></div>
         <p className="muted small">Every % is on net sales: Toast sales minus the delivery apps’ commission (that commission is taken off sales, so it is not listed here as an expense). Shared company bills are split among the stores by their share of net sales. Production buys raw ingredients for the spice blends; the stores pay for them through Spices &amp; Sauces, so Production is shown apart.</p>
       </Card>
-      <ExpenseList {...props} />
+      <ExpenseList {...props} form={expForm} setForm={setExpForm} />
     </section>
   )
 }
@@ -549,8 +554,8 @@ function Sales(props) {
   const wdRows = [...(store === 'all' ? stores.filter((s) => per.some((x) => x.s.code === s.code)) : stores.filter((s) => s.code === store)).map((s) => ({ k: s.code, label: `${s.code} · ${s.name}`, v: wd(s.code) })), ...(store === 'all' ? [{ k: 'all', label: 'All stores', v: wd('all'), bold: true }] : [])]
   return (
     <section>
-      <div className="fintopbar">{props.canEdit ? <button className="primary" onClick={() => setIncForm(blankIncome())}>+ Add income</button> : <span />}{bigBar}</div>
-      {props.canEdit && incForm && <IncomeForm {...props} form={incForm} setForm={setIncForm} />}
+      <TopBar show={props.canEdit} label="+ Add income" onAdd={() => setIncForm(blankManual('income'))} bar={bigBar} />
+      {props.canEdit && incForm && <ManualForm kind="income" {...props} form={incForm} setForm={setIncForm} />}
       <div className="plstats plstats3">
         <Stat label="Net sales (Toast)" value={m0(T.sales)} note={changeNote(T.sales, P.sales)} />
         {(() => { const [v, n] = two(share(T.fee, T.sales), m0(T.fee), ` · ${cfg.feePct}% of ${m0(T.third)} app sales`); return <Stat tone="dark" label="Delivery apps commission" value={v} note={n} /> })()}
@@ -595,14 +600,16 @@ function Sales(props) {
         </table></div>
         <p className="muted small finpad">The best day of each store is marked.</p>
       </Card>
-      <IncomeList {...props} setForm={(f) => { setIncForm(f); scrollTo({ top: 0, behavior: 'smooth' }) }} />
+      <ManualList kind="income" {...props} setForm={(f) => { setIncForm(f); scrollTo({ top: 0, behavior: 'smooth' }) }} />
       {tipEl}
     </section>
   )
 }
 
 /* ── Labor ────────────────────────────────────────── */
-function Labor({ data, cfg, store, stores, from, to, pFrom, pTo, goal }) {
+function Labor(props) {
+  const { data, cfg, store, stores, from, to, pFrom, pTo, goal } = props
+  const [labForm, setLabForm] = useState(null)
   const [, , two, bigBar] = useBig()
   const [tipEl, setTip] = useTip()
   const [vals, setVals] = useState(false)
@@ -612,7 +619,8 @@ function Labor({ data, cfg, store, stores, from, to, pFrom, pTo, goal }) {
   const per = stores.map((s) => ({ s, t: totals(data, from, to, s.code, cfg.burden), p: totals(data, pFrom, pTo, s.code, cfg.burden) })).filter((x) => x.t.sales > 0 || x.t.wages > 0)
   return (
     <section>
-      {bigBar}
+      <TopBar show={props.canEdit} label="+ Add labor" onAdd={() => setLabForm(blankManual('labor'))} bar={bigBar} />
+      {props.canEdit && labForm && <ManualForm kind="labor" {...props} form={labForm} setForm={setLabForm} />}
       <div className="plstats plstats2">
         {(() => { const d = T.laborPct != null && g != null ? T.laborPct - g : null; const [v, n] = two(T.laborPct, m0(T.labor), d == null ? '' : ` · ${Math.abs(d).toFixed(1)} pts ${d > 0 ? 'over' : 'under'} goal${d > 0 ? ` (${m0(T.labor - (g / 100) * T.rev)})` : ''}`); return <Stat main label="Labor" value={v} note={n} goal={g != null ? pctG(g) : null} ok={g != null && T.laborPct != null ? T.laborPct <= g : null} /> })()}
         {(() => { const d = T.laborPct != null && P.laborPct != null ? T.laborPct - P.laborPct : null; return <Stat tone="dark" label="Vs previous period" value={d == null ? '—' : `${d > 0 ? '+' : ''}${d.toFixed(1)} pts`} note={P.laborPct != null ? `${pct(P.laborPct)} · ${rangeLabel(pFrom, pTo)}` : 'no data for the previous period'} /> })()}
@@ -646,58 +654,68 @@ function Labor({ data, cfg, store, stores, from, to, pFrom, pTo, goal }) {
           <tbody>{months.map((x) => <tr key={x.k}><td className="left"><b>{mlabel(x)}</b></td><td>{m0(x.t.rev)}</td><td>{m0(x.t.wages)}</td><td>{m0(x.t.burdenAmt)}</td><td>{m0(x.t.labor)}</td><td className={g != null && x.t.laborPct > g ? 'bad' : ''}><b>{pct(x.t.laborPct)}</b></td><td>{Math.round(x.t.hours).toLocaleString('en-US')}</td><td>{money(x.t.splh)}</td></tr>)}</tbody>
         </table></div>
       </Card> })()}
+      <ManualList kind="labor" {...props} setForm={(f) => { setLabForm(f); scrollTo({ top: 0, behavior: 'smooth' }) }} />
       {tipEl}
     </section>
   )
 }
 
 /* ── Other income: money in outside Toast (catering by check, a refund, a supplier rebate...) ── */
-const blankIncome = () => ({ received_on: todayCT(), store_code: '', source: '', amount: '', note: '' })
-// the new / edit income form, shown at the top of Sales under "+ Add income"
-function IncomeForm({ stores, reload, form, setForm }) {
+// money entered by hand outside Toast: other income (Sales) and other labor (Labor). Same shape: store, date, source, amount, note.
+const MANUAL = {
+  income: { table: 'fin_income', day: 'received_on', key: 'income', name: 'Income', h2: 'Other Income', from: 'From', ph: 'e.g. Catering, PFG rebate, refund',
+    sub: 'Money that came in outside Toast: a catering paid by check, a refund, a supplier rebate', add: '+ Add income', how: 'it is added to net sales as “Other income”' },
+  labor: { table: 'fin_labor', day: 'paid_on', key: 'labor', name: 'Labor', h2: 'Other Labor', from: 'Paid to / for', ph: 'e.g. Contractor, bonus, temp agency',
+    sub: 'Labor paid outside Toast payroll: a contractor, a bonus, a temp agency', add: '+ Add labor', how: 'it is added to labor as “Other labor”' },
+}
+const blankManual = (m) => ({ [MANUAL[m].day]: todayCT(), store_code: '', source: '', amount: '', note: '' })
+// the new / edit form, shown at the top of the tab under its "+ Add" button
+function ManualForm({ kind, stores, reload, form, setForm }) {
+  const M = MANUAL[kind]
   const [busy, setBusy] = useState(false)
   async function save() {
     const f = form
-    if (!f.source.trim()) return ask.alert('Write where the money came from.')
+    if (!f.source.trim()) return ask.alert(`Write the “${M.from}”.`)
     const amt = Number(f.amount)
     if (f.amount === '' || !isFinite(amt) || amt === 0) return ask.alert('Write the amount.')
-    const row = { received_on: f.received_on, store_code: f.store_code || null, source: f.source.trim(), amount: amt, note: f.note.trim() || null, updated_at: new Date().toISOString() }
+    const row = { [M.day]: f[M.day], store_code: f.store_code || null, source: f.source.trim(), amount: amt, note: f.note.trim() || null, updated_at: new Date().toISOString() }
     setBusy(true)
     try {
-      if (f.id) check(await sb.from('fin_income').update(row).eq('id', f.id))
-      else check(await sb.from('fin_income').insert(row))
+      if (f.id) check(await sb.from(M.table).update(row).eq('id', f.id))
+      else check(await sb.from(M.table).insert(row))
       setForm(null); reload()
     } catch (e) { ask.alert(e.message) } finally { setBusy(false) }
   }
   const set = (k) => (ev) => setForm({ ...form, [k]: ev.target.value })
-  return <Card title={form.id ? 'Edit Income' : 'New Income'} sub="Money that came in outside Toast: a catering paid by check, a refund, a supplier rebate" foot={<><button className="small" onClick={() => setForm(null)}>Cancel</button><button className="small" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button></>}>
+  return <Card title={`${form.id ? 'Edit' : 'New'} ${M.name}`} sub={M.sub} foot={<><button className="small" onClick={() => setForm(null)}>Cancel</button><button className="small" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button></>}>
     <div className="finform">
-      <label>Date<input type="date" value={form.received_on} onChange={set('received_on')} /></label>
+      <label>Date<input type="date" value={form[M.day]} onChange={set(M.day)} /></label>
       <label>Store<select value={form.store_code} onChange={set('store_code')}><option value="">Whole company (shared by sales)</option>{stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>
-      <label>From<input value={form.source} onChange={set('source')} placeholder="e.g. Catering, PFG rebate, refund" /></label>
+      <label>{M.from}<input value={form.source} onChange={set('source')} placeholder={M.ph} /></label>
       <label>Amount ($)<input type="number" step="0.01" inputMode="decimal" value={form.amount} onChange={set('amount')} /></label>
       <label className="finwide">Note<input value={form.note} onChange={set('note')} placeholder="optional" /></label>
     </div>
   </Card>
 }
-// the list of other income at the end of Sales: one row each; tap a row for its detail (Edit and Delete there)
-function IncomeList({ data, store, storeName, from, to, reload, canEdit, setForm }) {
+// the list at the end of the tab: one row each; tap a row for its detail (Edit and Delete there)
+function ManualList({ kind, data, store, storeName, from, to, reload, canEdit, setForm }) {
+  const M = MANUAL[kind]
   const [open, setOpen] = useState(null)
-  const list = (data.income || []).filter((x) => x.received_on >= from && x.received_on <= to && (store === 'all' || x.store_code === store || x.store_code == null))
+  const list = (data[M.key] || []).filter((x) => x[M.day] >= from && x[M.day] <= to && (store === 'all' || x.store_code === store || x.store_code == null))
   const total = list.reduce((a, x) => a + Number(x.amount || 0), 0)
   async function del(x) {
-    if (!await ask.confirm(`Delete ${x.source} · ${money(x.amount)} from ${dlong(x.received_on)}? This can’t be undone.`)) return false
-    try { check(await sb.from('fin_income').delete().eq('id', x.id)); reload(); return true } catch (e) { ask.alert(e.message); return false }
+    if (!await ask.confirm(`Delete ${x.source} · ${money(x.amount)} from ${dlong(x[M.day])}? This can’t be undone.`)) return false
+    try { check(await sb.from(M.table).delete().eq('id', x.id)); reload(); return true } catch (e) { ask.alert(e.message); return false }
   }
   const where = (x) => (x.store_code ? storeName(x.store_code) : 'Whole company (shared)')
   return (
     <section>
-      <h2 className="finh2">Other Income</h2>
-      {!list.length ? <p className="muted">No other income in this period. Use “+ Add income” at the top; it is added to net sales as “Other income”.</p> : <div className="finxlist">
-        <div className="finxrow finxhead"><span>Date</span><span>From</span><span>Store</span><span></span><span className="finxamt">Amount</span></div>
+      <h2 className="finh2">{M.h2}</h2>
+      {!list.length ? <p className="muted">Nothing in this period. Use “{M.add}” at the top; {M.how}.</p> : <div className="finxlist">
+        <div className="finxrow finxhead"><span>Date</span><span>{M.from}</span><span>Store</span><span></span><span className="finxamt">Amount</span></div>
         {list.map((x) => (
           <div key={x.id} role="button" tabIndex={0} className="finxrow" onClick={() => setOpen(x)} onKeyDown={(ev) => ev.key === 'Enter' && setOpen(x)}>
-            <span className="finxdate">{drow(x.received_on)}</span>
+            <span className="finxdate">{drow(x[M.day])}</span>
             <span className="finxven"><b>{x.source}</b>{x.note && <small> · {x.note}</small>}</span>
             <span className="finxstore">{where(x)}</span>
             <span className="finxcat"></span>
@@ -706,9 +724,9 @@ function IncomeList({ data, store, storeName, from, to, reload, canEdit, setForm
         <div className="finxrow finxhead"><span></span><span>Total</span><span></span><span></span><span className="finxamt">{money(total)}</span></div>
       </div>}
       {open && createPortal(<div className="menuwrap cardwrap" onClick={() => setOpen(null)}>
-        <div className="permcard finxcard" role="dialog" aria-label="Income" onClick={(ev) => ev.stopPropagation()}>
+        <div className="permcard finxcard" role="dialog" aria-label={M.name} onClick={(ev) => ev.stopPropagation()}>
           <div className="permhead">
-            <span className="pwho"><b>{open.source}</b><span className="pemail">{dlong(open.received_on)} · {where(open)}</span></span>
+            <span className="pwho"><b>{open.source}</b><span className="pemail">{dlong(open[M.day])} · {where(open)}</span></span>
             <button type="button" className="iconbtn" onClick={() => setOpen(null)} aria-label="Close"><Icon name="x" size={20} /></button>
           </div>
           <div className="finxinfo">
@@ -720,6 +738,10 @@ function IncomeList({ data, store, storeName, from, to, reload, canEdit, setForm
         </div>
       </div>, document.body)}
     </section>)
+}
+// the row above the cards: the tab's "+ Add" on the left, the %/$ switch on the right
+function TopBar({ show, label, onAdd, bar }) {
+  return <div className="fintopbar">{show ? <button className="primary" onClick={onAdd}>{label}</button> : <span />}{bar}</div>
 }
 
 /* ── one purchase opened from the list: what it is and, for supplier invoices, what was bought ── */
@@ -763,8 +785,8 @@ function ExpenseDetail({ e, storeName, canEdit, onClose, onEdit, onDelete }) {
 /* ── Food Cost (purchases & expenses) ─────────────── */
 const blank = () => ({ spent_on: todayCT(), store_code: '', vendor: '', category: 'food', amount: '', invoice_no: '', note: '' })
 // purchases & expenses: the list, with add / edit / delete for admins. only='cogs' shows just the food cost purchases
-function ExpenseList({ data, store, stores, storeName, from, to, reload, canEdit, only = null }) {
-  const [form, setForm] = useState(null)
+// part="form": only the new / edit card (shown at the top of the tab); part="list": the list. The form state lives in the tab.
+function ExpenseList({ data, store, stores, storeName, from, to, reload, canEdit, only = null, form, setForm, part = 'list' }) {
   const [busy, setBusy] = useState(false)
   const [q, setQ] = useState('')
   const [kind, setKind] = useState(only || 'all')
@@ -791,10 +813,7 @@ function ExpenseList({ data, store, stores, storeName, from, to, reload, canEdit
     try { check(await sb.from('fin_expenses').delete().eq('id', e.id)); reload(); return true } catch (x) { ask.alert(x.message); return false }
   }
   const set = (k) => (ev) => setForm({ ...form, [k]: ev.target.value })
-  return (
-    <section>
-      {canEdit && <div className="finactions"><button className="primary" onClick={() => setForm({ ...blank(), category: only === 'cogs' ? 'food' : 'food' })}>+ Add expense</button></div>}
-      {canEdit && form && <Card title={form.id ? 'Edit Expense' : 'New Expense'} sub="An invoice, a bill or a card charge" foot={<><button className="small" onClick={() => setForm(null)}>Cancel</button><button className="small" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button></>}>
+  if (part === 'form') return canEdit && form ? <Card title={form.id ? 'Edit Expense' : 'New Expense'} sub="An invoice, a bill or a card charge" foot={<><button className="small" onClick={() => setForm(null)}>Cancel</button><button className="small" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button></>}>
         <div className="finform">
           <label>Date<input type="date" value={form.spent_on} onChange={set('spent_on')} /></label>
           <label>Store<select value={form.store_code} onChange={set('store_code')}><option value="">Whole company (shared)</option><option value="__corp">Corporate (management, in no store P&amp;L)</option>{stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>
@@ -807,7 +826,10 @@ function ExpenseList({ data, store, stores, storeName, from, to, reload, canEdit
           <label>Invoice #<input value={form.invoice_no} onChange={set('invoice_no')} placeholder="optional" /></label>
           <label className="finwide">Note<input value={form.note} onChange={set('note')} placeholder="optional" /></label>
         </div>
-      </Card>}
+      </Card> : null
+  return (
+    <section>
+
       <h2 className="finh2">{only === 'cogs' ? 'Food Cost Purchases' : 'Purchases & Expenses'}</h2>
       <div className="ofilters"><div className="ofilterbar">
         {!only && <div className="seg">{[['all', 'All'], ['cogs', 'Food cost'], ['opex', 'Operating'], ['out', 'Production & equipment']].map(([k, l]) => <button key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{l}</button>)}</div>}
@@ -838,6 +860,7 @@ function ExpenseList({ data, store, stores, storeName, from, to, reload, canEdit
 // Food Cost: only what makes up the food cost — where it comes from (supplier, category, store), how it moves, and the purchases
 const FOODCATS = CATS.filter((c) => c[2] === 'cogs')
 function Food(props) {
+  const [expForm, setExpForm] = useState(null)
   const { data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal } = props
   const [, , two, bigBar] = useBig()
   const [tipEl, setTip] = useTip()
@@ -859,7 +882,8 @@ function Food(props) {
   const dPrev = pts(T.foodPct, P.foodPct), dGoal = pts(T.foodPct, g)
   return (
     <section>
-      {bigBar}
+      <TopBar show={props.canEdit} label="+ Add expense" onAdd={() => setExpForm(blank())} bar={bigBar} />
+      <ExpenseList {...props} only="cogs" part="form" form={expForm} setForm={setExpForm} />
       <div className="plstats plstats2">
         {(() => { const [v, n] = two(T.foodPct, m0(T.cogs), dGoal == null ? '' : ` · ${Math.abs(dGoal).toFixed(1)} pts ${dGoal > 0 ? 'over' : 'under'} goal${dGoal > 0 ? ` (${m0(T.cogs - (g / 100) * T.rev)})` : ''}`); return <Stat main label="Food cost" value={has ? v : '—'} note={has ? n : 'no purchases yet'} goal={g != null ? pctG(g) : null} ok={g != null && has ? T.foodPct <= g : null} /> })()}
         <Stat tone="dark" label="Vs previous period" value={dPrev == null ? '—' : `${dPrev > 0 ? '+' : ''}${dPrev.toFixed(1)} pts`} note={P.foodPct != null ? `${pct(P.foodPct)} · ${rangeLabel(pFrom, pTo)}` : 'no data for the previous period'} />
@@ -899,7 +923,7 @@ function Food(props) {
           <tbody>{months.map((x) => <tr key={x.k}><td className="left"><b>{mlabel(x)}</b></td><td>{m0(x.t.rev)}</td>{FOODCATS.map(([c]) => <td key={c}>{m0(x.t.byCat[c] || 0)}</td>)}<td>{m0(x.t.cogs)}</td><td><b>{pct(x.t.foodPct)}</b></td></tr>)}</tbody>
         </table></div>
       </Card>}
-      <ExpenseList {...props} only="cogs" />
+      <ExpenseList {...props} only="cogs" form={expForm} setForm={setExpForm} />
       {tipEl}
     </section>
   )
