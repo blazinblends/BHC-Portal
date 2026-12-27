@@ -1,3 +1,4 @@
+import Tasks from './modules/Tasks.jsx'
 import { ask } from './dialog.jsx'
 import Icon from './Icon.jsx'
 import { HelpHost, HelpTab } from './Help.jsx'
@@ -95,6 +96,7 @@ export default function App() {
     : page === 'eval' && ws.mine.includes('evaluations') ? 'evaluations'
     : page === 'inv' && ws.mine.includes('inventory') ? 'inventory'
     : page === 'fin' && ws.mine.includes('finances') ? 'finances'
+    : page === 'tasks' ? 'tasks'
     : canProd && (page === 'prod' || tabs.some((t) => t[0] === page)) ? 'production' : 'home'
   const current = tabs.find((t) => t[0] === page) ? page : tabs[0]?.[0]
   const storeName = me.store_code ? ref.stores.find((s) => s.code === me.store_code)?.name : null
@@ -122,7 +124,7 @@ export default function App() {
           <a href="#home" className="brandlink" aria-label="Go to desktop"><img src="/logo.png" alt="BHC" /></a>
           <div>
             <div className="b1">BLAZIN' HOT CHICKEN</div>
-            <div className="b2">{view === 'production' ? 'Production & Supply' : view === 'evaluations' ? 'Evaluations' : view === 'inventory' ? 'Store Inventory' : view === 'finances' ? 'Finances' : view === 'workspace' ? 'Workspace · Users & Permissions' : view === 'stores' ? 'Workspace · Stores' : view === 'integrations' ? 'Workspace · Integrations' : view === 'toastlab' ? 'Toast Lab' : view === 'fryplanner' ? 'Fry Planner' : 'Workspace'}</div>
+            <div className="b2">{view === 'production' ? 'Production & Supply' : view === 'evaluations' ? 'Evaluations' : view === 'inventory' ? 'Store Inventory' : view === 'finances' ? 'Finances' : view === 'workspace' ? 'Workspace · Users & Permissions' : view === 'stores' ? 'Workspace · Stores' : view === 'integrations' ? 'Workspace · Integrations' : view === 'toastlab' ? 'Toast Lab' : view === 'fryplanner' ? 'Fry Planner' : view === 'tasks' ? 'Tasks' : 'Workspace'}</div>
           </div>
         </div>
         <div className="topright">
@@ -143,6 +145,7 @@ export default function App() {
       {view === 'evaluations' && <Evaluations me={me} ref_={ref} route={hash.split('/').slice(1)} />}
       {view === 'inventory' && <Inventory me={me} ref_={ref} route={hash.split('/').slice(1)} />}
       {view === 'finances' && <Finances me={me} ref_={ref} route={hash.split('/').slice(1)} />}
+      {view === 'tasks' && <Tasks me={me} route={hash.split('/').slice(1)} />}
       {view === 'production' && <>
         <nav className="tabs">
           {tabs.filter((t) => !t[2]).map(([k, label]) => (

@@ -1318,3 +1318,15 @@ th .tipbox { font-weight: 500; }
 .finxitems { padding: 0 18px; } .finxitems h4 { margin: 8px 0 6px; font-size: 14px; }
 .finxbtns { display: flex; justify-content: flex-end; gap: 8px; padding: 0 18px; }
 .fintopbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 0 8px; } .fintopbar .finbigbar { padding: 0; }
+/* Tasks */
+.taskbadge { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 99px; background: var(--red); color: #fff; font-size: 12px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; }
+.orow.task-late { border-left-color: var(--red); } .orow.task-open { border-left-color: var(--yellow); } .orow.task-done { border-left-color: var(--green); }
+.orow.task-off { opacity: .65; border-left-color: #adb5bd; }
+.tasklist, .mytasklist { display: flex; flex-direction: column; }
+.taskline { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); color: inherit; text-decoration: none; }
+.taskline > span:first-child { flex: 1; }
+.mytasklist { padding: 4px 16px 10px; }
+.mytasks { margin-bottom: 12px; }
+.taskstores { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 4px; }
+.taskstores .chk { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
+.flabel { display: block; font-weight: 700; font-size: 14px; }

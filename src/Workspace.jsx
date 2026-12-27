@@ -5,6 +5,19 @@ import React, { useEffect, useState } from 'react'
 import Icon from './Icon.jsx'
 import { sb, check } from './lib.js'
 import ModuleArt, { hasArt } from './ModuleArt.jsx'
+import { myOpenTasks } from './modules/Tasks.jsx'
+// my open tasks, kept fresh (the menu badge and the Desktop)
+function useMyTasks() {
+  const [list, setList] = useState(null)
+  useEffect(() => {
+    let live = true
+    const load = () => myOpenTasks().then((l) => { if (live) setList(l) }).catch(() => {})
+    load(); const t = setInterval(load, 5 * 60e3)
+    addEventListener('tasks', load); addEventListener('hashchange', load)
+    return () => { live = false; clearInterval(t); removeEventListener('tasks', load); removeEventListener('hashchange', load) }
+  }, [])
+  return list
+}
 
 // where each module opens (its first page is chosen by the module itself)
 const MENU_ICON = { production: 'truck', evaluations: 'clipboard', inventory: 'box', finances: 'wallet' }
@@ -78,11 +91,26 @@ function StoreKpis({ me }) {
     </div>)
 }
 
+// the Desktop reminder: what is still open for me (late first)
+function MyTasksCard() {
+  const list = useMyTasks()
+  if (!list || !list.length) return null
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' })
+  const late = list.filter((x) => x.overdue).length, dueToday = list.filter((x) => x.due === today).length
+  const top = [...list].sort((a, b) => a.due.localeCompare(b.due)).slice(0, 4)
+  return (
+    <div className="plcard mytasks">
+      <div className="plcardhead"><div><h3>My Tasks</h3><span className="small">{list.length} open{late ? ` · ${late} overdue` : ''}{dueToday ? ` · ${dueToday} due today` : ''}</span></div><div className="finheadright"><a className="cardlink" href="#tasks">Open Tasks</a></div></div>
+      <div className="mytasklist">{top.map((x) => <a key={x.def_id + (x.store_code || '')} href="#tasks" className="taskline"><span><b>{x.title}</b>{x.store_name ? <span className="muted small"> · {x.store_name}</span> : null}</span><span className={'spill ' + (x.overdue ? 'bad' : x.due === today ? 'warn' : 'even')}>{x.overdue ? 'Overdue' : x.due === today ? 'Due today' : 'Due ' + new Date(x.due + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })}</span></a>)}</div>
+    </div>)
+}
+
 export function Desktop({ me, ws }) {
   const mods = ws.modules.filter((m) => ws.mine.includes(m.key))
   return (
     <section className="desktop">
       {me.store_code && <StoreKpis me={me} />}
+      <MyTasksCard />
       <p className="muted">Choose where you want to work.</p>
       {!mods.length && <p className="notice">You don't have access to any module yet. Ask management to give you access.</p>}
       <div className="tiles">
@@ -113,6 +141,7 @@ export function Desktop({ me, ws }) {
 // the workspace menu: a drawer from the ☰ button, or a fixed side column on the workspace settings pages
 function MenuBody({ me, ws, current, onPassword, onClose, side, onCollapse }) {
   const mods = ws.modules.filter((m) => ws.mine.includes(m.key))
+  const tasks = useMyTasks()
   const go = () => onClose && onClose()
   return (
     <nav className={'drawer' + (side ? ' sidenav' : '')} aria-label="Workspace menu" onClick={(e) => e.stopPropagation()}>
@@ -123,6 +152,7 @@ function MenuBody({ me, ws, current, onPassword, onClose, side, onCollapse }) {
         {side && <button className="iconbtn sidetoggle" onClick={onCollapse} aria-label="Hide menu" title="Hide menu"><Icon name="left" size={18} /></button>}
       </div>
       <a href="#home" onClick={go} className={current === 'home' ? 'on' : ''}><Icon name="grid" size={18} /> Desktop</a>
+      <a href="#tasks" onClick={go} className={current === 'tasks' ? 'on' : ''}><Icon name="check" size={18} /> Tasks{tasks?.length > 0 && <span className="taskbadge">{tasks.length}</span>}</a>
       <div className="drawerlabel">MODULES</div>
       {mods.map((m) => <a key={m.key} href={MODULE_HOME[m.key] || '#home'} onClick={go} className={current === m.key ? 'on' : ''}><Icon name={MENU_ICON[m.key] || m.icon || 'grid'} size={18} /> {m.name}</a>)}
       <div className="drawerlabel">SETTINGS</div>
