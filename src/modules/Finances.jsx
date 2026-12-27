@@ -396,7 +396,7 @@ function PL({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal })
       {bigBar}
       <div className="plstats plstats3">
         {(() => { const gm = goal(store, 'sales_month'), gp = gm != null ? gm * daysBetween(from, to) / 30.44 : null; return <Stat main label="Net sales" value={m0(T.rev)} note={`${m0(T.sales)} gross · ${m0(T.fee)} app commission${gp ? ` · ${pct(100 * T.rev / gp, 0)} of goal` : ''}`} goal={gp ? m0(gp) : null} ok={gp ? T.rev >= gp : null} /> })()}
-        {(() => { const [v, n] = two(T.totalPct, m0(T.totalExp)); return <Stat tone="dark" label="Total cost" value={has ? v : '—'} note={has ? n : 'needs expenses'} /> })()}
+        {(() => { const [v, n] = two(T.totalPct, m0(T.totalExp)); const gt = g('profit_pct') != null ? 100 - g('profit_pct') : null; return <Stat tone="dark" label="Total cost" value={has ? v : '—'} note={has ? n : 'needs expenses'} goal={gt != null ? pctG(gt) : null} ok={gt != null && has && T.totalPct != null ? T.totalPct <= gt : null} /> })()}
         {(() => { const [v, n] = two(T.profitPct, (T.profit < 0 ? '-' : '') + m0(Math.abs(T.profit)), ` · ${changeNote(T.profit, P.profit)}`); return <Stat tone={T.profit >= 0 ? 'green' : 'loss'} label={T.profit >= 0 ? 'Profit' : 'Loss'} value={has ? v : '—'} note={has ? n : 'needs expenses'} goal={g('profit_pct') != null ? pctG(g('profit_pct')) : null} ok={has && g('profit_pct') != null ? T.profitPct >= g('profit_pct') : null} /> })()}
       </div>
       <div className="plstats plstats4">
