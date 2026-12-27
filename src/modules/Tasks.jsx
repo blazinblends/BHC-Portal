@@ -10,7 +10,7 @@ import Icon from '../Icon.jsx'
 
 export const TASK_MODULES = [['general', 'General Tasks'], ['production', 'Production & Supply'], ['inventory', 'Store Inventory'], ['evaluations', 'Evaluations'], ['finances', 'Finances']]
 const modName = (k) => TASK_MODULES.find((m) => m[0] === k)?.[1] || k
-const roleLabel = (m, r) => (r === 'store' ? 'Store Manager' : MODULE_ROLES[m]?.find((x) => x[0] === r)?.[1] || r)
+const roleLabel = (m, r) => (r === 'store' ? 'Store Manager' : r === 'person' ? 'Quick task' : MODULE_ROLES[m]?.find((x) => x[0] === r)?.[1] || r)
 const rolesOfModule = (m) => (m === 'general' ? [['store', 'Store Manager']] : (MODULE_ROLES[m] || []).filter(([r]) => r !== 'viewer'))
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 const TZ = 'America/Chicago'
@@ -50,12 +50,21 @@ function TaskCard({ x, onMark, showStore = true }) {
 export default function Tasks({ me, route }) {
   const [mine, setMine] = useState(null)
   const [can, setCan] = useState([])
+  const [sent, setSent] = useState(null)
+  const [people, setPeople] = useState([])
+  const [quick, setQuick] = useState(null)
   const [tick, setTick] = useState(0)
   const reload = () => { setTick((t) => t + 1); dispatchEvent(new Event('tasks')) }
   const tab = can.length && ['manage', 'completion'].includes(route?.[0]) ? route[0] : 'mine'
   useEffect(() => {
     sb.rpc('task_items', { p_only_me: true }).then(({ data }) => setMine(data || []))
-    Promise.all(TASK_MODULES.map(([k]) => sb.rpc('task_can_manage', { m: k }).then(({ data }) => (data ? k : null)))).then((r) => setCan(r.filter(Boolean)))
+    Promise.all(TASK_MODULES.map(([k]) => sb.rpc('task_can_manage', { m: k }).then(({ data }) => (data ? k : null)))).then((r) => {
+      const c = r.filter(Boolean); setCan(c)
+      if (c.length) {   // management: what I assigned, and the people I can give tasks to
+        sb.rpc('task_items', { p_only_me: false }).then(({ data }) => setSent((data || []).filter((x) => x.created_by === me.email)))
+        sb.rpc('task_roles').then(({ data }) => setPeople(data || []))
+      }
+    })
   }, [tick])
   async function mark(x, done) {
     try { check(await sb.rpc('task_mark', { p_def: x.def_id, p_store: x.store_code, p_start: x.pstart, p_done: done })); reload() } catch (e) { ask.alert(e.message) }
@@ -69,27 +78,31 @@ export default function Tasks({ me, route }) {
         <HelpTab />
       </nav>
       <main>
-        {tab === 'mine' && (mine == null ? <p className="muted">Loading…</p> : <MyTasks list={mine} onMark={mark} />)}
+        {(tab === 'mine' || tab === 'manage') && can.includes('general') && <>
+          {tab === 'mine' && <div className="fintopbar"><button className="primary" onClick={() => setQuick(blankQuick())}>+ Quick task</button><span /></div>}
+          {quick && <QuickForm form={quick} setForm={setQuick} people={people} reload={reload} />}</>}
+        {tab === 'mine' && (mine == null ? <p className="muted">Loading…</p> : <MyTasks list={mine} onMark={mark} sent={sent} people={people} reload={reload} manager={can.length > 0} />)}
         {tab === 'completion' && <Completion can={can} />}
-        {tab === 'manage' && <Manage can={can} me={me} reload={reload} tick={tick} onMark={mark} />}
+        {tab === 'manage' && <Manage can={can} me={me} reload={reload} tick={tick} onMark={mark} onQuick={can.includes('general') ? () => { setQuick(blankQuick()); scrollTo({ top: 0, behavior: 'smooth' }) } : null} />}
       </main>
     </>)
 }
 
-function MyTasks({ list, onMark }) {
+function MyTasks({ list, onMark, sent, people, reload, manager }) {
   const open = list.filter((x) => !x.done).sort((a, b) => a.due.localeCompare(b.due))
   const done = list.filter((x) => x.done)
   return (
     <section>
-      <h2 className="finh2">To Do</h2>
-      {!open.length ? <p className="muted">Nothing pending. Good work.</p> : <div className="finlist">{open.map((x) => <TaskCard key={x.def_id + (x.store_code || '') + x.pstart} x={x} onMark={onMark} />)}</div>}
+      {manager && <AssignedByMe sent={sent} people={people} reload={reload} />}
+      {(!manager || list.length > 0) && <h2 className="finh2">To Do</h2>}
+      {!manager && !open.length ? <p className="muted">Nothing pending. Good work.</p> : !open.length ? null : <div className="finlist">{open.map((x) => <TaskCard key={x.def_id + (x.store_code || '') + x.pstart} x={x} onMark={onMark} />)}</div>}
       {done.length > 0 && <><h2 className="finh2">Done</h2><div className="finlist">{done.map((x) => <TaskCard key={x.def_id + (x.store_code || '') + x.pstart} x={x} onMark={onMark} />)}</div></>}
     </section>)
 }
 
 const blankDef = (module, role = 'store') => ({ module, title: '', details: '', role, people: null, stores: null, freq: 'weekly', weekdays: [1], monthdays: [1], due_on: todayCT(), active: true })
 
-function Manage({ can, reload, tick, onMark }) {
+function Manage({ can, reload, tick, onMark, onQuick }) {
   const [defs, setDefs] = useState(null)
   const [items, setItems] = useState([])
   const [roles, setRoles] = useState([])
@@ -119,7 +132,7 @@ function Manage({ can, reload, tick, onMark }) {
   }
   return (
     <section>
-      <div className="fintopbar"><button className="primary" onClick={() => setForm(blankDef(fMod !== 'all' ? fMod : storeMods[0] || can[0], fRole !== 'all' ? fRole : storeMods.length ? 'store' : undefined))}>+ New task</button><span /></div>
+      <div className="fintopbar"><button className="primary" onClick={() => setForm(blankDef(fMod !== 'all' ? fMod : storeMods[0] || can[0], fRole !== 'all' ? fRole : storeMods.length ? 'store' : undefined))}>+ New task</button>{onQuick ? <button className="primary" onClick={onQuick}>+ Quick task</button> : null}<span className="grow" /></div>
       {form && <DefForm form={form} setForm={setForm} can={can} roles={roles} stores={stores} reload={reload} />}
       <div className="plcard taskfilters">
         <div className="plcardhead"><div><h3>Filters</h3><span className="small">{list.length} of {defs.length} tasks</span></div></div>
@@ -292,4 +305,65 @@ function Completion({ can }) {
         <Table title="By Task" sub="Every task, worst first" data={byTask} />
       </>}
     </section>)
+}
+
+const blankQuick = () => ({ title: '', details: '', people: [], due_on: todayCT(), duePick: 'today' })
+const nameIn = (people, e) => people.find((p) => p.email === e)?.name || e
+const whoOf = (x, people) => x.role === 'person' ? (x.people || []).map((e) => nameIn(people, e)).join(', ') : x.store_name || `${roleLabel(x.module, x.role)}${x.people ? ': ' + x.people.map((e) => nameIn(people, e)).join(', ') : ''}`
+
+// management: the tasks I assigned, one card each, with who has it and whether it is done
+function AssignedByMe({ sent, people, reload }) {
+  if (sent == null) return <p className="muted">Loading…</p>
+  const groups = [...sent.reduce((m, x) => m.set(x.def_id, [...(m.get(x.def_id) || []), x]), new Map()).values()]
+    .sort((a, b) => (a.every((x) => x.done) - b.every((x) => x.done)) || a[0].due.localeCompare(b[0].due))
+  async function cancel(x) {
+    if (!await ask.confirm(`Cancel the task “${x.title}”? It disappears for everyone it was sent to.`)) return
+    try { check(await sb.from('task_defs').delete().eq('id', x.def_id)); reload() } catch (e) { ask.alert(e.message) }
+  }
+  return (<>
+    <h2 className="finh2">Assigned by Me</h2>
+    {!groups.length ? <p className="muted">You have not assigned any task yet. Use “+ Quick task” for something for today, or Manage for tasks that repeat.</p>
+      : <div className="finlist">{groups.map((its) => { const x = its[0], done = its.filter((i) => i.done).length, late = its.some((i) => i.overdue)
+        return (
+          <article key={x.def_id} className={'orow finrow task-' + (done === its.length ? 'done' : late ? 'late' : 'open')}>
+            <div className="finrowtop"><div><b>{x.title}</b><div className="muted small">{x.role === 'person' ? whoOf(x, people) : `${roleLabel(x.module, x.role)}${its.length > 1 ? ` · ${its.length} stores` : x.store_name ? ' · ' + x.store_name : ''}`}</div></div>
+              {its.length > 1 ? <span className={'spill ' + (done === its.length ? 'ok' : late ? 'bad' : 'even')}>{done} of {its.length} done</span> : status(x)}</div>
+            {x.details && <div className="small">{x.details}</div>}
+            {its.length > 1 && done < its.length && <div className="muted small">Pending: {its.filter((i) => !i.done).map((i) => i.store_name || whoOf(i, people)).join(', ')}</div>}
+            {x.freq === 'once' && <div className="finrowbtns"><button className="small" onClick={() => cancel(x)}>Cancel task</button></div>}
+          </article>) })}</div>}
+  </>)
+}
+
+// Quick Task: what, for whom, for when. Goes straight to the people chosen.
+function QuickForm({ form, setForm, people, reload }) {
+  const [busy, setBusy] = useState(false)
+  const t = todayCT(), tm = addDays(t, 1)
+  const uniq = people.filter((p, i, a) => a.findIndex((q) => q.email === p.email) === i)
+  const label = (p) => `${p.name || p.email} · ${p.role === 'store' ? (p.store_code || 'Store') : roleLabel(p.module, p.role)}`
+  async function save() {
+    if (!form.title.trim()) return ask.alert('Write what has to be done.')
+    if (!form.people.length) return ask.alert('Choose who it is for.')
+    setBusy(true)
+    try {
+      check(await sb.from('task_defs').insert({ module: 'general', role: 'person', people: form.people, title: form.title.trim(), details: form.details.trim() || null, freq: 'once', due_on: form.due_on, active: true }))
+      setForm(null); reload()
+    } catch (e) { ask.alert(e.message) } finally { setBusy(false) }
+  }
+  return (
+    <div className="plcard">
+      <div className="plcardhead"><div><h3>Quick Task</h3><span className="small">Something that has to be done once: it goes straight to the people you choose</span></div></div>
+      <div className="finform">
+        <label className="finwide">What<input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="e.g. Send me a photo of the walk-in" autoFocus /></label>
+        <div className="finwide"><span className="flabel">For</span>
+          <MultiPick label="people" all="Nobody yet" value={form.people} allMeansEvery={false} onAll={() => setForm({ ...form, people: [] })}
+            items={uniq.map((p) => ({ key: p.email, text: label(p) }))} toggle={(e) => setForm({ ...form, people: form.people.includes(e) ? form.people.filter((x) => x !== e) : [...form.people, e] })} />
+        </div>
+        <label>Due<select value={form.duePick} onChange={(e) => setForm({ ...form, duePick: e.target.value, due_on: e.target.value === 'today' ? t : e.target.value === 'tomorrow' ? tm : form.due_on })}>
+          <option value="today">Today</option><option value="tomorrow">Tomorrow</option><option value="date">Pick a date</option></select></label>
+        {form.duePick === 'date' && <label>Due date<input type="date" min={t} value={form.due_on} onChange={(e) => setForm({ ...form, due_on: e.target.value })} /></label>}
+        <label className="finwide">Details<input value={form.details} onChange={(e) => setForm({ ...form, details: e.target.value })} placeholder="optional" /></label>
+      </div>
+      <div className="plcardfoot"><button className="small" onClick={() => setForm(null)}>Cancel</button><button className="small" disabled={busy} onClick={save}>{busy ? 'Sending…' : 'Send'}</button></div>
+    </div>)
 }
