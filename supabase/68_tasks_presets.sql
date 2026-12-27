@@ -42,11 +42,11 @@ language sql stable security definer set search_path = public as $$
     when 'prepare_orders' then (   -- nothing placed by the due day is still waiting to be prepared
         select case when not exists (select 1 from orders where status = 'Submitted' and cancelled_at is null
                                       and (placed_at at time zone 'America/Chicago')::date <= p_to)
-                    then coalesce((select max(prepared_at) from orders where (prepared_at at time zone 'America/Chicago')::date between p_from and p_to), now()) end)
+                    then coalesce((select max(prepared_at) from orders where (prepared_at at time zone 'America/Chicago')::date between p_from and p_to), p_from::timestamp at time zone 'America/Chicago') end)
     when 'load_shipment' then (    -- nothing prepared by the due day is still waiting to ship
         select case when not exists (select 1 from orders where status = 'Prepared' and cancelled_at is null
                                       and (prepared_at at time zone 'America/Chicago')::date <= p_to)
-                    then coalesce((select max(shipped_at) from orders where (shipped_at at time zone 'America/Chicago')::date between p_from and p_to), now()) end)
+                    then coalesce((select max(shipped_at) from orders where (shipped_at at time zone 'America/Chicago')::date between p_from and p_to), p_from::timestamp at time zone 'America/Chicago') end)
     end
 $$;
 

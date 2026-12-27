@@ -52,7 +52,7 @@ export default function Tasks({ me, route }) {
   const [can, setCan] = useState([])
   const [tick, setTick] = useState(0)
   const reload = () => { setTick((t) => t + 1); dispatchEvent(new Event('tasks')) }
-  const tab = route?.[0] === 'manage' && can.length ? 'manage' : 'mine'
+  const tab = can.length && ['manage', 'completion'].includes(route?.[0]) ? route[0] : 'mine'
   useEffect(() => {
     sb.rpc('task_items', { p_only_me: true }).then(({ data }) => setMine(data || []))
     Promise.all(TASK_MODULES.map(([k]) => sb.rpc('task_can_manage', { m: k }).then(({ data }) => (data ? k : null)))).then((r) => setCan(r.filter(Boolean)))
@@ -65,10 +65,12 @@ export default function Tasks({ me, route }) {
       <nav className="tabs">
         <a href="#tasks" className={tab === 'mine' ? 'on' : ''}>My Tasks</a>
         {can.length > 0 && <a href="#tasks/manage" className={tab === 'manage' ? 'on' : ''}>Manage</a>}
+        {can.length > 0 && <a href="#tasks/completion" className={tab === 'completion' ? 'on' : ''}>Completion</a>}
         <HelpTab />
       </nav>
       <main>
         {tab === 'mine' && (mine == null ? <p className="muted">Loading…</p> : <MyTasks list={mine} onMark={mark} />)}
+        {tab === 'completion' && <Completion can={can} />}
         {tab === 'manage' && <Manage can={can} me={me} reload={reload} tick={tick} onMark={mark} />}
       </main>
     </>)
@@ -229,4 +231,62 @@ function MultiPick({ label, all, value, onAll, items, toggle, allMeansEvery, emp
       </div>}
       {note && <span className="muted small taskpicknote">{note}</span>}
     </div>)
+}
+
+// how well the tasks are being done: for every due day in the period, done or not, and on time or not
+const addDays = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10) }
+const PERIODS = [['7', 'Last 7 days'], ['28', 'Last 4 weeks'], ['month', 'This month'], ['lastmonth', 'Last month']]
+const rangeOf = (k) => {
+  const t = todayCT()
+  if (k === 'month') return [t.slice(0, 8) + '01', t]
+  if (k === 'lastmonth') { const first = t.slice(0, 8) + '01'; const end = addDays(first, -1); return [end.slice(0, 8) + '01', end] }
+  return [addDays(t, -(Number(k) - 1)), t]
+}
+const rate = (a, b) => (b ? Math.round((100 * a) / b) : null)
+const RatePill = ({ v }) => (v == null ? <span className="muted">—</span> : <span className={'spill ' + (v >= 90 ? 'ok' : v >= 70 ? 'warn' : 'bad')}>{v}%</span>)
+function Completion({ can }) {
+  const [per, setPer] = useState('28')
+  const [fMod, setFMod] = useState('all'), [fRole, setFRole] = useState('all')
+  const [rows, setRows] = useState(null)
+  const [err, setErr] = useState('')
+  const [from, to] = rangeOf(per)
+  useEffect(() => { setRows(null); setErr(''); sb.rpc('task_completion', { p_from: from, p_to: to }).then(({ data, error }) => { if (error) setErr(error.message); else setRows(data || []) }) }, [from, to])
+  const roleOpts = [...new Map(can.flatMap((m) => rolesOfModule(m))).entries()]
+  const list = (rows || []).filter((r) => (fMod === 'all' || r.module === fMod) && (fRole === 'all' || r.role === fRole))
+  const sum = (xs) => xs.reduce((a, r) => ({ due: a.due + r.due, done: a.done + r.done, on_time: a.on_time + r.on_time }), { due: 0, done: 0, on_time: 0 })
+  const T = sum(list)
+  const group = (key, label) => [...list.reduce((m, r) => { const k = key(r); if (k == null) return m; const g = m.get(k) || { label: label(r), rows: [] }; g.rows.push(r); return m.set(k, g) }, new Map()).values()]
+    .map((g) => ({ ...g, ...sum(g.rows) })).sort((a, b) => (a.done / a.due) - (b.done / b.due))
+  const byStore = group((r) => r.store_code, (r) => `${r.store_code} · ${r.store_name}`)
+  const byTask = group((r) => r.def_id, (r) => `${r.title}`).map((g) => ({ ...g, sub: `${modName(g.rows[0].module)} · ${roleLabel(g.rows[0].module, g.rows[0].role)}` }))
+  const Table = ({ title, sub, data }) => (
+    <div className="plcard">
+      <div className="plcardhead"><div><h3>{title}</h3><span className="small">{sub}</span></div></div>
+      <div className="scroll"><table className="grid pltable fintable">
+        <thead><tr><th className="left">{title === 'By Store' ? 'Store' : 'Task'}</th><th>Due</th><th>Done</th><th>Completed</th><th>On time</th><th>Missed</th></tr></thead>
+        <tbody>{data.map((g) => <tr key={g.label}><td className="left"><b>{g.label}</b>{g.sub && <div className="muted small">{g.sub}</div>}</td><td>{g.due}</td><td>{g.done}</td><td><RatePill v={rate(g.done, g.due)} /></td><td><RatePill v={rate(g.on_time, g.due)} /></td><td className={g.due - g.done ? 'bad' : ''}>{g.due - g.done}</td></tr>)}</tbody>
+      </table></div>
+    </div>)
+  return (
+    <section>
+      <div className="plcard taskfilters">
+        <div className="plcardhead"><div><h3>Completion</h3><span className="small">{dshort(from)} – {dshort(to)} · every due day of the tasks that are on</span></div></div>
+        <div className="taskfilterrow"><span className="flabel">Period</span><div className="seg">{PERIODS.map(([k, l]) => <button key={k} className={per === k ? 'on' : ''} onClick={() => setPer(k)}>{l}</button>)}</div></div>
+        <div className="taskfilterrow"><span className="flabel">Module</span><div className="seg">{[['all', 'All'], ...TASK_MODULES.filter(([m]) => can.includes(m))].map(([k, l]) => <button key={k} className={fMod === k ? 'on' : ''} onClick={() => setFMod(k)}>{l}</button>)}</div></div>
+        <div className="taskfilterrow"><span className="flabel">Role</span><div className="seg">{[['all', 'All'], ...roleOpts].map(([k, l]) => <button key={k} className={fRole === k ? 'on' : ''} onClick={() => setFRole(k)}>{l}</button>)}</div></div>
+      </div>
+      {err && <p className="error">{err}</p>}
+      {!rows && !err && <p className="muted">Working it out…</p>}
+      {rows && !list.length && <p className="muted">No tasks were due in this period. Turn tasks on in Manage.</p>}
+      {rows && list.length > 0 && <>
+        <div className="plstats plstats4">
+          <div className="plstat main"><span>Completed</span><b>{rate(T.done, T.due)}%</b><small>{T.done} of {T.due} due</small></div>
+          <div className="plstat"><span>On time</span><b>{rate(T.on_time, T.due)}%</b><small>done by the due day</small></div>
+          <div className="plstat"><span>Late</span><b>{T.done - T.on_time}</b><small>done after the due day</small></div>
+          <div className={'plstat' + (T.due - T.done ? ' loss' : ' green')}><span>Missed</span><b>{T.due - T.done}</b><small>never done</small></div>
+        </div>
+        {byStore.length > 0 && <Table title="By Store" sub="Store tasks, worst first" data={byStore} />}
+        <Table title="By Task" sub="Every task, worst first" data={byTask} />
+      </>}
+    </section>)
 }
