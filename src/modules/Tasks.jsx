@@ -90,13 +90,11 @@ export default function Tasks({ me, route }) {
 
 function MyTasks({ list, onMark, sent, people, reload, manager }) {
   const open = list.filter((x) => !x.done).sort((a, b) => a.due.localeCompare(b.due))
-  const done = list.filter((x) => x.done)
   return (
     <section>
       {manager && <AssignedByMe sent={sent} people={people} reload={reload} />}
-      {(!manager || list.length > 0) && <h2 className="finh2">To Do</h2>}
+      {(!manager || open.length > 0) && <h2 className="finh2">To Do</h2>}
       {!manager && !open.length ? <p className="muted">Nothing pending. Good work.</p> : !open.length ? null : <div className="finlist">{open.map((x) => <TaskCard key={x.def_id + (x.store_code || '') + x.pstart} x={x} onMark={onMark} />)}</div>}
-      {done.length > 0 && <><h2 className="finh2">Done</h2><div className="finlist">{done.map((x) => <TaskCard key={x.def_id + (x.store_code || '') + x.pstart} x={x} onMark={onMark} />)}</div></>}
     </section>)
 }
 
@@ -314,15 +312,16 @@ const whoOf = (x, people) => x.role === 'person' ? (x.people || []).map((e) => n
 // management: the tasks I assigned, one card each, with who has it and whether it is done
 function AssignedByMe({ sent, people, reload }) {
   if (sent == null) return <p className="muted">Loading…</p>
+  // only what is still open: a task disappears once everyone it went to has done it
   const groups = [...sent.reduce((m, x) => m.set(x.def_id, [...(m.get(x.def_id) || []), x]), new Map()).values()]
-    .sort((a, b) => (a.every((x) => x.done) - b.every((x) => x.done)) || a[0].due.localeCompare(b[0].due))
+    .filter((its) => its.some((x) => !x.done)).sort((a, b) => a[0].due.localeCompare(b[0].due))
   async function cancel(x) {
     if (!await ask.confirm(`Cancel the task “${x.title}”? It disappears for everyone it was sent to.`)) return
     try { check(await sb.from('task_defs').delete().eq('id', x.def_id)); reload() } catch (e) { ask.alert(e.message) }
   }
   return (<>
     <h2 className="finh2">Assigned by Me</h2>
-    {!groups.length ? <p className="muted">You have not assigned any task yet. Use “+ Quick task” for something for today, or Manage for tasks that repeat.</p>
+    {!groups.length ? <p className="muted">Nothing you assigned is pending. Use “+ Quick task” for something for today, or Manage for tasks that repeat.</p>
       : <div className="finlist">{groups.map((its) => { const x = its[0], done = its.filter((i) => i.done).length, late = its.some((i) => i.overdue)
         return (
           <article key={x.def_id} className={'orow finrow task-' + (done === its.length ? 'done' : late ? 'late' : 'open')}>

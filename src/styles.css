@@ -1350,3 +1350,6 @@ th .tipbox { font-weight: 500; }
 .taskfilter select { min-height: 40px; }
 .fintopbar .grow { flex: 1; }
 .fintopbar:has(.grow) { justify-content: flex-start; }
+.mytasklist .taskline > span:first-child { flex: 1; }
+.mytasklist .taskline .taskauto { white-space: nowrap; }
+@media (max-width: 560px) { .mytasklist .taskline { flex-wrap: wrap; } .mytasklist .taskline > span:first-child { flex-basis: 100%; } }

@@ -94,14 +94,27 @@ function StoreKpis({ me }) {
 // the Desktop reminder: what is still open for me (late first)
 function MyTasksCard() {
   const list = useMyTasks()
+  const [busy, setBusy] = useState(null)
   if (!list || !list.length) return null
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' })
   const late = list.filter((x) => x.overdue).length, dueToday = list.filter((x) => x.due === today).length
-  const top = [...list].sort((a, b) => a.due.localeCompare(b.due)).slice(0, 4)
+  const all = [...list].sort((a, b) => a.due.localeCompare(b.due))
+  // marked right here; it disappears once done
+  async function done(x) {
+    setBusy(x.def_id + (x.store_code || '') + x.pstart)
+    const { error } = await sb.rpc('task_mark', { p_def: x.def_id, p_store: x.store_code, p_start: x.pstart, p_done: true })
+    setBusy(null)
+    if (error) ask.alert(error.message); else dispatchEvent(new Event('tasks'))
+  }
   return (
     <div className="plcard mytasks">
-      <div className="plcardhead"><div><h3>My Tasks</h3><span className="small">{list.length} open{late ? ` · ${late} overdue` : ''}{dueToday ? ` · ${dueToday} due today` : ''}</span></div><div className="finheadright"><a className="cardlink" href="#tasks">Open Tasks</a></div></div>
-      <div className="mytasklist">{top.map((x) => <a key={x.def_id + (x.store_code || '')} href="#tasks" className="taskline"><span><b>{x.title}</b>{x.store_name ? <span className="muted small"> · {x.store_name}</span> : null}</span><span className={'spill ' + (x.overdue ? 'bad' : x.due === today ? 'warn' : 'even')}>{x.overdue ? 'Overdue' : x.due === today ? 'Due today' : 'Due ' + new Date(x.due + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })}</span></a>)}</div>
+      <div className="plcardhead"><div><h3>My Tasks</h3><span className="small">{list.length} open{late ? ` · ${late} overdue` : ''}{dueToday ? ` · ${dueToday} due today` : ''}</span></div></div>
+      <div className="mytasklist">{all.map((x) => { const k = x.def_id + (x.store_code || '') + x.pstart; return (
+        <div key={k} className="taskline">
+          <span><b>{x.title}</b>{x.store_name ? <span className="muted small"> · {x.store_name}</span> : null}{x.details && <div className="muted small">{x.details}</div>}</span>
+          <span className={'spill ' + (x.overdue ? 'bad' : x.due === today ? 'warn' : 'even')}>{x.overdue ? 'Overdue' : x.due === today ? 'Due today' : 'Due ' + new Date(x.due + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })}</span>
+          {x.manual ? <button className="small" disabled={busy === k} onClick={() => done(x)}>{busy === k ? '…' : 'Mark done'}</button> : <span className="muted small taskauto">Closes by itself</span>}
+        </div>) })}</div>
     </div>)
 }
 
