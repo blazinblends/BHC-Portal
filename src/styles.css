@@ -1353,3 +1353,4 @@ th .tipbox { font-weight: 500; }
 .mytasklist .taskline > span:first-child { flex: 1; }
 .mytasklist .taskline .taskauto { white-space: nowrap; }
 @media (max-width: 560px) { .mytasklist .taskline { flex-wrap: wrap; } .mytasklist .taskline > span:first-child { flex-basis: 100%; } }
+.btnlink.small, .btnlink.small:hover { display: inline-flex; align-items: center; padding: 4px 10px; font-size: 13px; font-weight: 700; border: 1.5px solid #111; border-radius: 8px; background: #fff; color: #111; text-decoration: none; }

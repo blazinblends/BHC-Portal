@@ -61,7 +61,7 @@ export default function Tasks({ me, route }) {
     Promise.all(TASK_MODULES.map(([k]) => sb.rpc('task_can_manage', { m: k }).then(({ data }) => (data ? k : null)))).then((r) => {
       const c = r.filter(Boolean); setCan(c)
       if (c.length) {   // management: what I assigned, and the people I can give tasks to
-        sb.rpc('task_items', { p_only_me: false }).then(({ data }) => setSent((data || []).filter((x) => x.created_by === me.email)))
+        sb.rpc('task_items', { p_only_me: false }).then(({ data }) => setSent(data || []))
         sb.rpc('task_roles').then(({ data }) => setPeople(data || []))
       }
     })
@@ -81,18 +81,19 @@ export default function Tasks({ me, route }) {
         {(tab === 'mine' || tab === 'manage') && can.includes('general') && <>
           {tab === 'mine' && <div className="fintopbar"><button className="primary" onClick={() => setQuick(blankQuick())}>+ Quick task</button><span /></div>}
           {quick && <QuickForm form={quick} setForm={setQuick} people={people} reload={reload} />}</>}
-        {tab === 'mine' && (mine == null ? <p className="muted">Loading…</p> : <MyTasks list={mine} onMark={mark} sent={sent} people={people} reload={reload} manager={can.length > 0} />)}
+        {tab === 'mine' && (mine == null ? <p className="muted">Loading…</p> : <MyTasks list={mine} onMark={mark} sent={sent} people={people} reload={reload} manager={can.length > 0} me={me} onEdit={(f) => { setQuick(f); scrollTo({ top: 0, behavior: 'smooth' }) }} />)}
         {tab === 'completion' && <Completion can={can} />}
         {tab === 'manage' && <Manage can={can} me={me} reload={reload} tick={tick} onMark={mark} onQuick={can.includes('general') ? () => { setQuick(blankQuick()); scrollTo({ top: 0, behavior: 'smooth' }) } : null} />}
       </main>
     </>)
 }
 
-function MyTasks({ list, onMark, sent, people, reload, manager }) {
+function MyTasks({ list, onMark, sent, people, reload, manager, me, onEdit }) {
   const open = list.filter((x) => !x.done).sort((a, b) => a.due.localeCompare(b.due))
   return (
     <section>
-      {manager && <AssignedByMe sent={sent} people={people} reload={reload} />}
+      {manager && <AssignedBy title="Assigned by Me" mine sent={sent?.filter((x) => x.created_by === me.email)} people={people} reload={reload} onEdit={onEdit} />}
+      {manager && <AssignedBy title="Assigned by Others" sent={sent?.filter((x) => x.created_by !== me.email && !x.preset)} people={people} />}
       {(!manager || open.length > 0) && <h2 className="finh2">To Do</h2>}
       {!manager && !open.length ? <p className="muted">Nothing pending. Good work.</p> : !open.length ? null : <div className="finlist">{open.map((x) => <TaskCard key={x.def_id + (x.store_code || '') + x.pstart} x={x} onMark={onMark} />)}</div>}
     </section>)
@@ -306,11 +307,12 @@ function Completion({ can }) {
 }
 
 const blankQuick = () => ({ title: '', details: '', people: [], due_on: todayCT(), duePick: 'today' })
+const creator = (e, people) => people.find((p) => p.email === e)?.name || (e || '').split('@')[0]
 const nameIn = (people, e) => people.find((p) => p.email === e)?.name || e
 const whoOf = (x, people) => x.role === 'person' ? (x.people || []).map((e) => nameIn(people, e)).join(', ') : x.store_name || `${roleLabel(x.module, x.role)}${x.people ? ': ' + x.people.map((e) => nameIn(people, e)).join(', ') : ''}`
 
 // management: the tasks I assigned, one card each, with who has it and whether it is done
-function AssignedByMe({ sent, people, reload }) {
+function AssignedBy({ title, mine, sent, people, reload, onEdit }) {
   if (sent == null) return <p className="muted">Loading…</p>
   // only what is still open: a task disappears once everyone it went to has done it
   const groups = [...sent.reduce((m, x) => m.set(x.def_id, [...(m.get(x.def_id) || []), x]), new Map()).values()]
@@ -319,8 +321,9 @@ function AssignedByMe({ sent, people, reload }) {
     if (!await ask.confirm(`Cancel the task “${x.title}”? It disappears for everyone it was sent to.`)) return
     try { check(await sb.from('task_defs').delete().eq('id', x.def_id)); reload() } catch (e) { ask.alert(e.message) }
   }
+  if (!mine && !groups.length) return null
   return (<>
-    <h2 className="finh2">Assigned by Me</h2>
+    <h2 className="finh2">{title}</h2>
     {!groups.length ? <p className="muted">Nothing you assigned is pending. Use “+ Quick task” for something for today, or Manage for tasks that repeat.</p>
       : <div className="finlist">{groups.map((its) => { const x = its[0], done = its.filter((i) => i.done).length, late = its.some((i) => i.overdue)
         return (
@@ -329,7 +332,11 @@ function AssignedByMe({ sent, people, reload }) {
               {its.length > 1 ? <span className={'spill ' + (done === its.length ? 'ok' : late ? 'bad' : 'even')}>{done} of {its.length} done</span> : status(x)}</div>
             {x.details && <div className="small">{x.details}</div>}
             {its.length > 1 && done < its.length && <div className="muted small">Pending: {its.filter((i) => !i.done).map((i) => i.store_name || whoOf(i, people)).join(', ')}</div>}
-            {x.freq === 'once' && <div className="finrowbtns"><button className="small" onClick={() => cancel(x)}>Cancel task</button></div>}
+            {!mine && <div className="muted small">Set by {creator(x.created_by, people)}</div>}
+            {mine && <div className="finrowbtns">
+              {x.role === 'person' ? <button className="small" onClick={() => onEdit({ id: x.def_id, title: x.title, details: x.details || '', people: x.people || [], due_on: x.due, duePick: x.due === todayCT() ? 'today' : x.due === addDays(todayCT(), 1) ? 'tomorrow' : 'date' })}>Edit</button>
+                : <a className="btnlink small" href="#tasks/manage">Edit in Manage</a>}
+              {x.freq === 'once' && <button className="small" onClick={() => cancel(x)}>Cancel task</button>}</div>}
           </article>) })}</div>}
   </>)
 }
@@ -345,13 +352,15 @@ function QuickForm({ form, setForm, people, reload }) {
     if (!form.people.length) return ask.alert('Choose who it is for.')
     setBusy(true)
     try {
-      check(await sb.from('task_defs').insert({ module: 'general', role: 'person', people: form.people, title: form.title.trim(), details: form.details.trim() || null, freq: 'once', due_on: form.due_on, active: true }))
+      const row = { module: 'general', role: 'person', people: form.people, title: form.title.trim(), details: form.details.trim() || null, freq: 'once', due_on: form.due_on, active: true, updated_at: new Date().toISOString() }
+      if (form.id) check(await sb.from('task_defs').update(row).eq('id', form.id))
+      else check(await sb.from('task_defs').insert(row))
       setForm(null); reload()
     } catch (e) { ask.alert(e.message) } finally { setBusy(false) }
   }
   return (
     <div className="plcard">
-      <div className="plcardhead"><div><h3>Quick Task</h3><span className="small">Something that has to be done once: it goes straight to the people you choose</span></div></div>
+      <div className="plcardhead"><div><h3>{form.id ? 'Edit Quick Task' : 'Quick Task'}</h3><span className="small">Something that has to be done once: it goes straight to the people you choose</span></div></div>
       <div className="finform">
         <label className="finwide">What<input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="e.g. Send me a photo of the walk-in" autoFocus /></label>
         <div className="finwide"><span className="flabel">For</span>
@@ -363,6 +372,6 @@ function QuickForm({ form, setForm, people, reload }) {
         {form.duePick === 'date' && <label>Due date<input type="date" min={t} value={form.due_on} onChange={(e) => setForm({ ...form, due_on: e.target.value })} /></label>}
         <label className="finwide">Details<input value={form.details} onChange={(e) => setForm({ ...form, details: e.target.value })} placeholder="optional" /></label>
       </div>
-      <div className="plcardfoot"><button className="small" onClick={() => setForm(null)}>Cancel</button><button className="small" disabled={busy} onClick={save}>{busy ? 'Sending…' : 'Send'}</button></div>
+      <div className="plcardfoot"><button className="small" onClick={() => setForm(null)}>Cancel</button><button className="small" disabled={busy} onClick={save}>{busy ? 'Saving…' : form.id ? 'Save' : 'Send'}</button></div>
     </div>)
 }
