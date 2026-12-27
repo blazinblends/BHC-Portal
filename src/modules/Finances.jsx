@@ -728,7 +728,7 @@ function Food(props) {
       {per.length > 1 && <Card title="Food Cost by Store" sub={`${rangeLabel(from, to)} · each store’s own purchases + its share of company ones · highest first`}>
         <div className="scroll"><table className="grid pltable fintable">
           <thead><tr><th className="left">Store</th><th className="left finbarcol"></th><th>Net sales</th><th>Food cost</th><th>Food cost %</th><th>Goal</th><th>Previous period</th><th>Change</th></tr></thead>
-          <tbody>{per.sort((a, b) => (b.t.foodPct ?? -1) - (a.t.foodPct ?? -1)).map(({ st, t, p }) => { const gg = goal(st.code, 'food_pct'), d = pts(t.foodPct, p.foodPct); return (
+          <tbody>{per.map((x) => ({ ...x, few: x.t.rev < 2000 })).sort((a, b) => (a.few - b.few) || ((b.t.foodPct ?? -1) - (a.t.foodPct ?? -1))).map(({ st, t, p, few }) => { const gg = goal(st.code, 'food_pct'), d = few ? null : pts(t.foodPct, p.foodPct); if (few) return <tr key={st.code}><td className="left"><b>{st.code}</b> · {st.name}</td><td className="left finbarcol"></td><td>{m0(t.rev)}</td><td>{m0(t.cogs)}</td><td colSpan={4} className="muted">too few sales for a % (opening or closed)</td></tr>; return (
             <tr key={st.code}><td className="left"><b>{st.code}</b> · {st.name}</td>
               <td className="left finbarcol"><span className={'finbar' + (gg != null && t.foodPct > gg ? ' bad' : '')}><i style={{ width: `${Math.min(100, (t.foodPct || 0) * 1.6)}%` }} /></span></td>
               <td>{m0(t.rev)}</td><td>{m0(t.cogs)}</td><td><b className={gg != null && t.foodPct > gg ? 'bad' : ''}>{pct(t.foodPct)}</b></td><td className="muted">{gg != null ? pctG(gg) : '—'}</td>
