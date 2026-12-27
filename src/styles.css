@@ -1291,3 +1291,5 @@ th .tipbox { font-weight: 500; }
 .plstat .plgoal.no { background: #fdecec; color: #c92a2a; }
 .plstat.main .plgoal, .plstat.dark .plgoal, .plstat.green .plgoal, .plstat.loss .plgoal { background: rgba(255,255,255,.92); }
 .plstat > span { padding-right: 78px; }
+.plstats.plstats2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 600px) { .plstats.plstats2 { grid-template-columns: 1fr; } }

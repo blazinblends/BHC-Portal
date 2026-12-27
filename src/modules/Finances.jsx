@@ -539,10 +539,9 @@ function Sales({ data, cfg, store, stores, from, to, pFrom, pTo, lyFrom, lyTo, g
       <div className="plstats plstats3">
         <Stat label="Net sales (Toast)" value={m0(T.sales)} note={changeNote(T.sales, P.sales)} />
         {(() => { const [v, n] = two(share(T.fee, T.sales), m0(T.fee), ` · ${cfg.feePct}% of ${m0(T.third)} app sales`); return <Stat tone="dark" label="Delivery apps commission" value={v} note={n} /> })()}
-        <Stat main label="Net sales after fees" value={m0(T.rev)} note={changeNote(T.rev, P.rev)} goal={mgPeriod != null ? m0(mgPeriod) : null} ok={mgPeriod != null ? T.rev >= mgPeriod : null} />
+        <Stat main label="Net sales after fees" value={m0(T.rev)} note={mgPeriod ? `${pct(100 * T.rev / mgPeriod, 0)} of goal · ${T.rev >= mgPeriod ? m0(T.rev - mgPeriod) + ' above it' : m0(mgPeriod - T.rev) + ' to go'}` : changeNote(T.rev, P.rev)} goal={mgPeriod != null ? m0(mgPeriod) : null} ok={mgPeriod != null ? T.rev >= mgPeriod : null} />
       </div>
-      <div className="plstats plstats4">
-        {(() => { const r = mgPeriod ? T.rev / mgPeriod : null; return <Stat tone={r == null ? 'dark' : r >= 1 ? 'green' : 'loss'} label="Vs goal" value={r == null ? '—' : pct(100 * r, 0)} note={r == null ? 'no sales goal set' : r >= 1 ? `of the goal · ${m0(T.rev - mgPeriod)} above it` : `of the goal · ${m0(mgPeriod - T.rev)} to go`} /> })()}
+      <div className="plstats plstats3">
         <Stat label="Orders" value={T.orders.toLocaleString('en-US')} note={changeNote(T.orders, P.orders)} />
         <Stat label="Average ticket" value={money(T.avgTicket)} note={changeNote(T.avgTicket, P.avgTicket)} />
         <Stat label="Sales per week" value={m0(T.perWeek)} note={LY.sales ? changeNote(T.sales, LY.sales, 'same days last year') : `${T.days} day(s) with sales`} />
@@ -598,10 +597,9 @@ function Labor({ data, cfg, store, stores, from, to, pFrom, pTo, goal }) {
   return (
     <section>
       {bigBar}
-      <div className="plstats plstats3">
-        {(() => { const [v, n] = two(T.laborPct, m0(T.labor)); return <Stat main label="Labor" value={v} note={n} goal={g != null ? pctG(g) : null} ok={g != null && T.laborPct != null ? T.laborPct <= g : null} /> })()}
+      <div className="plstats plstats2">
+        {(() => { const d = T.laborPct != null && g != null ? T.laborPct - g : null; const [v, n] = two(T.laborPct, m0(T.labor), d == null ? '' : ` · ${Math.abs(d).toFixed(1)} pts ${d > 0 ? 'over' : 'under'} goal${d > 0 ? ` (${m0(T.labor - (g / 100) * T.rev)})` : ''}`); return <Stat main label="Labor" value={v} note={n} goal={g != null ? pctG(g) : null} ok={g != null && T.laborPct != null ? T.laborPct <= g : null} /> })()}
         {(() => { const d = T.laborPct != null && P.laborPct != null ? T.laborPct - P.laborPct : null; return <Stat tone="dark" label="Vs previous period" value={d == null ? '—' : `${d > 0 ? '+' : ''}${d.toFixed(1)} pts`} note={P.laborPct != null ? `${pct(P.laborPct)} · ${rangeLabel(pFrom, pTo)}` : 'no data for the previous period'} /> })()}
-        {(() => { const d = T.laborPct != null && g != null ? T.laborPct - g : null; return <Stat tone={d == null ? 'dark' : d <= 0 ? 'green' : 'loss'} label="Vs goal" value={d == null ? '—' : `${d > 0 ? '+' : ''}${d.toFixed(1)} pts`} note={g == null ? 'no goal set' : d <= 0 ? `under the ${pctG(g)} goal` : `over the ${pctG(g)} goal · ${m0(T.labor - (g / 100) * T.rev)} above it`} /> })()}
       </div>
       <div className="plstats plstats4">
         <Stat label="Wages" value={m0(T.wages)} note={changeNote(T.wages, P.wages)} />
@@ -729,10 +727,9 @@ function Food(props) {
   return (
     <section>
       {bigBar}
-      <div className="plstats plstats3">
-        {(() => { const [v, n] = two(T.foodPct, m0(T.cogs)); return <Stat main label="Food cost" value={has ? v : '—'} note={has ? n : 'no purchases yet'} goal={g != null ? pctG(g) : null} ok={g != null && has ? T.foodPct <= g : null} /> })()}
+      <div className="plstats plstats2">
+        {(() => { const [v, n] = two(T.foodPct, m0(T.cogs), dGoal == null ? '' : ` · ${Math.abs(dGoal).toFixed(1)} pts ${dGoal > 0 ? 'over' : 'under'} goal${dGoal > 0 ? ` (${m0(T.cogs - (g / 100) * T.rev)})` : ''}`); return <Stat main label="Food cost" value={has ? v : '—'} note={has ? n : 'no purchases yet'} goal={g != null ? pctG(g) : null} ok={g != null && has ? T.foodPct <= g : null} /> })()}
         <Stat tone="dark" label="Vs previous period" value={dPrev == null ? '—' : `${dPrev > 0 ? '+' : ''}${dPrev.toFixed(1)} pts`} note={P.foodPct != null ? `${pct(P.foodPct)} · ${rangeLabel(pFrom, pTo)}` : 'no data for the previous period'} />
-        <Stat tone={dGoal == null ? 'dark' : dGoal <= 0 ? 'green' : 'loss'} label="Vs goal" value={dGoal == null ? '—' : `${dGoal > 0 ? '+' : ''}${dGoal.toFixed(1)} pts`} note={g == null ? 'no goal set' : dGoal <= 0 ? `under the ${pctG(g)} goal` : `over the ${pctG(g)} goal · ${m0(T.cogs - (g / 100) * T.rev)} above it`} />
       </div>
       <div className="plstats plstats4">
         {FOODCATS.map(([c, l]) => { const a = T.byCat[c] || 0; const [v, n] = two(share(a, T.rev), m0(a), ` · ${pct(share(a, T.cogs), 0)} of food cost`); return <Stat key={c} label={l} value={has ? v : '—'} note={has ? n : ''} /> })}
