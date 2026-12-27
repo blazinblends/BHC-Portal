@@ -441,7 +441,7 @@ button.addphoto { border-style: dashed; color: var(--ink); background: #fff; }
 .permhead { display: flex; align-items: center; gap: 12px; padding: 14px 18px; background: var(--red); color: #fff; }
 .permhead .avatar { background: #fff; border-color: #fff; color: var(--red); }
 .permhead .pwho { flex: 1; } .permhead .pemail { color: #ffd6d6; }
-.permhead .iconbtn { color: #fff; background: transparent; border-color: rgba(255,255,255,.6); } .permhead .iconbtn:hover { background: var(--red-d); }
+.permhead .iconbtn { color: #fff; background: transparent; border-color: rgba(255,255,255,.6); } .permhead .iconbtn:hover, .permhead .iconbtn:focus, .permhead .iconbtn:active { background: transparent !important; color: #fff !important; border-color: rgba(255,255,255,.6) !important; }
 .permsec { margin-top: 12px; font-size: 12px; font-weight: 900; letter-spacing: .6px; text-transform: uppercase; color: var(--red); border-bottom: 2px solid var(--yellow-l); padding-bottom: 4px; }
 .permsec span { text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--muted); margin-left: 6px; }
 .permcard label { margin: 6px 0; }
