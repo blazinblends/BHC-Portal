@@ -539,6 +539,7 @@ function Sales(props) {
   const [, , two, bigBar] = useBig()
   const [tipEl, setTip] = useTip()
   const [vals, setVals] = useState(false)
+  const [incForm, setIncForm] = useState(null)
   const T = totals(data, from, to, store, cfg.burden), P = totals(data, pFrom, pTo, store, cfg.burden), LY = totals(data, lyFrom, lyTo, store, cfg.burden)
   const series = bucketSeries(data, from, to, store, cfg.burden, (t) => t.sales)
   const per = stores.map((s) => ({ s, t: totals(data, from, to, s.code, cfg.burden), p: totals(data, pFrom, pTo, s.code, cfg.burden), ly: totals(data, lyFrom, lyTo, s.code, cfg.burden) })).filter((x) => x.t.sales > 0 || x.p.sales > 0)
@@ -548,7 +549,8 @@ function Sales(props) {
   const wdRows = [...(store === 'all' ? stores.filter((s) => per.some((x) => x.s.code === s.code)) : stores.filter((s) => s.code === store)).map((s) => ({ k: s.code, label: `${s.code} · ${s.name}`, v: wd(s.code) })), ...(store === 'all' ? [{ k: 'all', label: 'All stores', v: wd('all'), bold: true }] : [])]
   return (
     <section>
-      {bigBar}
+      <div className="fintopbar">{props.canEdit ? <button className="primary" onClick={() => setIncForm(blankIncome())}>+ Add income</button> : <span />}{bigBar}</div>
+      {props.canEdit && incForm && <IncomeForm {...props} form={incForm} setForm={setIncForm} />}
       <div className="plstats plstats3">
         <Stat label="Net sales (Toast)" value={m0(T.sales)} note={changeNote(T.sales, P.sales)} />
         {(() => { const [v, n] = two(share(T.fee, T.sales), m0(T.fee), ` · ${cfg.feePct}% of ${m0(T.third)} app sales`); return <Stat tone="dark" label="Delivery apps commission" value={v} note={n} /> })()}
@@ -593,7 +595,7 @@ function Sales(props) {
         </table></div>
         <p className="muted small finpad">The best day of each store is marked.</p>
       </Card>
-      <IncomeList {...props} />
+      <IncomeList {...props} setForm={(f) => { setIncForm(f); scrollTo({ top: 0, behavior: 'smooth' }) }} />
       {tipEl}
     </section>
   )
@@ -651,12 +653,9 @@ function Labor({ data, cfg, store, stores, from, to, pFrom, pTo, goal }) {
 
 /* ── Other income: money in outside Toast (catering by check, a refund, a supplier rebate...) ── */
 const blankIncome = () => ({ received_on: todayCT(), store_code: '', source: '', amount: '', note: '' })
-function IncomeList({ data, store, stores, storeName, from, to, reload, canEdit }) {
-  const [form, setForm] = useState(null)
+// the new / edit income form, shown at the top of Sales under "+ Add income"
+function IncomeForm({ stores, reload, form, setForm }) {
   const [busy, setBusy] = useState(false)
-  const [open, setOpen] = useState(null)
-  const list = (data.income || []).filter((x) => x.received_on >= from && x.received_on <= to && (store === 'all' || x.store_code === store || x.store_code == null))
-  const total = list.reduce((a, x) => a + Number(x.amount || 0), 0)
   async function save() {
     const f = form
     if (!f.source.trim()) return ask.alert('Write where the money came from.')
@@ -670,26 +669,31 @@ function IncomeList({ data, store, stores, storeName, from, to, reload, canEdit 
       setForm(null); reload()
     } catch (e) { ask.alert(e.message) } finally { setBusy(false) }
   }
+  const set = (k) => (ev) => setForm({ ...form, [k]: ev.target.value })
+  return <Card title={form.id ? 'Edit Income' : 'New Income'} sub="Money that came in outside Toast: a catering paid by check, a refund, a supplier rebate" foot={<><button className="small" onClick={() => setForm(null)}>Cancel</button><button className="small" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button></>}>
+    <div className="finform">
+      <label>Date<input type="date" value={form.received_on} onChange={set('received_on')} /></label>
+      <label>Store<select value={form.store_code} onChange={set('store_code')}><option value="">Whole company (shared by sales)</option>{stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>
+      <label>From<input value={form.source} onChange={set('source')} placeholder="e.g. Catering, PFG rebate, refund" /></label>
+      <label>Amount ($)<input type="number" step="0.01" inputMode="decimal" value={form.amount} onChange={set('amount')} /></label>
+      <label className="finwide">Note<input value={form.note} onChange={set('note')} placeholder="optional" /></label>
+    </div>
+  </Card>
+}
+// the list of other income at the end of Sales: one row each; tap a row for its detail (Edit and Delete there)
+function IncomeList({ data, store, storeName, from, to, reload, canEdit, setForm }) {
+  const [open, setOpen] = useState(null)
+  const list = (data.income || []).filter((x) => x.received_on >= from && x.received_on <= to && (store === 'all' || x.store_code === store || x.store_code == null))
+  const total = list.reduce((a, x) => a + Number(x.amount || 0), 0)
   async function del(x) {
     if (!await ask.confirm(`Delete ${x.source} · ${money(x.amount)} from ${dlong(x.received_on)}? This can’t be undone.`)) return false
     try { check(await sb.from('fin_income').delete().eq('id', x.id)); reload(); return true } catch (e) { ask.alert(e.message); return false }
   }
-  const set = (k) => (ev) => setForm({ ...form, [k]: ev.target.value })
   const where = (x) => (x.store_code ? storeName(x.store_code) : 'Whole company (shared)')
   return (
     <section>
       <h2 className="finh2">Other Income</h2>
-      {canEdit && <div className="finactions"><button className="primary" onClick={() => setForm(blankIncome())}>+ Add income</button></div>}
-      {canEdit && form && <Card title={form.id ? 'Edit Income' : 'New Income'} sub="Money that came in outside Toast: a catering paid by check, a refund, a supplier rebate" foot={<><button className="small" onClick={() => setForm(null)}>Cancel</button><button className="small" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button></>}>
-        <div className="finform">
-          <label>Date<input type="date" value={form.received_on} onChange={set('received_on')} /></label>
-          <label>Store<select value={form.store_code} onChange={set('store_code')}><option value="">Whole company (shared by sales)</option>{stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>
-          <label>From<input value={form.source} onChange={set('source')} placeholder="e.g. Catering, PFG rebate, refund" /></label>
-          <label>Amount ($)<input type="number" step="0.01" inputMode="decimal" value={form.amount} onChange={set('amount')} /></label>
-          <label className="finwide">Note<input value={form.note} onChange={set('note')} placeholder="optional" /></label>
-        </div>
-      </Card>}
-      {!list.length ? <p className="muted">No other income in this period. It is added to net sales as “Other income”.</p> : <div className="finxlist">
+      {!list.length ? <p className="muted">No other income in this period. Use “+ Add income” at the top; it is added to net sales as “Other income”.</p> : <div className="finxlist">
         <div className="finxrow finxhead"><span>Date</span><span>From</span><span>Store</span><span></span><span className="finxamt">Amount</span></div>
         {list.map((x) => (
           <div key={x.id} role="button" tabIndex={0} className="finxrow" onClick={() => setOpen(x)} onKeyDown={(ev) => ev.key === 'Enter' && setOpen(x)}>
