@@ -8,7 +8,7 @@ import { HelpTab } from '../Help.jsx'
 import { MODULE_ROLES } from '../Workspace.jsx'
 import Icon from '../Icon.jsx'
 
-export const TASK_MODULES = [['general', 'General'], ['production', 'Production & Supply'], ['inventory', 'Store Inventory'], ['evaluations', 'Evaluations'], ['finances', 'Finances']]
+export const TASK_MODULES = [['general', 'General Tasks'], ['production', 'Production & Supply'], ['inventory', 'Store Inventory'], ['evaluations', 'Evaluations'], ['finances', 'Finances']]
 const modName = (k) => TASK_MODULES.find((m) => m[0] === k)?.[1] || k
 const roleLabel = (m, r) => (r === 'store' ? 'Store Manager' : MODULE_ROLES[m]?.find((x) => x[0] === r)?.[1] || r)
 const rolesOfModule = (m) => (m === 'general' ? [['store', 'Store Manager']] : (MODULE_ROLES[m] || []).filter(([r]) => r !== 'viewer'))
@@ -94,18 +94,17 @@ function Manage({ can, reload, tick, onMark }) {
   const [stores, setStores] = useState([])
   const [form, setForm] = useState(null)
   const [open, setOpen] = useState(null)
+  const [fMod, setFMod] = useState('all'), [fRole, setFRole] = useState('all'), [fState, setFState] = useState('all')
   useEffect(() => {
     Promise.all([sb.from('task_defs').select('*').order('module').order('title'), sb.rpc('task_items', { p_only_me: false }), sb.rpc('task_roles'), sb.from('stores').select('code,name').eq('active', true).order('sort').order('code')])
       .then(([d, i, p, s]) => { setDefs((d.data || []).filter((x) => can.includes(x.module))); setItems(i.data || []); setRoles(p.data || []); setStores(s.data || []) })
   }, [tick, can.join()])
   if (!defs) return <p className="muted">Loading…</p>
-  // blocks: Store Manager (every module), then each module's other roles
+  // one list, with filters by module, role and status
   const storeMods = can.filter((m) => m === 'general' || rolesOfModule(m).some(([r]) => r === 'store'))
-  const blocks = [
-    ...(storeMods.length ? [{ key: 'store', title: 'Store Manager', sub: 'Every store manager, for their own store, whatever the module', module: storeMods[0], role: 'store', defs: defs.filter((d) => d.role === 'store') }] : []),
-    ...TASK_MODULES.filter(([m]) => m !== 'general' && can.includes(m)).flatMap(([m, ml]) => rolesOfModule(m).filter(([r]) => r !== 'store').map(([r, rl]) => (
-      { key: m + r, title: `${rl} · ${ml}`, module: m, role: r, defs: defs.filter((d) => d.module === m && d.role === r) }))),
-  ]
+  const roleOpts = [...new Map(can.flatMap((m) => rolesOfModule(m))).entries()]   // [role, label], once each
+  const stateOf = (d) => { if (!d.active) return 'off'; const its = items.filter((x) => x.def_id === d.id); return its.some((x) => x.overdue) ? 'overdue' : its.some((x) => !x.done) ? 'pending' : 'done' }
+  const list = defs.filter((d) => (fMod === 'all' || d.module === fMod) && (fRole === 'all' || d.role === fRole) && (fState === 'all' || stateOf(d) === fState))
   const nameOf = (e) => roles.find((p) => p.email === e)?.name || e
   const who = (d) => (d.people ? d.people.map(nameOf).join(', ') : `Everyone${d.role === 'store' ? '' : ' with the role'}`)
   const storesText = (d) => !d.stores ? (d.role === 'store' ? 'every store' : '') : d.stores.length === stores.length ? 'every store' : d.stores.length === 1 ? stores.find((s) => s.code === d.stores[0])?.name || d.stores[0] : `${d.stores.length} stores`
@@ -118,17 +117,20 @@ function Manage({ can, reload, tick, onMark }) {
   }
   return (
     <section>
-      <div className="fintopbar"><button className="primary" onClick={() => setForm(blankDef(blocks[0]?.module || can[0], blocks[0]?.role))}>+ New task</button><span /></div>
+      <div className="fintopbar"><button className="primary" onClick={() => setForm(blankDef(fMod !== 'all' ? fMod : storeMods[0] || can[0], fRole !== 'all' ? fRole : storeMods.length ? 'store' : undefined))}>+ New task</button><span /></div>
       {form && <DefForm form={form} setForm={setForm} can={can} roles={roles} stores={stores} reload={reload} />}
-      {blocks.map((bk) => { const group = bk.defs; return (<React.Fragment key={bk.key}>
-      <div className="taskblockhead"><h2 className="finh2">{bk.title}</h2><button className="small" onClick={() => { setForm(blankDef(bk.module, bk.role)); scrollTo({ top: 0, behavior: 'smooth' }) }}>+ Add task</button></div>
-      {bk.sub && <p className="muted small taskblocksub">{bk.sub}</p>}
-      {!group.length && <p className="muted">No tasks yet.</p>}
-      <div className="finlist">{group.map((d) => {
+      <div className="plcard taskfilters">
+        <div className="plcardhead"><div><h3>Filters</h3><span className="small">{list.length} of {defs.length} tasks</span></div></div>
+        <div className="taskfilterrow"><span className="flabel">Module</span><div className="seg">{[['all', 'All'], ...TASK_MODULES.filter(([m]) => can.includes(m))].map(([k, l]) => <button key={k} className={fMod === k ? 'on' : ''} onClick={() => setFMod(k)}>{l}</button>)}</div></div>
+        <div className="taskfilterrow"><span className="flabel">Role</span><div className="seg">{[['all', 'All'], ...roleOpts].map(([k, l]) => <button key={k} className={fRole === k ? 'on' : ''} onClick={() => setFRole(k)}>{l}</button>)}</div></div>
+        <div className="taskfilterrow"><span className="flabel">Status</span><div className="seg">{[['all', 'All'], ['overdue', 'Overdue'], ['pending', 'Pending'], ['done', 'Done'], ['off', 'Off']].map(([k, l]) => <button key={k} className={fState === k ? 'on' : ''} onClick={() => setFState(k)}>{l}</button>)}</div></div>
+      </div>
+      {!list.length && <p className="muted">No tasks with these filters.</p>}
+      <div className="finlist">{list.map((d) => {
         const all = items.filter((x) => x.def_id === d.id), its = all.filter((x) => !x.overdue || x.due >= todayCT()), late = all.filter((x) => x.overdue).length, done = its.filter((x) => x.done).length
         return (
           <article key={d.id} className={'orow finrow' + (d.active ? '' : ' task-off')}>
-            <div className="finrowtop"><div><b>{d.title}</b><div className="muted small">{d.role === 'store' ? modName(d.module) + ' · ' : ''}{who(d)}{storesText(d) ? ` · ${storesText(d)}` : ''} · {freqText(d)}{d.preset ? ' · built in' : ''}</div></div>
+            <div className="finrowtop"><div><b>{d.title}</b><div className="muted small">{modName(d.module)} · {roleLabel(d.module, d.role)}: {who(d)}{storesText(d) ? ` · ${storesText(d)}` : ''} · {freqText(d)}{d.preset ? ' · built in' : ''}</div></div>
               {d.active ? (its.length ? <span className={'spill ' + (late ? 'bad' : done === its.length ? 'ok' : 'even')}>{done} of {its.length} done{late ? ` · ${late} overdue` : ''}</span> : <span className="spill even">On</span>) : <span className="spill even">Off</span>}</div>
             {d.details && <div className="small">{d.details}</div>}
             {open === d.id && all.length > 0 && <div className="tasklist">{all.map((x) => <div key={(x.store_code || 'p') + x.pstart} className="taskline"><span>{x.store_name || who(d)}</span>{status(x)}{x.manual && <button className="small" onClick={() => onMark(x, !x.done)}>{x.done ? 'Not done' : 'Mark done'}</button>}</div>)}</div>}
@@ -139,7 +141,7 @@ function Manage({ can, reload, tick, onMark }) {
               {!d.preset && <button className="small" onClick={() => del(d)}>Delete</button>}
             </div>
           </article>)
-      })}</div></React.Fragment>) })}
+      })}</div>
     </section>)
 }
 

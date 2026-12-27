@@ -1340,3 +1340,8 @@ th .tipbox { font-weight: 500; }
 .taskblockhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; }
 .taskblockhead .finh2 { margin: 0; }
 .taskblocksub { margin: 2px 0 8px; }
+.taskfilters { margin-bottom: 12px; }
+.taskfilterrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 16px; }
+.taskfilterrow:last-child { padding-bottom: 14px; }
+.taskfilterrow .flabel { min-width: 60px; }
+.taskfilterrow .seg { flex-wrap: wrap; }
