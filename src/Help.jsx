@@ -1,6 +1,7 @@
 // Help: the "?" button in the top bar opens a short guide to the screen you are on, in English or Spanish
 import React, { useEffect, useState } from 'react'
 import Icon from './Icon.jsx'
+import { createPortal } from 'react-dom'
 
 // each guide: what it is for, then one line per part of the screen, then the numbers worth knowing
 const G = {
@@ -185,7 +186,7 @@ export function CardHelp({ title, items }) {
   if (!list.length) return null
   return <span className="tipwrap" onClick={(e) => e.stopPropagation()}>
     <button type="button" className="tipbtn" aria-label={`What the ${title} settings do`} onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen(true) }}>?</button>
-    {open && <div className="menuwrap cardwrap" onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen(false) }}>
+    {open && createPortal(<div className="menuwrap cardwrap" onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen(false) }}>
       <div className="permcard helpcard" role="dialog" aria-label={title} onClick={(e) => { e.preventDefault(); e.stopPropagation() }}>
         <div className="permhead">
           <span className="avatar">?</span>
@@ -194,6 +195,6 @@ export function CardHelp({ title, items }) {
         </div>
         <dl className="helplist">{list.map(([k, v]) => <React.Fragment key={k}><dt>{k}</dt><dd>{v}</dd></React.Fragment>)}</dl>
       </div>
-    </div>}
+    </div>, document.body)}
   </span>
 }
