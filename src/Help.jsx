@@ -157,11 +157,22 @@ export function HelpHost({ view }) {
 
 // a "?" next to a setting: tap it for one or two lines on what the setting does
 export function Tip({ text }) {
-  const [open, setOpen] = useState(false)
-  useEffect(() => { if (!open) return; const c = () => setOpen(false); const t = setTimeout(() => addEventListener('click', c), 0); return () => { clearTimeout(t); removeEventListener('click', c) } }, [open])
+  const [at, setAt] = useState(null)   // where the box opens: fixed to the screen, so a card's edge never cuts it
+  useEffect(() => {
+    if (!at) return
+    const c = () => setAt(null)
+    const t = setTimeout(() => { addEventListener('click', c); addEventListener('scroll', c, true) }, 0)
+    return () => { clearTimeout(t); removeEventListener('click', c); removeEventListener('scroll', c, true) }
+  }, [at])
   if (!text) return null
+  const toggle = (e) => {
+    e.preventDefault(); e.stopPropagation()
+    if (at) return setAt(null)
+    const r = e.currentTarget.getBoundingClientRect(), w = Math.min(260, innerWidth - 16)
+    setAt({ top: r.bottom + 6, left: Math.max(8, Math.min(r.left - 8, innerWidth - w - 8)), width: w })
+  }
   return <span className="tipwrap">
-    <button type="button" className="tipbtn" aria-label="What is this?" aria-expanded={open} onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen(!open) }}>?</button>
-    {open && <span className="tipbox" role="tooltip" onClick={(e) => { e.preventDefault(); e.stopPropagation() }}>{text}</span>}
+    <button type="button" className="tipbtn" aria-label="What is this?" aria-expanded={!!at} onClick={toggle}>?</button>
+    {at && <span className="tipbox" role="tooltip" style={{ top: at.top, left: at.left, maxWidth: at.width }} onClick={(e) => { e.preventDefault(); e.stopPropagation() }}>{text}</span>}
   </span>
 }
