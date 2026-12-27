@@ -63,11 +63,13 @@ function StoreKpis({ me }) {
       <div className="plcardhead"><h3>Your store · {k.store}</h3><span className="small">Labor and food cost, as a % of net sales</span></div>
       <div className="plstats plstats2 storekpistats">
         <div className="plstat">
+          {k.labor_goal != null && <em className={'plgoal' + (fresh && k.labor_pct != null ? (k.labor_pct <= k.labor_goal ? ' ok' : ' no') : '')}>Goal {+k.labor_goal}%</em>}
           <span>Labor % <span className="tag kpilive">Live</span></span>
           <b>{fresh && k.labor_pct != null ? k.labor_pct.toFixed(1) + '%' : '—'}</b>
           <small>{!fresh ? 'Waiting for today’s first sales' : k.labor_pct == null ? 'No sales yet today' : `Today so far · updated ${at}${k.clocked_in ? ` · ${k.clocked_in} clocked in` : ''}`}</small>
         </div>
         <div className="plstat">
+          {k.food_goal != null && <em className={'plgoal' + (k.food_pct != null ? (Number(k.food_pct) <= k.food_goal ? ' ok' : ' no') : '')}>Goal {+k.food_goal}%</em>}
           <span>Food cost % <span className="tag">Last week</span></span>
           <b>{k.food_pct != null ? Number(k.food_pct).toFixed(1) + '%' : '—'}</b>
           <small>{shortDay(k.week_from)} – {shortDay(k.week_to)}{k.invoices_through ? ` · invoices loaded through ${shortDay(k.invoices_through)}` : ' · no invoices loaded yet'}</small>
