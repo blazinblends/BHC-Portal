@@ -1293,3 +1293,27 @@ th .tipbox { font-weight: 500; }
 .plstat > span { padding-right: 78px; }
 .plstats.plstats2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @media (max-width: 600px) { .plstats.plstats2 { grid-template-columns: 1fr; } }
+/* purchases & expenses: one compact row per purchase; tap it for the detail */
+.finxlist { background: #fff; border: 1.5px solid var(--line); border-radius: 14px; overflow: hidden; margin-bottom: 10px; }
+.finxrow { display: grid; grid-template-columns: 82px minmax(0, 2fr) minmax(0, 1.2fr) minmax(0, 1.2fr) 100px; gap: 10px; align-items: center; padding: 7px 12px; border-top: 1px solid var(--line); font-size: 13.5px; cursor: pointer; }
+.finxrow > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.finxrow.finxhead { border-top: 0; background: #f4f4f4; font-size: 12px; font-weight: 800; text-transform: uppercase; color: #666; cursor: default; }
+.finxrow .finxamt { text-align: right; font-weight: 800; }
+.finxrow small { color: #777; }
+.finxdate { color: #555; }
+.finxdot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: #999; vertical-align: 1px; }
+.finxdot.fin-cogs { background: #e30b0b; } .finxdot.fin-opex { background: #2f6fde; } .finxdot.fin-out { background: #888; }
+@media (max-width: 700px) {
+  .finxrow { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'ven amt' 'meta meta'; row-gap: 1px; }
+  .finxrow.finxhead { display: none; }
+  .finxven { grid-area: ven; } .finxamt { grid-area: amt; }
+  .finxdate, .finxstore, .finxcat { grid-area: meta; font-size: 12px; color: #666; }
+  .finxdate { justify-self: start; } .finxstore { justify-self: center; } .finxcat { justify-self: end; }
+}
+.finxcard { width: min(720px, 100%); }
+.finxinfo { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; padding: 4px 18px; }
+.finxinfo > div { display: flex; flex-direction: column; } .finxinfo span { font-size: 11px; font-weight: 800; text-transform: uppercase; color: #777; }
+.finxinfo .finwide { grid-column: 1 / -1; }
+@media (max-width: 600px) { .finxinfo { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.finxitems { padding: 0 18px; } .finxitems h4 { margin: 8px 0 6px; font-size: 14px; }
+.finxbtns { display: flex; justify-content: flex-end; gap: 8px; padding: 0 18px; }

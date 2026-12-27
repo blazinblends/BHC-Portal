@@ -9,6 +9,7 @@ import { CardHelp } from '../Help.jsx'
 import { HelpTab } from '../Help.jsx'
 import { ask } from '../dialog.jsx'
 import React, { useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import Icon from '../Icon.jsx'
 import { sb, check } from '../lib.js'
 import { money, loadCosts, packCost } from '../cost.js'
@@ -635,6 +636,44 @@ function Labor({ data, cfg, store, stores, from, to, pFrom, pTo, goal }) {
   )
 }
 
+/* ── one purchase opened from the list: what it is and, for supplier invoices, what was bought ── */
+const drow = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: '2-digit', timeZone: 'UTC' })
+function ExpenseDetail({ e, storeName, canEdit, onClose, onEdit, onDelete }) {
+  const [items, setItems] = useState(null)
+  useEffect(() => {
+    const k = (ev) => ev.key === 'Escape' && onClose(); addEventListener('keydown', k)
+    if (e.invoice_no) sb.from('fin_expense_items').select('item,brand,pack,qty,unit_price,amount').eq('vendor', e.vendor).eq('invoice_no', e.invoice_no).order('id').then(({ data }) => setItems(data || []))
+    else setItems([])
+    return () => removeEventListener('keydown', k)
+  }, [e.id])
+  const tot = (items || []).reduce((a, x) => a + Number(x.amount || 0), 0)
+  return createPortal(<div className="menuwrap cardwrap" onClick={onClose}>
+    <div className="permcard finxcard" role="dialog" aria-label={`${e.vendor} purchase`} onClick={(ev) => ev.stopPropagation()}>
+      <div className="permhead">
+        <span className="pwho"><b>{e.vendor}</b><span className="pemail">{dlong(e.spent_on)} · {e.store_code ? storeName(e.store_code) : 'Whole company (shared)'}</span></span>
+        <button type="button" className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="x" size={20} /></button>
+      </div>
+      <div className="finxinfo">
+        <div><span>Amount</span><b>{money(e.amount)}</b></div>
+        <div><span>Category</span><b>{catName(e.category)}</b></div>
+        <div><span>Invoice</span><b>{e.invoice_no || '—'}</b></div>
+        <div><span>Source</span><b>{SOURCES[e.source] || e.source}</b></div>
+        {e.note && <div className="finwide"><span>Note</span><b>{e.note}</b></div>}
+      </div>
+      <div className="finxitems">
+        <h4>What was bought</h4>
+        {items == null ? <p className="muted small">Loading…</p> : !items.length ? <p className="muted small">{e.invoice_no ? 'No product detail for this invoice.' : 'No invoice number, so there is no product detail.'}</p> : <>
+          <div className="scroll"><table className="grid pltable fintable">
+            <thead><tr><th className="left">Product</th><th>Qty</th><th>Unit price</th><th>Total</th></tr></thead>
+            <tbody>{items.map((x, i) => <tr key={i}><td className="left">{x.item}{(x.brand || x.pack) && <div className="muted small">{[x.brand, x.pack].filter(Boolean).join(' · ')}</div>}</td><td>{x.qty != null ? Number(x.qty).toLocaleString('en-US') : '—'}</td><td>{x.unit_price != null ? money(x.unit_price) : '—'}</td><td>{x.amount != null ? money(x.amount) : '—'}</td></tr>)}</tbody>
+            <tfoot><tr className="finbold"><td className="left">{items.length} products{Math.abs(tot - e.amount) > 0.5 ? ' · the whole invoice (split by category in the list)' : ''}</td><td></td><td></td><td>{money(tot)}</td></tr></tfoot>
+          </table></div></>}
+      </div>
+      {canEdit && <div className="finxbtns"><button className="small" onClick={onEdit}>Edit</button><button className="small" onClick={onDelete}>Delete</button></div>}
+    </div>
+  </div>, document.body)
+}
+
 /* ── Food Cost (purchases & expenses) ─────────────── */
 const blank = () => ({ spent_on: todayCT(), store_code: '', vendor: '', category: 'food', amount: '', invoice_no: '', note: '' })
 // purchases & expenses: the list, with add / edit / delete for admins. only='cogs' shows just the food cost purchases
@@ -643,7 +682,8 @@ function ExpenseList({ data, store, stores, storeName, from, to, reload, canEdit
   const [busy, setBusy] = useState(false)
   const [q, setQ] = useState('')
   const [kind, setKind] = useState(only || 'all')
-  const [more, setMore] = useState(40)
+  const [more, setMore] = useState(60)
+  const [open, setOpen] = useState(null)
   const list = data.exps.filter((e) => e.spent_on >= from && e.spent_on <= to && (store === 'all' || e.store_code === store || e.store_code == null)
     && (kind === 'all' || kind === CATS.find((c) => c[0] === e.category)?.[2]) && (!q || `${e.vendor} ${e.invoice_no || ''} ${e.note || ''}`.toLowerCase().includes(q.toLowerCase())))
   const vendors = [...new Set(data.exps.map((e) => e.vendor))].sort()
@@ -661,8 +701,8 @@ function ExpenseList({ data, store, stores, storeName, from, to, reload, canEdit
     } catch (e) { ask.alert(e.message) } finally { setBusy(false) }
   }
   async function del(e) {
-    if (!await ask.confirm(`Delete ${e.vendor} · ${money(e.amount)} from ${dlong(e.spent_on)}? This can’t be undone.`)) return
-    try { check(await sb.from('fin_expenses').delete().eq('id', e.id)); reload() } catch (x) { ask.alert(x.message) }
+    if (!await ask.confirm(`Delete ${e.vendor} · ${money(e.amount)} from ${dlong(e.spent_on)}? This can’t be undone.`)) return false
+    try { check(await sb.from('fin_expenses').delete().eq('id', e.id)); reload(); return true } catch (x) { ask.alert(x.message); return false }
   }
   const set = (k) => (ev) => setForm({ ...form, [k]: ev.target.value })
   return (
@@ -689,14 +729,21 @@ function ExpenseList({ data, store, stores, storeName, from, to, reload, canEdit
       </div></div>
       {!list.length && <p className="muted">No purchases or expenses in this period{q || kind !== 'all' ? ' with these filters' : ''}. {canEdit ? 'Use “+ Add expense” to record one. ' : ''}Soon, invoices sent to the purchases mailbox and card charges will show up here by themselves.</p>}
       {only === 'cogs' && <p className="muted small">Spices &amp; sauces are not purchases: each store is charged for what it ordered from Production, at recipe cost (see the supplier table above).</p>}
-      <div className="finlist">{list.slice(0, more).map((e) => (
-        <article key={e.id} className={'orow finrow fin-' + (CATS.find((c) => c[0] === e.category)?.[2] || 'opex')}>
-          <div className="finrowtop"><div><b>{e.vendor}</b><div className="muted small">{dlong(e.spent_on)} · {e.store_code ? storeName(e.store_code) : 'Whole company (shared)'}</div></div>
-            <div className="finamt">{money(e.amount)}</div></div>
-          <div className="finrowmid"><span className="spill even">{catName(e.category)}</span>{e.invoice_no && <span className="muted small">Invoice {e.invoice_no}</span>}<span className="muted small">{SOURCES[e.source] || e.source}</span>{e.note && <span className="small">{e.note}</span>}</div>
-          {canEdit && <div className="finrowbtns"><button className="small" onClick={() => { setForm({ ...e, store_code: e.store_code || '', amount: String(e.amount), invoice_no: e.invoice_no || '', note: e.note || '' }); scrollTo({ top: 0, behavior: 'smooth' }) }}>Edit</button><button className="small" onClick={() => del(e)}>Delete</button></div>}
-        </article>))}</div>
-      {list.length > more && <p><button className="small" onClick={() => setMore(more + 40)}>Show more ({list.length - more} left)</button></p>}
+      {list.length > 0 && <div className="finxlist">
+        <div className="finxrow finxhead"><span>Date</span><span>Vendor</span><span>Store</span><span>Category</span><span className="finxamt">Amount</span></div>
+        {list.slice(0, more).map((e) => (
+          <div key={e.id} role="button" tabIndex={0} className="finxrow" onClick={() => setOpen(e)} onKeyDown={(ev) => ev.key === 'Enter' && setOpen(e)}>
+            <span className="finxdate">{drow(e.spent_on)}</span>
+            <span className="finxven"><b>{e.vendor}</b>{e.invoice_no && <small> · #{e.invoice_no}</small>}</span>
+            <span className="finxstore">{e.store_code ? storeName(e.store_code) : 'Shared'}</span>
+            <span className="finxcat"><i className={'finxdot fin-' + (CATS.find((c) => c[0] === e.category)?.[2] || 'opex')} />{catName(e.category)}</span>
+            <span className="finxamt">{money(e.amount)}</span>
+          </div>))}
+      </div>}
+      {open && <ExpenseDetail e={open} storeName={storeName} canEdit={canEdit} onClose={() => setOpen(null)}
+        onEdit={() => { const e = open; setOpen(null); setForm({ ...e, store_code: e.store_code || '', amount: String(e.amount), invoice_no: e.invoice_no || '', note: e.note || '' }); scrollTo({ top: 0, behavior: 'smooth' }) }}
+        onDelete={async () => { if (await del(open)) setOpen(null) }} />}
+      {list.length > more && <p><button className="small" onClick={() => setMore(more + 60)}>Show more ({list.length - more} left)</button></p>}
     </section>
   )
 }
