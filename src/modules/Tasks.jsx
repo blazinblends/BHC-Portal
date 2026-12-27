@@ -123,9 +123,9 @@ function Manage({ can, reload, tick, onMark }) {
       {form && <DefForm form={form} setForm={setForm} can={can} roles={roles} stores={stores} reload={reload} />}
       <div className="plcard taskfilters">
         <div className="plcardhead"><div><h3>Filters</h3><span className="small">{list.length} of {defs.length} tasks</span></div></div>
-        <div className="taskfilterrow"><span className="flabel">Module</span><div className="seg">{[['all', 'All'], ...TASK_MODULES.filter(([m]) => can.includes(m))].map(([k, l]) => <button key={k} className={fMod === k ? 'on' : ''} onClick={() => setFMod(k)}>{l}</button>)}</div></div>
-        <div className="taskfilterrow"><span className="flabel">Role</span><div className="seg">{[['all', 'All'], ...roleOpts].map(([k, l]) => <button key={k} className={fRole === k ? 'on' : ''} onClick={() => setFRole(k)}>{l}</button>)}</div></div>
-        <div className="taskfilterrow"><span className="flabel">Status</span><div className="seg">{[['all', 'All'], ['overdue', 'Overdue'], ['pending', 'Pending'], ['done', 'Done'], ['off', 'Off']].map(([k, l]) => <button key={k} className={fState === k ? 'on' : ''} onClick={() => setFState(k)}>{l}</button>)}</div></div>
+        <div className="taskfilterbar"><label className="taskfilter">Module<select value={fMod} onChange={(e) => setFMod(e.target.value)}>{[['all', 'All'], ...TASK_MODULES.filter(([m]) => can.includes(m))].map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+        <label className="taskfilter">Role<select value={fRole} onChange={(e) => setFRole(e.target.value)}>{[['all', 'All'], ...roleOpts].map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+        <label className="taskfilter">Status<select value={fState} onChange={(e) => setFState(e.target.value)}>{[['all', 'All'], ['overdue', 'Overdue'], ['pending', 'Pending'], ['done', 'Done'], ['off', 'Off']].map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label></div>
       </div>
       {!list.length && <p className="muted">No tasks with these filters.</p>}
       <div className="finlist">{list.map((d) => {
@@ -271,9 +271,9 @@ function Completion({ can }) {
     <section>
       <div className="plcard taskfilters">
         <div className="plcardhead"><div><h3>Completion</h3><span className="small">{dshort(from)} – {dshort(to)} · every due day of the tasks that are on</span></div></div>
-        <div className="taskfilterrow"><span className="flabel">Period</span><div className="seg">{PERIODS.map(([k, l]) => <button key={k} className={per === k ? 'on' : ''} onClick={() => setPer(k)}>{l}</button>)}</div></div>
-        <div className="taskfilterrow"><span className="flabel">Module</span><div className="seg">{[['all', 'All'], ...TASK_MODULES.filter(([m]) => can.includes(m))].map(([k, l]) => <button key={k} className={fMod === k ? 'on' : ''} onClick={() => setFMod(k)}>{l}</button>)}</div></div>
-        <div className="taskfilterrow"><span className="flabel">Role</span><div className="seg">{[['all', 'All'], ...roleOpts].map(([k, l]) => <button key={k} className={fRole === k ? 'on' : ''} onClick={() => setFRole(k)}>{l}</button>)}</div></div>
+        <div className="taskfilterbar"><label className="taskfilter">Period<select value={per} onChange={(e) => setPer(e.target.value)}>{PERIODS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+        <label className="taskfilter">Module<select value={fMod} onChange={(e) => setFMod(e.target.value)}>{[['all', 'All'], ...TASK_MODULES.filter(([m]) => can.includes(m))].map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+        <label className="taskfilter">Role<select value={fRole} onChange={(e) => setFRole(e.target.value)}>{[['all', 'All'], ...roleOpts].map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label></div>
       </div>
       {err && <p className="error">{err}</p>}
       {!rows && !err && <p className="muted">Working it out…</p>}
