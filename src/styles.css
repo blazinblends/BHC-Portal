@@ -1337,3 +1337,6 @@ th .tipbox { font-weight: 500; }
 .taskdays button { min-width: 46px; }
 .taskmonth button { min-width: 38px; }
 .taskmonth .tasklast { min-width: 80px; }
+.taskblockhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; }
+.taskblockhead .finh2 { margin: 0; }
+.taskblocksub { margin: 2px 0 8px; }

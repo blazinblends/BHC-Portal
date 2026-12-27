@@ -63,12 +63,12 @@ const G = {
     en: { t: 'Tasks', a: 'What each person has to do, by module: some every day, week or month, some only once.', s: [
       ['My Tasks', 'Your tasks for this period. Mark each one done when it is done; overdue ones show in red.'],
       ['Manage', 'For the Admin of a module (and the master account), module by module: choose the module, the role and the people (everyone with the role, or only some), how often and which stores; turn tasks on or off.'],
-      ['Built-in tasks', 'Inventory count, spice order, store scorecard and production list. Some mark themselves done when the portal sees the work.']], n: [
+      ['Built-in tasks', 'Store Manager: schedule, spice order, inventory count, cash deposit, scorecard review, employee reviews. Chief of Production: count ingredients, count what was produced, run the production list, prepare the orders, load the shipment. They close by themselves when the portal sees the work; only the schedule and the cash deposit are marked by hand.']], n: [
       ['The red number', 'In the menu, next to Tasks: how many of your tasks are still open.']] },
     es: { t: 'Tasks', a: 'Lo que cada persona tiene que hacer, por módulo: unas cada día, semana o mes, otras una sola vez.', s: [
       ['My Tasks', 'Tus tareas de este periodo. Márcalas hechas cuando las termines; las vencidas salen en rojo.'],
       ['Manage', 'Para el Admin de cada módulo (y la cuenta master), módulo por módulo: eliges el módulo, el rol y las personas (todos los del rol o solo algunos), cada cuánto y qué tiendas; y enciendes o apagas cada tarea.'],
-      ['Tareas predeterminadas', 'Conteo de inventario, pedido de especias, scorecard de la tienda y lista de producción. Algunas se marcan solas cuando el portal ve el trabajo hecho.']], n: [
+      ['Tareas predeterminadas', 'Store Manager: horario, pedido de especias, inventario, depósito, revisar su scorecard y evaluar a sus empleados. Chief of Production: inventario de ingredientes, inventario de lo producido, lista de producción, preparar las órdenes y cargar el envío. Se cierran solas cuando el portal ve el trabajo hecho; solo el horario y el depósito se marcan a mano.']], n: [
       ['El número rojo', 'En el menú, junto a Tasks: cuántas tareas tuyas siguen abiertas.']] },
   },
   finances: {
