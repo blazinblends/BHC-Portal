@@ -1304,11 +1304,11 @@ th .tipbox { font-weight: 500; }
 .finxdot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: #999; vertical-align: 1px; }
 .finxdot.fin-cogs { background: #e30b0b; } .finxdot.fin-opex { background: #2f6fde; } .finxdot.fin-out { background: #888; }
 @media (max-width: 700px) {
-  .finxrow { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'ven amt' 'meta meta'; row-gap: 1px; }
+  .finxrow { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: 'ven ven amt' 'date store cat'; row-gap: 1px; column-gap: 8px; }
   .finxrow.finxhead { display: none; }
-  .finxven { grid-area: ven; } .finxamt { grid-area: amt; }
-  .finxdate, .finxstore, .finxcat { grid-area: meta; font-size: 12px; color: #666; }
-  .finxdate { justify-self: start; } .finxstore { justify-self: center; } .finxcat { justify-self: end; }
+  .finxven { grid-area: ven; } .finxrow .finxamt { grid-area: amt; }
+  .finxdate { grid-area: date; } .finxstore { grid-area: store; } .finxcat { grid-area: cat; text-align: right; }
+  .finxdate, .finxstore, .finxcat { font-size: 12px; color: #666; }
 }
 .finxcard { width: min(720px, 100%); }
 .finxinfo { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; padding: 4px 18px; }
