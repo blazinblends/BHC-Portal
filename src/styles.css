@@ -1280,3 +1280,8 @@ button.oresumehead, button.oresumehead:hover, button.oresumehead:active, button.
 th .tipbox { font-weight: 500; }
 .tipwrap .tipbtn { box-sizing: border-box; width: 17px !important; height: 17px !important; min-width: 17px; min-height: 0 !important; padding: 0 !important; margin: 0; display: inline-flex; align-items: center; justify-content: center; box-shadow: none; flex: none; }
 .tipwrap .tipbtn:hover, .tabs .tabhelp:hover { background: #fff; color: #111; }
+.finbar { display: block; }
+.finbar > i { display: block; height: 100%; background: var(--red); border-radius: 99px; }
+.finbar.bad > i { background: var(--red-d); }
+.fintable .bad { color: var(--red); }
+.fintable .good { color: var(--green); }

@@ -451,7 +451,8 @@ function expenseLines(t, cfg) {
   if (t.burdenAmt) out.push({ cat: `Payroll taxes & benefits (${cfg.burden}%)`, sup: 'Payroll (Toast)', group: 'Labor', a: t.burdenAmt })
   return out
 }
-function Expenses({ data, cfg, store, from, to, pFrom, pTo }) {
+function Expenses(props) {
+  const { data, cfg, store, from, to, pFrom, pTo } = props
   const [by, setBy] = useState('cat')
   const [open, setOpen] = useState({})
   const [, , two, bigBar] = useBig()
@@ -514,6 +515,7 @@ function Expenses({ data, cfg, store, from, to, pFrom, pTo }) {
         </table></div>
         <p className="muted small">Every % is on net sales: Toast sales minus the delivery apps’ commission (that commission is taken off sales, so it is not listed here as an expense). Shared company bills are split among the stores by their share of net sales. Production buys raw ingredients for the spice blends; the stores pay for them through Spices &amp; Sauces, so Production is shown apart.</p>
       </Card>
+      <ExpenseList {...props} />
     </section>
   )
 }
@@ -611,14 +613,13 @@ function Labor({ data, cfg, store, stores, from, to, pFrom, pTo, goal }) {
 
 /* ── Food Cost (purchases & expenses) ─────────────── */
 const blank = () => ({ spent_on: todayCT(), store_code: '', vendor: '', category: 'food', amount: '', invoice_no: '', note: '' })
-function Food({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal, reload, me, canEdit }) {
-  const [, , two, bigBar] = useBig()
+// purchases & expenses: the list, with add / edit / delete for admins. only='cogs' shows just the food cost purchases
+function ExpenseList({ data, store, stores, storeName, from, to, reload, canEdit, only = null }) {
   const [form, setForm] = useState(null)
   const [busy, setBusy] = useState(false)
   const [q, setQ] = useState('')
-  const [kind, setKind] = useState('all')
+  const [kind, setKind] = useState(only || 'all')
   const [more, setMore] = useState(40)
-  const T = totals(data, from, to, store, cfg.burden), P = totals(data, pFrom, pTo, store, cfg.burden)
   const list = data.exps.filter((e) => e.spent_on >= from && e.spent_on <= to && (store === 'all' || e.store_code === store || e.store_code == null)
     && (kind === 'all' || kind === CATS.find((c) => c[0] === e.category)?.[2]) && (!q || `${e.vendor} ${e.invoice_no || ''} ${e.note || ''}`.toLowerCase().includes(q.toLowerCase())))
   const vendors = [...new Set(data.exps.map((e) => e.vendor))].sort()
@@ -642,7 +643,7 @@ function Food({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal,
   const set = (k) => (ev) => setForm({ ...form, [k]: ev.target.value })
   return (
     <section>
-      {canEdit && <div className="finactions"><button className="primary" onClick={() => setForm(blank())}>+ Add expense</button></div>}
+      {canEdit && <div className="finactions"><button className="primary" onClick={() => setForm({ ...blank(), category: only === 'cogs' ? 'food' : 'food' })}>+ Add expense</button></div>}
       {canEdit && form && <Card title={form.id ? 'Edit Expense' : 'New Expense'} sub="An invoice, a bill or a card charge" foot={<><button className="small" onClick={() => setForm(null)}>Cancel</button><button className="small" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button></>}>
         <div className="finform">
           <label>Date<input type="date" value={form.spent_on} onChange={set('spent_on')} /></label>
@@ -657,31 +658,13 @@ function Food({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal,
           <label className="finwide">Note<input value={form.note} onChange={set('note')} placeholder="optional" /></label>
         </div>
       </Card>}
-      {bigBar}
-      <div className="plstats">
-        {(() => { const [v, n] = two(T.foodPct, m0(T.cogs), goal(store, 'food_pct') != null ? ` · goal ${pctG(goal(store, 'food_pct'))}` : ''); return <Stat main label="Food cost" value={T.nExp ? v : '—'} note={T.nExp ? n : 'no purchases yet'} /> })()}
-        <Stat label="Cost of goods" value={m0(T.cogs)} note={changeNote(T.cogs, P.cogs)} />
-        {(() => { const [v, n] = two(T.opexPct, m0(T.opex)); return <Stat label="Operating expenses" value={v} note={n} /> })()}
-        <Stat label="Production & equipment" value={m0(T.outside)} note="not in the store P&L" />
-      </div>
-      <Card title="Cost by Category" sub={`${store === 'all' ? 'All stores' : storeName(store) + ' · own costs + its share of company costs'} · ${rangeLabel(from, to)}`}>
-        <div className="scroll"><table className="grid pltable fintable">
-          <thead><tr><th className="left">Category</th><th>Amount</th><th>% of sales</th><th>Previous period</th><th>Change</th></tr></thead>
-          <tbody>
-            {CATS.map((c, i) => <React.Fragment key={c[0]}>
-              {(i === 0 || CATS[i - 1][2] !== c[2]) && <tr className="finsec"><td className="left" colSpan={5}>{GROUPS[c[2]]}</td></tr>}
-              <tr><td className="left">{c[1]}</td><td>{m0(T.byCat[c[0]] || 0)}</td><td>{c[2] === 'out' ? '—' : pct(share(T.byCat[c[0]] || 0, T.sales))}</td><td className="muted">{m0(P.byCat[c[0]] || 0)}</td><td><Change v={delta(T.byCat[c[0]] || 0, P.byCat[c[0]] || 0)} good="down" /></td></tr>
-            </React.Fragment>)}
-            <tr className="finbold"><td className="left">Total in the store P&amp;L</td><td>{m0(T.cogs + T.opex)}</td><td>{pct(share(T.cogs + T.opex, T.sales))}</td><td className="muted">{m0(P.cogs + P.opex)}</td><td><Change v={delta(T.cogs + T.opex, P.cogs + P.opex)} good="down" /></td></tr>
-          </tbody>
-        </table></div>
-      </Card>
-      <h2 className="finh2">Purchases &amp; Expenses</h2>
+      <h2 className="finh2">{only === 'cogs' ? 'Food Cost Purchases' : 'Purchases & Expenses'}</h2>
       <div className="ofilters"><div className="ofilterbar">
-        <div className="seg">{[['all', 'All'], ['cogs', 'Food cost'], ['opex', 'Operating'], ['out', 'Production & equipment']].map(([k, l]) => <button key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{l}</button>)}</div>
+        {!only && <div className="seg">{[['all', 'All'], ['cogs', 'Food cost'], ['opex', 'Operating'], ['out', 'Production & equipment']].map(([k, l]) => <button key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{l}</button>)}</div>}
         <div className="ofilterbtns"><input className="finsearch" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search vendor, invoice or note" aria-label="Search" /></div>
       </div></div>
       {!list.length && <p className="muted">No purchases or expenses in this period{q || kind !== 'all' ? ' with these filters' : ''}. {canEdit ? 'Use “+ Add expense” to record one. ' : ''}Soon, invoices sent to the purchases mailbox and card charges will show up here by themselves.</p>}
+      {only === 'cogs' && <p className="muted small">Spices &amp; sauces are not purchases: each store is charged for what it ordered from Production, at recipe cost (see the supplier table above).</p>}
       <div className="finlist">{list.slice(0, more).map((e) => (
         <article key={e.id} className={'orow finrow fin-' + (CATS.find((c) => c[0] === e.category)?.[2] || 'opex')}>
           <div className="finrowtop"><div><b>{e.vendor}</b><div className="muted small">{dlong(e.spent_on)} · {e.store_code ? storeName(e.store_code) : 'Whole company (shared)'}</div></div>
@@ -690,6 +673,78 @@ function Food({ data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal,
           {canEdit && <div className="finrowbtns"><button className="small" onClick={() => { setForm({ ...e, store_code: e.store_code || '', amount: String(e.amount), invoice_no: e.invoice_no || '', note: e.note || '' }); scrollTo({ top: 0, behavior: 'smooth' }) }}>Edit</button><button className="small" onClick={() => del(e)}>Delete</button></div>}
         </article>))}</div>
       {list.length > more && <p><button className="small" onClick={() => setMore(more + 40)}>Show more ({list.length - more} left)</button></p>}
+    </section>
+  )
+}
+
+
+// Food Cost: only what makes up the food cost — where it comes from (supplier, category, store), how it moves, and the purchases
+const FOODCATS = CATS.filter((c) => c[2] === 'cogs')
+function Food(props) {
+  const { data, cfg, store, stores, storeName, from, to, pFrom, pTo, goal } = props
+  const [, , two, bigBar] = useBig()
+  const [tipEl, setTip] = useTip()
+  const T = totals(data, from, to, store, cfg.burden), P = totals(data, pFrom, pTo, store, cfg.burden)
+  const g = goal(store, 'food_pct'), has = T.nExp > 0
+  const pts = (a, b) => (a == null || b == null ? null : a - b)
+  const ptsNote = (d, what) => (d == null ? '' : `${d > 0 ? '+' : ''}${d.toFixed(1)} pts ${what}`)
+  // supplier × category
+  const sup = {}
+  for (const [c] of FOODCATS) for (const [v, a] of Object.entries(T.vend[c] || {})) { (sup[v] ||= { v, total: 0 }); sup[v][c] = (sup[v][c] || 0) + a; sup[v].total += a }
+  const prevSup = {}
+  for (const [c] of FOODCATS) for (const [v, a] of Object.entries(P.vend[c] || {})) prevSup[v] = (prevSup[v] || 0) + a
+  const rows = Object.values(sup).sort((a, b) => b.total - a.total)
+  const maxSup = Math.max(1, ...rows.map((r) => r.total))
+  // per store
+  const per = store === 'all' ? stores.map((st) => ({ st, t: totals(data, from, to, st.code, cfg.burden), p: totals(data, pFrom, pTo, st.code, cfg.burden) })).filter((x) => x.t.sales > 0) : []
+  // month by month (complete months only)
+  const months = monthList(data, cfg, store, to)
+  const dPrev = pts(T.foodPct, P.foodPct), dGoal = pts(T.foodPct, g)
+  return (
+    <section>
+      {bigBar}
+      <div className="plstats plstats3">
+        {(() => { const [v, n] = two(T.foodPct, m0(T.cogs), g != null ? ` · goal ${pctG(g)}` : ''); return <Stat main label="Food cost" value={has ? v : '—'} note={has ? n : 'no purchases yet'} /> })()}
+        <Stat tone="dark" label="Vs previous period" value={dPrev == null ? '—' : `${dPrev > 0 ? '+' : ''}${dPrev.toFixed(1)} pts`} note={P.foodPct != null ? `${pct(P.foodPct)} · ${rangeLabel(pFrom, pTo)}` : 'no data for the previous period'} />
+        <Stat tone={dGoal == null ? 'dark' : dGoal <= 0 ? 'green' : 'loss'} label="Vs goal" value={dGoal == null ? '—' : `${dGoal > 0 ? '+' : ''}${dGoal.toFixed(1)} pts`} note={g == null ? 'no goal set' : dGoal <= 0 ? `under the ${pctG(g)} goal` : `over the ${pctG(g)} goal · ${m0(T.cogs - (g / 100) * T.rev)} above it`} />
+      </div>
+      <div className="plstats plstats4">
+        {FOODCATS.map(([c, l]) => { const a = T.byCat[c] || 0; const [v, n] = two(share(a, T.rev), m0(a), ` · ${pct(share(a, T.cogs), 0)} of food cost`); return <Stat key={c} label={l} value={has ? v : '—'} note={has ? n : ''} /> })}
+      </div>
+      <Card title="Where the Food Cost Comes From" sub={`${store === 'all' ? 'All stores' : storeName(store) + ' · own purchases + its share of company ones'} · by supplier and category · ${rangeLabel(from, to)}`}>
+        <div className="scroll"><table className="grid pltable fintable">
+          <thead><tr><th className="left">Supplier</th><th className="left finbarcol"></th>{FOODCATS.map(([c, l]) => <th key={c}>{l.split(' ')[0]}</th>)}<th>Total</th><th>% of net sales</th><th>% of food cost</th><th>Previous period</th><th>Change</th></tr></thead>
+          <tbody>
+            {rows.map((r) => <tr key={r.v}><td className="left"><b>{r.v}</b></td>
+              <td className="left finbarcol"><span className="finbar"><i style={{ width: `${(100 * r.total) / maxSup}%` }} /></span></td>
+              {FOODCATS.map(([c]) => <td key={c}>{r[c] ? m0(r[c]) : <span className="muted">—</span>}</td>)}
+              <td><b>{m0(r.total)}</b></td><td>{pct(share(r.total, T.rev))}</td><td>{pct(share(r.total, T.cogs), 0)}</td>
+              <td className="muted">{prevSup[r.v] ? m0(prevSup[r.v]) : '—'}</td><td><Change v={delta(r.total, prevSup[r.v] || 0)} good="down" /></td></tr>)}
+            <tr className="finbold"><td className="left">Food cost</td><td></td>{FOODCATS.map(([c]) => <td key={c}>{m0(T.byCat[c] || 0)}</td>)}<td>{m0(T.cogs)}</td><td>{pct(T.foodPct)}</td><td>100%</td><td className="muted">{m0(P.cogs)}</td><td><Change v={delta(T.cogs, P.cogs)} good="down" /></td></tr>
+          </tbody>
+        </table></div>
+        {!rows.length && <p className="muted small finpad">No food cost purchases in this period.</p>}
+      </Card>
+      {per.length > 1 && <Card title="Food Cost by Store" sub={`${rangeLabel(from, to)} · each store’s own purchases + its share of company ones · highest first`}>
+        <div className="scroll"><table className="grid pltable fintable">
+          <thead><tr><th className="left">Store</th><th className="left finbarcol"></th><th>Net sales</th><th>Food cost</th><th>Food cost %</th><th>Goal</th><th>Previous period</th><th>Change</th></tr></thead>
+          <tbody>{per.sort((a, b) => (b.t.foodPct ?? -1) - (a.t.foodPct ?? -1)).map(({ st, t, p }) => { const gg = goal(st.code, 'food_pct'), d = pts(t.foodPct, p.foodPct); return (
+            <tr key={st.code}><td className="left"><b>{st.code}</b> · {st.name}</td>
+              <td className="left finbarcol"><span className={'finbar' + (gg != null && t.foodPct > gg ? ' bad' : '')}><i style={{ width: `${Math.min(100, (t.foodPct || 0) * 1.6)}%` }} /></span></td>
+              <td>{m0(t.rev)}</td><td>{m0(t.cogs)}</td><td><b className={gg != null && t.foodPct > gg ? 'bad' : ''}>{pct(t.foodPct)}</b></td><td className="muted">{gg != null ? pctG(gg) : '—'}</td>
+              <td className="muted">{pct(p.foodPct)}</td><td>{d == null ? '—' : <span className={d > 0 ? 'bad' : 'good'}>{d > 0 ? '+' : ''}{d.toFixed(1)} pts</span>}</td></tr>) })}</tbody>
+        </table></div>
+      </Card>}
+      {months.length > 1 && <Card title="Food Cost Trend" sub={`${store === 'all' ? 'All stores' : storeName(store)} · food cost as % of net sales, month by month${g != null ? ` · goal ${pctG(g)}` : ''}${months.some((x) => x.partial) ? ' · * month so far' : ''}`}>
+        <div className="finchart"><Lines labels={months.map(mlabel)} longs={months.map(mlabel)} goal={g} zero={false} steps={6} values
+          series={[{ name: 'Food cost', color: '#d62828', v: months.map((x) => x.t.foodPct) }]} fmt={(v) => pct(v)} vfmt={(v) => v.toFixed(1) + '%'} onTip={setTip} /></div>
+        <div className="scroll"><table className="grid pltable fintable">
+          <thead><tr><th className="left">Month</th><th>Net sales</th>{FOODCATS.map(([c, l]) => <th key={c}>{l.split(' ')[0]}</th>)}<th>Food cost</th><th>Food cost %</th></tr></thead>
+          <tbody>{months.map((x) => <tr key={x.k}><td className="left"><b>{mlabel(x)}</b></td><td>{m0(x.t.rev)}</td>{FOODCATS.map(([c]) => <td key={c}>{m0(x.t.byCat[c] || 0)}</td>)}<td>{m0(x.t.cogs)}</td><td><b>{pct(x.t.foodPct)}</b></td></tr>)}</tbody>
+        </table></div>
+      </Card>}
+      <ExpenseList {...props} only="cogs" />
+      {tipEl}
     </section>
   )
 }
