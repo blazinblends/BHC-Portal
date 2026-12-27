@@ -1,4 +1,4 @@
-import { HelpTab, Tip } from '../Help.jsx'
+import { HelpTab, CardHelp } from '../Help.jsx'
 import { ask } from '../dialog.jsx'
 // Evaluations module: store scorecards from general-management visits.
 import React, { useEffect, useMemo, useRef, useState } from 'react'
@@ -865,14 +865,14 @@ function Aspects() {
   }
   return (
     <>
-      <p className="muted">Food Cost, Labor % and Speed of Service are fixed: change their goals, points and weight. The other aspects can be added, removed, reordered and edited. The weights of the active aspects must add up to 100%. Changes apply to new scorecards only.</p>
+      <p className="muted"><CardHelp title="Aspects & weights" items={[["Weight %", "How much the aspect counts in the total score. The active weights should add up to 100%."], ["Speed of Service: % of orders within", "The goal: this % of orders (all, and drive-thru) should be out within that time."], ["Points lost per 1% under the goal", "For every 1% of orders under the speed goal, the aspect loses this many points."], ["Target %", "The highest % allowed, for example the food cost or labor goal."], ["Points lost per 1% over target", "For every 1% above the target, the aspect loses this many points."], ["Points lost per deviation", "Each problem the evaluator marks takes this many points off the aspect."], ["Criteria", "What is checked and how it is scored. The store sees this text on its scorecard."], ["Active", "Off: the aspect is left out of new scorecards. Past scorecards keep it."]]} /> Food Cost, Labor % and Speed of Service are fixed: change their goals, points and weight. The other aspects can be added, removed, reordered and edited. The weights of the active aspects must add up to 100%. Changes apply to new scorecards only.</p>
       <div className="aspectedit">
         {rows.map((r, i) => r._del ? null : (
           <div key={r.id || 'n' + i} className={'ingcard' + (r.active ? '' : ' muted')}>
             <div className="inline">
               {r.locked ? <div className="lockedname"><b>{r.name}</b> <span className="role">Fixed · {r.kind === 'speed' ? 'from Toast' : 'metric'}</span></div>
                 : <label style={{ flex: '2 1 200px' }}>Aspect<input value={r.name} onChange={(e) => set(i, 'name', e.target.value)} placeholder="e.g. Drive-thru" /></label>}
-              <label>Weight %<Tip text="How much this aspect counts in the total score. All the active weights should add up to 100%." /><input className="num sm" type="number" min="0" max="100" step="any" value={r.weight} onChange={(e) => set(i, 'weight', e.target.value)} /></label>
+              <label>Weight %<input className="num sm" type="number" min="0" max="100" step="any" value={r.weight} onChange={(e) => set(i, 'weight', e.target.value)} /></label>
               {!r.locked && <label className="check"><input type="checkbox" checked={r.active} onChange={(e) => set(i, 'active', e.target.checked)} /> Active</label>}
               <span className="reorder">
                 <button className="small" onClick={() => move(i, -1)} aria-label={'Move ' + r.name + ' up'}>▲</button>
@@ -883,25 +883,25 @@ function Aspects() {
             {r.kind === 'speed' ? (
               <div className="speedgoals">
                 <div className="inline"><b className="sgl">All orders</b>
-                  <label>% of orders<Tip text="The goal: this % of all orders should be out within the time on the right." /><input className="num sm" type="number" min="1" max="100" step="1" value={r.target_pct ?? ''} onChange={(e) => set(i, 'target_pct', e.target.value)} /></label>
+                  <label>% of orders<input className="num sm" type="number" min="1" max="100" step="1" value={r.target_pct ?? ''} onChange={(e) => set(i, 'target_pct', e.target.value)} /></label>
                   <label>within<TimeInput value={r.target} onSave={(s) => set(i, 'target', s)} /></label></div>
                 <div className="inline"><b className="sgl">Drive-thru</b>
-                  <label>% of orders<Tip text="The same goal, for drive-thru orders only." /><input className="num sm" type="number" min="1" max="100" step="1" value={r.target_pct2 ?? ''} onChange={(e) => set(i, 'target_pct2', e.target.value)} /></label>
+                  <label>% of orders<input className="num sm" type="number" min="1" max="100" step="1" value={r.target_pct2 ?? ''} onChange={(e) => set(i, 'target_pct2', e.target.value)} /></label>
                   <label>within<TimeInput value={r.target2} onSave={(s) => set(i, 'target2', s)} /></label></div>
-                <div className="inline"><label>Points lost per 1% under the goal<Tip text="For every 1% of orders under the goal, the aspect loses this many points." /><input className="num sm" type="number" min="0" step="0.1" value={r.pts_per_unit} onChange={(e) => set(i, 'pts_per_unit', e.target.value)} /></label></div>
+                <div className="inline"><label>Points lost per 1% under the goal<input className="num sm" type="number" min="0" step="0.1" value={r.pts_per_unit} onChange={(e) => set(i, 'pts_per_unit', e.target.value)} /></label></div>
                 <p className="small muted">Example: goal 80% within 8:00, actual 74% → 6% under × {Number(r.pts_per_unit) || 0} = {(6 * (Number(r.pts_per_unit) || 0)).toFixed(1)} points off that half; the score is the average of all orders and drive-thru.</p>
               </div>
             ) : r.kind === 'metric' ? (
               <div className="inline">
-                <label>Target %<Tip text="The highest % allowed, for example the food cost goal." /><input className="num sm" type="number" min="0" max="100" step="0.1" value={r.target ?? ''} onChange={(e) => set(i, 'target', e.target.value)} /></label>
-                <label>Points lost per 1% over target<Tip text="For every 1% above the target, the aspect loses this many points." /><input className="num sm" type="number" min="0" step="0.5" value={r.pts_per_unit} onChange={(e) => set(i, 'pts_per_unit', e.target.value)} /></label>
+                <label>Target %<input className="num sm" type="number" min="0" max="100" step="0.1" value={r.target ?? ''} onChange={(e) => set(i, 'target', e.target.value)} /></label>
+                <label>Points lost per 1% over target<input className="num sm" type="number" min="0" step="0.5" value={r.pts_per_unit} onChange={(e) => set(i, 'pts_per_unit', e.target.value)} /></label>
               </div>
             ) : (
               <div className="inline">
-                <label>Points lost per deviation<Tip text="Each problem the evaluator marks takes this many points off the aspect." /><input className="num sm" type="number" min="0" step="0.5" value={r.pts_per_unit} onChange={(e) => set(i, 'pts_per_unit', e.target.value)} /></label>
+                <label>Points lost per deviation<input className="num sm" type="number" min="0" step="0.5" value={r.pts_per_unit} onChange={(e) => set(i, 'pts_per_unit', e.target.value)} /></label>
               </div>
             )}
-            <label>Criteria (shown to the store)<Tip text="What is checked and how it is scored. The store sees this text on its scorecard." /><textarea rows="2" value={r.description || ''} onChange={(e) => set(i, 'description', e.target.value)} placeholder="What is checked, and what counts as a deviation" /></label>
+            <label>Criteria (shown to the store)<textarea rows="2" value={r.description || ''} onChange={(e) => set(i, 'description', e.target.value)} placeholder="What is checked, and what counts as a deviation" /></label>
           </div>
         ))}
       </div>

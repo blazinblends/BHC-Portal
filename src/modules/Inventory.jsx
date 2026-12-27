@@ -1,6 +1,6 @@
 // Store Inventory: each store counts the vendors it will order from today; the order is PAR − on hand
 // (rounded up), or the quantity typed in Actual order. Same system as the "BHC – Admin & History" Google Sheets.
-import { HelpTab, Tip } from '../Help.jsx'
+import { HelpTab, CardHelp } from '../Help.jsx'
 import { ask } from '../dialog.jsx'
 import React, { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -449,12 +449,12 @@ function Items({ cat, reload }) {
   const shown = rows.map((r, i) => [r, i]).filter(([r]) => !fv || r.vendor === fv || !r.id)
   return (
     <>
-      <p className="muted small">Items are grouped by vendor on the count screen, in this order. Turn an item off to hide it from the counts without losing its history.</p>
+      <p className="muted small"><CardHelp title="Items & vendors" items={[["Vendor", "Who the item is ordered from. The count makes one order per vendor."], ["Order (#)", "Items show on the count screen in this order, grouped by vendor."], ["Unit", "How the item is counted and ordered, for example case or bag."], ["Active", "Off: the item no longer shows in the counts. Its history stays."]]} /> Items are grouped by vendor on the count screen, in this order. Turn an item off to hide it from the counts without losing its history.</p>
       <div className="row filters"><label>Vendor<select value={fv} onChange={(e) => setFv(e.target.value)}><option value="">All vendors</option>{vendors.map((v) => <option key={v}>{v}</option>)}</select></label>
         <span className="muted small">{rows.filter((r) => r.active).length} active items · {vendors.length} vendors</span></div>
       <datalist id="invvendors">{vendors.map((v) => <option key={v} value={v} />)}</datalist>
       <div className="scroll"><table className="grid">
-        <thead><tr><th>#</th><th className="left">Vendor<Tip text="Who the item is ordered from. The count makes one order per vendor." /></th><th className="left">Item</th><th>Unit<Tip text="How the item is counted and ordered, for example case or bag." /></th><th>Active<Tip text="Off: the item no longer shows in the count. Its history stays." /></th></tr></thead>
+        <thead><tr><th>#</th><th className="left">Vendor</th><th className="left">Item</th><th>Unit</th><th>Active</th></tr></thead>
         <tbody>{shown.map(([r, i]) => (
           <tr key={r.id || 'n' + i}>
             <td><input className="num sm" type="number" value={r.sort} onChange={(e) => upd(i, 'sort', e.target.value)} /></td>
@@ -490,10 +490,10 @@ function Pars({ cat, ref_, reload }) {
   const vendors = vendorsOf(items)
   return (
     <>
-      <p className="muted small">The quantity each store should have on the shelf after an order arrives, in the item’s unit.</p>
+      <p className="muted small"><CardHelp title="Store PARs" items={[["PAR", "How much of the item each store should have after its order arrives. The order is the PAR minus what was counted."], ["Empty", "The item is not kept in that store."]]} /> The quantity each store should have on the shelf after an order arrives, in the item’s unit.</p>
       <div className="row filters"><label>Vendor<select value={fv} onChange={(e) => setFv(e.target.value)}><option value="">All vendors</option>{vendors.map((x) => <option key={x}>{x}</option>)}</select></label></div>
       <div className="scroll"><table className="grid matrix">
-        <thead><tr><th className="left">Item<Tip text="PAR: how much of the item each store should have after receiving its order. The order is the PAR minus what was counted." /></th><th>Unit</th>{stores.map((s) => <th key={s.code} title={s.name}>{s.code}</th>)}</tr></thead>
+        <thead><tr><th className="left">Item</th><th>Unit</th>{stores.map((s) => <th key={s.code} title={s.name}>{s.code}</th>)}</tr></thead>
         <tbody>{vendors.filter((x) => !fv || x === fv).map((vend) => (
           <React.Fragment key={vend}>
             <tr className="invvrow"><td className="left" colSpan={stores.length + 2}><b>{vend}</b></td></tr>

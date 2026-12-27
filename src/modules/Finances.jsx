@@ -5,7 +5,7 @@
 // Delivery apps: their commission (a % of the DoorDash / Uber Eats / Grubhub sales Toast reports) is taken off the
 // store's sales, and every % is worked out on what is left. Spices & sauces: each store is charged, automatically,
 // the recipe cost of what it ordered from Production (the raw ingredients stay out of the store P&L).
-import { Tip } from '../Help.jsx'
+import { CardHelp } from '../Help.jsx'
 import { HelpTab } from '../Help.jsx'
 import { ask } from '../dialog.jsx'
 import React, { useEffect, useMemo, useState } from 'react'
@@ -751,11 +751,11 @@ function GoalsEditor({ cfg, stores, reload }) {
   }
   return (
     <section>
-      <Card title="Business Goals" sub={`Monthly net sales: one goal per store; the company's is their sum. The % goals: the company's, and a store's own when it is filled in.${isMaster ? '' : ' Only the master account changes them.'}`} foot={isMaster ? <>{msg && <span className="pwok">{msg}</span>}<button className="small" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save goals'}</button></> : null}>
+      <Card title="Business Goals" right={<CardHelp title="Business Goals" items={GOALS.map(([m, l]) => [l, GOAL_TIPS[m]])} />} sub={`Monthly net sales: one goal per store; the company's is their sum. The % goals: the company's, and a store's own when it is filled in.${isMaster ? '' : ' Only the master account changes them.'}`} foot={isMaster ? <>{msg && <span className="pwok">{msg}</span>}<button className="small" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save goals'}</button></> : null}>
         <div className="scroll"><table className="grid pltable fintable fingoals">
           <thead><tr><th className="left">Goal</th>{scopes.map((s) => <th key={s.k}>{s.label}</th>)}</tr></thead>
           <tbody>{GOALS.map(([m, label, unit, dir]) => (
-            <tr key={m}><td className="left">{label}<Tip text={GOAL_TIPS[m]} /><div className="muted small">{dir === 'up' ? 'at least' : 'at most'} · {unit === '$' ? 'dollars a month' : '% of net sales'}</div></td>
+            <tr key={m}><td className="left">{label}<div className="muted small">{dir === 'up' ? 'at least' : 'at most'} · {unit === '$' ? 'dollars a month' : '% of net sales'}</div></td>
               {scopes.map((s) => <td key={s.k}>{m === 'sales_month' && s.k === 'ALL' ? <span className="muted">{m0(scopes.slice(1).reduce((a, x) => a + (Number(vals[x.k + '|sales_month']) || 0), 0)) || '—'}</span> : <input type="number" disabled={!isMaster} step={unit === '$' ? '1' : '0.1'} min="0" value={vals[s.k + '|' + m] ?? ''} placeholder={s.k === 'ALL' || m === 'sales_month' ? '—' : vals['ALL|' + m] || '—'}
                 onChange={(e) => setVals({ ...vals, [s.k + '|' + m]: e.target.value })} aria-label={`${label} · ${s.label}`} />}</td>)}</tr>))}</tbody>
         </table></div>
@@ -853,24 +853,24 @@ function Settings({ cfg, reload, stores }) {
   return (
     <section>
       <GoalsEditor cfg={cfg} stores={stores} reload={reload} />
-      <Card title="Report Settings" sub="Used by every Finances report" foot={<>{msg && <span className="pwok">{msg}</span>}<button className="small" disabled={busy} onClick={saveCfg}>{busy ? 'Saving…' : 'Save settings'}</button></>}>
+      <Card title="Report Settings" sub="Used by every Finances report" right={<CardHelp title="Report Settings" items={[["History starts on", "Reports leave out everything before this date: sales, purchases and expenses. Use the first month with complete data."], ["Delivery apps commission", "Taken off the delivery apps' sales to get net sales. Every % in the reports is on net sales."], ["Payroll taxes & benefits", "Added on top of the wages from Toast, so Labor counts payroll taxes and benefits too."]]} />} foot={<>{msg && <span className="pwok">{msg}</span>}<button className="small" disabled={busy} onClick={saveCfg}>{busy ? 'Saving…' : 'Save settings'}</button></>}>
         <div className="finform finburden">
-          <label>History starts on<Tip text="Reports leave out everything before this date: sales, purchases and expenses. Use the first month with complete data." /><input type="date" value={hFrom} onChange={(e) => setHFrom(e.target.value)} /></label>
+          <label>History starts on<input type="date" value={hFrom} onChange={(e) => setHFrom(e.target.value)} /></label>
           <p className="muted small">The cut-off for complete, consistent data. Sales, purchases and expenses before this date are left out of every report.</p>
         </div>
         <div className="finform finburden">
-          <label>Delivery apps commission (% of DoorDash, Uber Eats and Grubhub sales)<Tip text="Taken off the delivery apps' sales to get net sales. Every % in the reports is on net sales." /><input type="number" min="0" max="100" step="0.1" value={feePct} onChange={(e) => setFeePct(e.target.value)} /></label>
+          <label>Delivery apps commission (% of DoorDash, Uber Eats and Grubhub sales)<input type="number" min="0" max="100" step="0.1" value={feePct} onChange={(e) => setFeePct(e.target.value)} /></label>
           <p className="muted small">Taken off each store’s sales; food, labor and profit % are worked out on what is left (net sales).</p>
         </div>
         <div className="finform finburden">
-          <label>Payroll taxes &amp; benefits (% on top of Toast wages)<Tip text="Added on top of the wages from Toast, so Labor counts payroll taxes and benefits too." /><input type="number" min="0" step="0.1" value={burden} onChange={(e) => setBurden(e.target.value)} /></label>
+          <label>Payroll taxes &amp; benefits (% on top of Toast wages)<input type="number" min="0" step="0.1" value={burden} onChange={(e) => setBurden(e.target.value)} /></label>
           <p className="muted small">Toast only gives wages. Employer payroll taxes, workers’ comp and benefits usually add 10–15%. It is added to labor in every report.</p>
         </div>
       </Card>
-      <Card title="Category Rules" sub="When supplier purchases are brought in, any item whose description contains this text goes to the category chosen here">
+      <Card title="Category Rules" right={<CardHelp title="Category Rules" items={[["Text in the item description", "A purchase whose description has this text goes to the category chosen. It applies to new purchases."], ["Category", "Where those purchases count: food cost, an operating expense, or production (outside the store P&L)."], ["Note", "Optional: why the rule exists."]]} />} sub="When supplier purchases are brought in, any item whose description contains this text goes to the category chosen here">
         <div className="finform finrule">
-          <label>Text in the item description<Tip text="A purchase whose description has this text goes to the category below. It applies to new purchases." /><input value={nr.pattern} onChange={(e) => setNr({ ...nr, pattern: e.target.value })} placeholder="e.g. paprika" /></label>
-          <label>Category<Tip text="Where those purchases count: food cost, an operating expense, or production (outside the store P&L)." /><select value={nr.category} onChange={(e) => setNr({ ...nr, category: e.target.value })}>{opts.map((c) => <option key={c[0]} value={c[0]}>{c[1]}</option>)}</select></label>
+          <label>Text in the item description<input value={nr.pattern} onChange={(e) => setNr({ ...nr, pattern: e.target.value })} placeholder="e.g. paprika" /></label>
+          <label>Category<select value={nr.category} onChange={(e) => setNr({ ...nr, category: e.target.value })}>{opts.map((c) => <option key={c[0]} value={c[0]}>{c[1]}</option>)}</select></label>
           <label>Note<input value={nr.note} onChange={(e) => setNr({ ...nr, note: e.target.value })} placeholder="optional" /></label>
           <button className="small" onClick={addRule} disabled={!nr.pattern.trim()}>Add rule</button>
         </div>

@@ -176,3 +176,24 @@ export function Tip({ text }) {
     {at && <span className="tipbox" role="tooltip" style={{ top: at.top, left: at.left, maxWidth: at.width }} onClick={(e) => { e.preventDefault(); e.stopPropagation() }}>{text}</span>}
   </span>
 }
+
+// one "?" per settings card: it opens what every setting in that card does
+export function CardHelp({ title, items }) {
+  const [open, setOpen] = useState(false)
+  useEffect(() => { if (!open) return; const k = (e) => e.key === 'Escape' && setOpen(false); addEventListener('keydown', k); return () => removeEventListener('keydown', k) }, [open])
+  const list = (items || []).filter((x) => x && x[1])
+  if (!list.length) return null
+  return <span className="tipwrap" onClick={(e) => e.stopPropagation()}>
+    <button type="button" className="tipbtn" aria-label={`What the ${title} settings do`} onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen(true) }}>?</button>
+    {open && <div className="menuwrap cardwrap" onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen(false) }}>
+      <div className="permcard helpcard" role="dialog" aria-label={title} onClick={(e) => { e.preventDefault(); e.stopPropagation() }}>
+        <div className="permhead">
+          <span className="avatar">?</span>
+          <span className="pwho"><b>{title}</b><span className="pemail">What each setting does</span></span>
+          <button type="button" className="iconbtn" onClick={() => setOpen(false)} aria-label="Close"><Icon name="x" size={20} /></button>
+        </div>
+        <dl className="helplist">{list.map(([k, v]) => <React.Fragment key={k}><dt>{k}</dt><dd>{v}</dd></React.Fragment>)}</dl>
+      </div>
+    </div>}
+  </span>
+}

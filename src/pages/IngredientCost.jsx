@@ -1,4 +1,4 @@
-import { Tip } from '../Help.jsx'
+import { CardHelp } from '../Help.jsx'
 import { ask } from '../dialog.jsx'
 import Icon from '../Icon.jsx'
 import React, { useEffect, useState } from 'react'
@@ -29,7 +29,7 @@ export default function IngredientCost({ ref_, ro, reloadRef }) {
   return (
     <>
       <div className="row">
-        <p className="muted" style={{ margin: 0 }}>Cost of the ingredients only (no labor, rent or packaging). Prices come from the newest purchase of each ingredient.</p>
+        <p className="muted" style={{ margin: 0 }}><CardHelp title="Ingredient costs" items={[["How it comes", "The pack as the invoice says it, for example case 4 × 5 lb."], ["Total in one pack", "The total amount in one pack, used to get the cost per pound or per gallon."], ["Weight of 1 cup", "Only when a recipe measures in cups and the ingredient is bought by weight (or the reverse)."], ["Pack price · Tax %", "The invoice price of one pack, and the sales tax added to it."], ["Date", "The invoice date. The new price counts from this day on; orders before it keep the old cost."], ["Portions in this batch", "How many units (bags, buckets) one batch of a recipe makes. The cost per unit is the batch cost divided by this."]]} /> Cost of the ingredients only (no labor, rent or packaging). Prices come from the newest purchase of each ingredient.</p>
         <div className="seg">
           {[['ingredients', 'Ingredients'], ['recipes', 'Recipes']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
         </div>
@@ -98,12 +98,12 @@ function IngredientCard({ ing, prices, latest, editing: startEditing, onDone, ro
       <div className="ingcard editing">
         <label>Ingredient<input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} placeholder="e.g. Smoked paprika" /></label>
         <label>Supplier<input value={edit.supplier || ''} onChange={(e) => setEdit({ ...edit, supplier: e.target.value })} placeholder="e.g. PFG" /></label>
-        <label>How it comes (in words)<Tip text="The pack as the invoice says it, for example case 4 × 5 lb." /><input value={edit.pack_desc || ''} onChange={(e) => setEdit({ ...edit, pack_desc: e.target.value })} placeholder="e.g. case 4 × 5 lb" /></label>
-        <label>Total in one pack<Tip text="The total amount in one pack, used to get the cost per pound or per gallon." /></label>
+        <label>How it comes (in words)<input value={edit.pack_desc || ''} onChange={(e) => setEdit({ ...edit, pack_desc: e.target.value })} placeholder="e.g. case 4 × 5 lb" /></label>
+        <label>Total in one pack</label>
         <div className="inline"><input className="num" type="number" min="0" step="any" value={edit.pack_qty} onChange={(e) => setEdit({ ...edit, pack_qty: e.target.value })} /><UnitSelect value={edit.pack_unit} onChange={(u) => setEdit({ ...edit, pack_unit: u })} /></div>
         <p className="muted small">A case of 4 × 5 lb is 20 lb. A case of 6 × 1 gal is 6 gal.</p>
         {(needsCup || edit.cup_weight_oz || ek === 'v') && <>
-          <label>Weight of 1 cup (oz)<Tip text="Only when a recipe measures in cups and the ingredient is bought by weight (or the reverse)." /></label>
+          <label>Weight of 1 cup (oz)</label>
           <div className="inline"><input className="num" type="number" min="0" step="any" value={edit.cup_weight_oz ?? ''} onChange={(e) => setEdit({ ...edit, cup_weight_oz: e.target.value })} /><span className="muted small">needed when you buy by {ek === 'v' ? 'volume' : 'weight'} but a recipe measures by {ek === 'v' ? 'weight' : 'cups'}</span></div>
         </>}
         <div className="actions"><button onClick={() => (ing.id ? setEdit(null) : onDone())}>Cancel</button><button className="primary" onClick={saveIng}>Save</button></div>
@@ -129,10 +129,10 @@ function IngredientCard({ ing, prices, latest, editing: startEditing, onDone, ro
         <div className="buyform">
           <div className="inline">
             <label>Pack price $<input className="num" type="number" min="0" step="0.01" value={buy.price} onChange={(e) => setBuy({ ...buy, price: e.target.value })} autoFocus /></label>
-            <label>Tax %<Tip text="Sales tax on the invoice. It is added to the pack price." /><input className="num sm" type="number" min="0" step="any" value={buy.tax_pct} onChange={(e) => setBuy({ ...buy, tax_pct: e.target.value })} /></label>
+            <label>Tax %<input className="num sm" type="number" min="0" step="any" value={buy.tax_pct} onChange={(e) => setBuy({ ...buy, tax_pct: e.target.value })} /></label>
           </div>
           <div className="inline">
-            <label>Date<Tip text="The invoice date. The new price counts from this day on; orders before it keep the old cost." /><input type="date" value={buy.bought_on} onChange={(e) => setBuy({ ...buy, bought_on: e.target.value })} /></label>
+            <label>Date<input type="date" value={buy.bought_on} onChange={(e) => setBuy({ ...buy, bought_on: e.target.value })} /></label>
             <label>Invoice #<input value={buy.invoice} onChange={(e) => setBuy({ ...buy, invoice: e.target.value })} /></label>
           </div>
           {buy.price !== '' && Number(ing.pack_qty) > 0 && <p className="small">= {money((Number(buy.price) * (1 + Number(buy.tax_pct || 0) / 100)) / Number(ing.pack_qty), 3)} / {unitLabel(ing.pack_unit)}</p>}
@@ -230,7 +230,7 @@ function RecipeCard({ p, d, reload, ro }) {
       </div>
       {edit ? <>
         <div className="inline">
-          <label>Portions in this batch<Tip text="How many units (bags, buckets) one batch of the recipe makes. The cost per unit is the batch cost divided by this." /><input className="num sm" type="number" min="0" step="any" value={edit.batch_yield} onChange={(e) => setEdit({ ...edit, batch_yield: e.target.value })} /></label><span>{unit}s</span>
+          <label>Portions in this batch<input className="num sm" type="number" min="0" step="any" value={edit.batch_yield} onChange={(e) => setEdit({ ...edit, batch_yield: e.target.value })} /></label><span>{unit}s</span>
           <label>Batch name<input value={edit.batch_name || ''} onChange={(e) => setEdit({ ...edit, batch_name: e.target.value })} /></label>
         </div>
         <p className="muted small">Type the ingredient amounts for this number of {unit}s. The weight per {unit} is the total weight ÷ portions.</p>

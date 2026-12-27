@@ -1,5 +1,5 @@
 // Fry Planner (master only, test): how much chicken and fries to drop, and when, per store and hour
-import { HelpTab, Tip } from '../Help.jsx'
+import { HelpTab, CardHelp } from '../Help.jsx'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { sb, check } from '../lib.js'
 import { replay, nextDrop, liveFactor, demand, simulateDay } from './fryLogic.js'
@@ -420,7 +420,7 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
     const hours = { ...(s.hours || {}), [day]: { ...(s.hours?.[day] || {}), [k]: v } }
     try { check(await sb.from('stores').update({ hours }).eq('code', code)); await reloadRef() } catch (e) { setM({ err: e.message }) }
   }
-  const field = (k, label, unit) => <label>{label}<Tip text={FRY_TIPS[k]} /><span className="unitin"><input type="number" min="0" step="any" value={c[k] ?? ''} onChange={(e) => setC({ ...c, [k]: e.target.value })} />{unit && <i>{unit}</i>}</span></label>
+  const field = (k, label, unit) => <label>{label}<span className="unitin"><input type="number" min="0" step="any" value={c[k] ?? ''} onChange={(e) => setC({ ...c, [k]: e.target.value })} />{unit && <i>{unit}</i>}</span></label>
   const cad = (h, o) => Math.max(1, Number(h) * (1 - Number(o) / 100))
   const num = (n, k) => Number(val(n, k)) || 0
   const step = (n, k, d) => setVal(n, k, Math.max(0, num(n, k) + d))
@@ -452,7 +452,7 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
       {m && <p className={m.err ? 'error' : 'ok'}>{m.err || m.ok}</p>}
       <h3 className="sethead">1 · How the station decides</h3>
       <div className="plcard">
-        <div className="plcardhead"><div><h3>Chicken engine<Tip text="The engine that tells the cook when and how much chicken to drop. The new engine plans from the forecast and a safety buffer; the current one replaces batches as they sell." /></h3><span className="muted small">Which engine tells the cook when and how much chicken to drop. Fries always use the current engine.</span></div></div>
+        <div className="plcardhead"><div><h3>Chicken engine<CardHelp title="Chicken engine" items={[["Chicken engine", "The engine that tells the cook when and how much chicken to drop. The new engine plans from the forecast and a safety buffer; the current one replaces batches as they sell."], ["Current engine only", "Drops when the warmer runs low against the hourly forecast and today’s sales."], ["Current + new in the background", "The station follows the current engine; the new one shows what it would do, and the Accuracy Test compares both."], ["New engine drives the station", "The cook follows the new engine."]]} /></h3><span className="muted small">Which engine tells the cook when and how much chicken to drop. Fries always use the current engine.</span></div></div>
         <div className="detailsbody">
           <div className="enginepick">
             {[['off', 'Current engine only', 'Drops when the warmer is running low against the hourly forecast and today\'s sales.'],
@@ -466,7 +466,7 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
       </div>
 
       <div className="plcard">
-        <div className="plcardhead"><div><h3>Safety buffer<Tip text="Extra chicken kept ready above the forecast. More buffer: fewer customers wait, more chicken thrown away. Less buffer: the opposite." /> <span className="tag beta">new engine</span></h3><span className="muted small">Extra chicken kept ready for sales above the forecast. More buffer: fewer customers wait, more chicken thrown away.</span></div></div>
+        <div className="plcardhead"><div><h3>Safety buffer<CardHelp title="Safety buffer" items={[["Buffer", "Extra chicken kept ready above the forecast. More buffer: fewer customers wait, more chicken thrown away. Less buffer: the opposite."]]} /> <span className="tag beta">new engine</span></h3><span className="muted small">Extra chicken kept ready for sales above the forecast. More buffer: fewer customers wait, more chicken thrown away.</span></div></div>
         <div className="detailsbody">
           <div className="knob">
             <span className="knobend">Less waste</span>
@@ -491,18 +491,18 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
       <h3 className="sethead">2 · The kitchen</h3>
       <div className="frygrid">
         <div className="plcard">
-          <div className="plcardhead"><div><h3>Chicken</h3><span className="muted small">The fryer and the warmer, used by both engines</span></div></div>
+          <div className="plcardhead"><div><h3>Chicken<CardHelp title="Chicken" items={[["Cook time", FRY_TIPS.chicken_cook], ["Carry to warmer", FRY_TIPS.handling], ["Max hold time", FRY_TIPS.chicken_hold], ["Smallest drop", FRY_TIPS.chicken_min], ["Fryers", FRY_TIPS.chicken_fryers], ["Baskets per fryer", FRY_TIPS.chicken_baskets], ["Pieces per basket", FRY_TIPS.chicken_max], ["Cooked not tapped: in the warmer after", FRY_TIPS.confirm_grace], ["Skip drops below the smallest", "On: when the station would ask for fewer pieces than the smallest drop, it waits. Off: it rounds up to the smallest drop."]]} /></h3><span className="muted small">The fryer and the warmer, used by both engines</span></div></div>
           <div className="detailsbody"><div className="detailgrid">
             {field('chicken_cook', 'Cook time', 'min')}{field('handling', 'Carry to warmer', 'min')}
             {field('chicken_hold', 'Max hold time', 'min')}{field('chicken_min', 'Smallest drop', 'pcs')}
             {field('chicken_fryers', 'Fryers', '')}{field('chicken_baskets', 'Baskets per fryer', '')}
             {field('chicken_max', 'Pieces per basket', 'pcs')}{field('confirm_grace', 'Cooked not tapped: in the warmer after', 'min')}
-            <label className="chk"><input type="checkbox" checked={c.chicken_skip_small !== false} onChange={(e) => setC({ ...c, chicken_skip_small: e.target.checked })} /> Skip drops below the smallest (off: round up)<Tip text="On: when the station would ask for fewer pieces than the smallest drop, it waits. Off: it rounds up to the smallest drop." /></label>
+            <label className="chk"><input type="checkbox" checked={c.chicken_skip_small !== false} onChange={(e) => setC({ ...c, chicken_skip_small: e.target.checked })} /> Skip drops below the smallest (off: round up)</label>
           </div>
           <p className="muted small">Chicken is ready {Number(c.chicken_cook || 0) + Number(c.handling || 0)} min after the drop and thrown away {c.chicken_hold} min after that. Biggest drop: {Number(c.chicken_fryers || 1) * Number(c.chicken_baskets || 2) * Number(c.chicken_max || 0) || '—'} pcs.</p></div>
         </div>
         <div className="plcard">
-          <div className="plcardhead"><div><h3>Fries</h3><span className="muted small">A new drop is ready every {Math.round(cad(c.fries_hold, c.fries_overlap))} min</span></div></div>
+          <div className="plcardhead"><div><h3>Fries<CardHelp title="Fries" items={[["Cook time", FRY_TIPS.fries_cook], ["Max hold time", FRY_TIPS.fries_hold], ["Overlap", FRY_TIPS.fries_overlap], ["Replace when sold", FRY_TIPS.fries_trigger], ["Smallest drop", FRY_TIPS.fries_min], ["Fryers", FRY_TIPS.fries_fryers], ["Baskets per fryer", FRY_TIPS.fries_baskets], ["Portions per basket", FRY_TIPS.fries_per_basket]]} /></h3><span className="muted small">A new drop is ready every {Math.round(cad(c.fries_hold, c.fries_overlap))} min</span></div></div>
           <div className="detailsbody"><div className="detailgrid">
             {field('fries_cook', 'Cook time', 'min')}{field('fries_hold', 'Max hold time', 'min')}
             {field('fries_overlap', 'Overlap', '%')}{field('fries_trigger', 'Replace when sold', '%')}{field('fries_min', 'Smallest drop', 'portions')}
@@ -513,7 +513,7 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
 
       <h3 className="sethead">3 · Fine tuning</h3>
       <details className="plcard setfold" open={c2.mode !== 'off'}>
-        <summary><b>New engine</b> <span className="muted small">· forecast and timing</span></summary>
+        <summary><b>New engine</b><CardHelp title="New engine" items={[["Same weekday of the last", FRY_TIPS.v2_weeks], ["A week counts half as much every", FRY_TIPS.v2_halflife], ["Big orders: count in full up to", FRY_TIPS.v2_big], ["and above that", FRY_TIPS.v2_big_pct], ["Smooth the curve over", FRY_TIPS.v2_smooth], ["Cover sales for", FRY_TIPS.v2_cover], ["Min time between drops", FRY_TIPS.v2_gap], ["Batches in the warmer at once", FRY_TIPS.v2_slots], ["Sales variability", FRY_TIPS.v2_phi], ["Surge adjustment", "Surge: when orders come in much faster than the forecast, the plan goes up for a while. It counts orders, not pieces, so one big order doesn't set it off."], ["Window it looks at", FRY_TIPS.v2_surge_win], ["Trigger: orders vs expected", FRY_TIPS.v2_surge_trig], ["Correction strength", FRY_TIPS.v2_surge_str], ["Max correction", FRY_TIPS.v2_surge_cap], ["Applies to the next", FRY_TIPS.v2_surge_ahead], ["Stays on after the signal drops", FRY_TIPS.v2_surge_stay], ["Cook to order when fewer than", FRY_TIPS.v2_cto_below]]} /> <span className="muted small">· forecast and timing</span></summary>
         <div className="detailsbody">
           <h4 className="itemgroup">Forecast</h4>
           <div className="detailgrid">
@@ -529,7 +529,7 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
           </div>
           <p className="muted small">The engine looks at the warmer when a drop made now would be ready. If it would hold less than the sales of the next {c2.cover} min plus the buffer, it asks for a drop. Defaults: {V2_DEFAULTS.weeks} weeks · {V2_DEFAULTS.halflife} · {V2_DEFAULTS.big} pcs + {V2_DEFAULTS.bigPct}% · ±{V2_DEFAULTS.smooth} min · {V2_DEFAULTS.cover} min · {V2_DEFAULTS.gap} min · {V2_DEFAULTS.slots} batches · {V2_DEFAULTS.phi}.</p>
           <h4 className="itemgroup">Surge adjustment</h4>
-          <label className="chk"><input type="checkbox" checked={c.v2_surge !== false} onChange={(e) => setC({ ...c, v2_surge: e.target.checked })} /> On: raise the forecast when orders run far above it<Tip text="Surge: when orders come in much faster than the forecast, the plan goes up for a while. It counts orders, not pieces, so one big order doesn't set it off." /></label>
+          <label className="chk"><input type="checkbox" checked={c.v2_surge !== false} onChange={(e) => setC({ ...c, v2_surge: e.target.checked })} /> On: raise the forecast when orders run far above it</label>
           <div className="detailgrid">
             {field('v2_surge_win', 'Window it looks at', 'min')}{field('v2_surge_trig', 'Trigger: orders vs expected', '×')}
             {field('v2_surge_str', 'Correction strength', '% of the excess')}{field('v2_surge_cap', 'Max correction', '×')}
@@ -542,7 +542,7 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
         </div>
       </details>
       <details className="plcard setfold" open={c2.mode === 'off'}>
-        <summary><b>Current engine</b> <span className="muted small">· drop rules, live adjustment and forecast</span></summary>
+        <summary><b>Current engine</b><CardHelp title="Current engine" items={[["Overlap", FRY_TIPS.chicken_overlap], ["Replace before it expires", FRY_TIPS.chicken_before], ["Replace when sold", FRY_TIPS.chicken_trigger], ["Min time between drops", FRY_TIPS.drop_gap], ["Looks at the last", FRY_TIPS.live_window], ["Starts adjusting after opening", FRY_TIPS.live_warmup], ["Selling above: follow", FRY_TIPS.live_up], ["Selling below: follow", FRY_TIPS.live_down], ["Lowest", FRY_TIPS.live_floor], ["Highest", FRY_TIPS.live_cap], ["Adjust only once it expected", FRY_TIPS.live_min_expected], ["Weight \u00b7 last week", FRY_TIPS.fc_w1], ["Weight \u00b7 2 weeks ago", FRY_TIPS.fc_w2], ["Weight \u00b7 3 weeks ago", FRY_TIPS.fc_w3], ["Weight \u00b7 4 weeks ago", FRY_TIPS.fc_w4], ["Same day last year", FRY_TIPS.fc_ly]]} /> <span className="muted small">· drop rules, live adjustment and forecast</span></summary>
         <div className="detailsbody">
           <h4 className="itemgroup">When to replace</h4>
           <div className="detailgrid">
