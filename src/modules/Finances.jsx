@@ -50,7 +50,12 @@ const GROUPS = { cogs: 'Cost of goods (food cost)', opex: 'Operating expenses', 
 const vendorName = (v) => (!v ? 'Other' : /^webstaurant/i.test(v) ? 'Webstaurant' : v)
 const catName = (k) => CATS.find((c) => c[0] === k)?.[1] || k
 const AUTO = ['spices']   // filled in automatically, never entered by hand
-const SOURCES = { manual: 'Entered by hand', email: 'From e-mail', card: 'Card charge', import: 'Imported' }
+const SOURCES = { manual: 'Entered by hand', email: 'From e-mail', card: 'Card charge', import: 'Imported', recurring: 'Recurring (added by itself)' }
+const WDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const ordn = (n) => n + (n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th')
+// "Every month on the 1st", "Every Monday", "Every year on March 15"
+const ruleWhen = (r) => r.freq === 'weekly' ? `Every ${WDAYS[r.day]}` : r.freq === 'yearly' ? `Every year on ${MONTHS[(r.month || 1) - 1]} ${r.day}` : `Every month on the ${Number(r.day) === 0 ? 'last day' : ordn(Number(r.day))}`
 
 // sales: a monthly goal per store (the company's is the sum of the stores'); the % goals: one for the company, a store may have its own
 const GOALS = [
@@ -786,6 +791,47 @@ function ExpenseDetail({ e, storeName, canEdit, onClose, onEdit, onDelete }) {
 const blank = () => ({ spent_on: todayCT(), store_code: '', vendor: '', category: 'food', amount: '', invoice_no: '', note: '' })
 // purchases & expenses: the list, with add / edit / delete for admins. only='cogs' shows just the food cost purchases
 // part="form": only the new / edit card (shown at the top of the tab); part="list": the list. The form state lives in the tab.
+// recurring expenses: one compact row per rule; tap for the detail (Edit / Stop repeating there)
+function RecurringList({ storeName, store, canEdit, onEdit }) {
+  const [rules, setRules] = useState(null)
+  const [open, setOpen] = useState(null)
+  const load = () => sb.from('fin_recurring').select('*').eq('active', true).order('vendor').then(({ data }) => setRules(data || []))
+  useEffect(() => { load(); const f = () => load(); addEventListener('finrec', f); return () => removeEventListener('finrec', f) }, [])
+  const list = (rules || []).filter((r) => store === 'all' || r.store_code === store || (r.store_code == null && !r.corporate))
+  if (!list.length) return null
+  async function stop(r) {
+    if (!await ask.confirm(`Stop repeating ${r.vendor}${r.note ? ' · ' + r.note : ''}? The charges already added stay; no new ones will be added.`)) return
+    try { check(await sb.from('fin_recurring').update({ active: false, updated_at: new Date().toISOString() }).eq('id', r.id)); setOpen(null); load() } catch (e) { ask.alert(e.message) }
+  }
+  return (<>
+    <h3 className="finh3">Recurring Expenses</h3>
+    <div className="finxlist">
+      <div className="finxrow finxhead"><span>Repeats</span><span>Vendor</span><span>Store</span><span>Category</span><span className="finxamt">Amount</span></div>
+      {list.map((r) => <div key={r.id} role="button" tabIndex={0} className="finxrow" onClick={() => setOpen(r)} onKeyDown={(ev) => ev.key === 'Enter' && setOpen(r)}>
+        <span className="finxdate">{ruleWhen(r).replace('Every month on the ', 'Monthly · ').replace('Every year on ', 'Yearly · ').replace('Every ', 'Weekly · ')}</span>
+        <span className="finxven"><b>{r.vendor}</b>{r.note && <small> · {r.note}</small>}</span>
+        <span className="finxstore">{r.corporate ? 'Corporate' : r.store_code ? storeName(r.store_code) : 'Shared'}</span>
+        <span className="finxcat"><i className={'finxdot fin-' + (CATS.find((c) => c[0] === r.category)?.[2] || 'opex')} />{catName(r.category)}</span>
+        <span className="finxamt">{money(r.amount)}</span></div>)}
+    </div>
+    {open && createPortal(<div className="menuwrap cardwrap" onClick={() => setOpen(null)}>
+      <div className="permcard finxcard" role="dialog" aria-label={`${open.vendor} recurring expense`} onClick={(ev) => ev.stopPropagation()}>
+        <div className="permhead">
+          <span className="pwho"><b>{open.vendor}</b><span className="pemail">{ruleWhen(open)} · {open.corporate ? 'Corporate (management)' : open.store_code ? storeName(open.store_code) : 'Whole company (shared)'}</span></span>
+          <button type="button" className="iconbtn" onClick={() => setOpen(null)} aria-label="Close"><Icon name="x" size={20} /></button>
+        </div>
+        <div className="finxinfo">
+          <div><span>Amount</span><b>{money(open.amount)}</b></div>
+          <div><span>Category</span><b>{catName(open.category)}</b></div>
+          <div><span>Since</span><b>{dlong(open.start_on)}</b></div>
+          <div><span>Repeats</span><b>{ruleWhen(open)}</b></div>
+          {open.note && <div className="finwide"><span>Note</span><b>{open.note}</b></div>}
+        </div>
+        {canEdit && <div className="finrowbtns" style={{ padding: '0 16px 16px' }}><button className="small" onClick={() => { const r = open; setOpen(null); onEdit(r) }}>Edit</button><button className="small" onClick={() => stop(open)}>Stop repeating</button></div>}
+      </div></div>, document.body)}
+  </>)
+}
+
 function ExpenseList({ data, store, stores, storeName, from, to, reload, canEdit, only = null, form, setForm, part = 'list' }) {
   const [busy, setBusy] = useState(false)
   const [q, setQ] = useState('')
@@ -802,6 +848,21 @@ function ExpenseList({ data, store, stores, storeName, from, to, reload, canEdit
     if (!(amt >= 0) || f.amount === '') return ask.alert('Write the amount.')
     const row = { spent_on: f.spent_on, store_code: f.store_code && f.store_code !== '__corp' ? f.store_code : null, corporate: f.store_code === '__corp', vendor: f.vendor.trim(), category: f.category, amount: amt, invoice_no: f.invoice_no.trim() || null, note: f.note.trim() || null, updated_at: new Date().toISOString() }
     setBusy(true)
+    if (f.recurring) {
+      // a rule: it writes the charges itself (now for what is already due, then every morning)
+      const d = new Date(f.spent_on + 'T12:00:00')
+      const rule = { store_code: row.store_code, corporate: row.corporate, vendor: row.vendor, category: row.category, amount: amt, note: row.note, freq: f.freq || 'monthly',
+        day: f.freq === 'weekly' ? Number(f.wday ?? d.getDay()) : f.freq === 'yearly' ? d.getDate() : Number(f.mday ?? d.getDate()), month: f.freq === 'yearly' ? d.getMonth() + 1 : null,
+        start_on: f.spent_on, updated_at: row.updated_at }
+      try {
+        let id = f.ruleId
+        if (id) check(await sb.from('fin_recurring').update(rule).eq('id', id))
+        else { const r = await sb.from('fin_recurring').insert(rule).select('id').single(); check(r); id = r.data.id }
+        check(await sb.rpc('fin_recurring_run', { p_id: id }))
+        setForm(null); reload(); dispatchEvent(new Event('finrec'))
+      } catch (e) { ask.alert(e.message) } finally { setBusy(false) }
+      return
+    }
     try {
       if (f.id) check(await sb.from('fin_expenses').update(row).eq('id', f.id))
       else check(await sb.from('fin_expenses').insert(row))
@@ -813,9 +874,9 @@ function ExpenseList({ data, store, stores, storeName, from, to, reload, canEdit
     try { check(await sb.from('fin_expenses').delete().eq('id', e.id)); reload(); return true } catch (x) { ask.alert(x.message); return false }
   }
   const set = (k) => (ev) => setForm({ ...form, [k]: ev.target.value })
-  if (part === 'form') return canEdit && form ? <Card title={form.id ? 'Edit Expense' : 'New Expense'} sub="An invoice, a bill or a card charge" foot={<><button className="small" onClick={() => setForm(null)}>Cancel</button><button className="small" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button></>}>
+  if (part === 'form') return canEdit && form ? <Card title={form.id ? 'Edit Expense' : form.ruleId ? 'Edit Recurring Expense' : 'New Expense'} sub={form.recurring ? 'A charge that repeats: rent, utilities, a subscription' : 'An invoice, a bill or a card charge'} foot={<><button className="small" onClick={() => setForm(null)}>Cancel</button><button className="small" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button></>}>
         <div className="finform">
-          <label>Date<input type="date" value={form.spent_on} onChange={set('spent_on')} /></label>
+          <label>{form.recurring ? 'First charge' : 'Date'}<input type="date" value={form.spent_on} onChange={set('spent_on')} /></label>
           <label>Store<select value={form.store_code} onChange={set('store_code')}><option value="">Whole company (shared)</option><option value="__corp">Corporate (management, in no store P&amp;L)</option>{stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>
           <label>Vendor<input list="finvendors" value={form.vendor} onChange={set('vendor')} placeholder="e.g. Sysco" /><datalist id="finvendors">{vendors.map((v) => <option key={v} value={v} />)}</datalist></label>
           <label>Category<select value={form.category} onChange={set('category')}>
@@ -824,7 +885,16 @@ function ExpenseList({ data, store, stores, storeName, from, to, reload, canEdit
             <optgroup label="Not in the store P&L">{CATS.filter((c) => c[2] === 'out').map((c) => <option key={c[0]} value={c[0]}>{c[1]}</option>)}</optgroup></select></label>
           <label>Amount ($)<input type="number" min="0" step="0.01" inputMode="decimal" value={form.amount} onChange={set('amount')} /></label>
           <label>Invoice #<input value={form.invoice_no} onChange={set('invoice_no')} placeholder="optional" /></label>
-          <label className="finwide">Note<input value={form.note} onChange={set('note')} placeholder="optional" /></label>
+          <label className="finwide">Note<input value={form.note} onChange={set('note')} placeholder={form.recurring ? 'what it is, e.g. Rent Ryan St' : 'optional'} /></label>
+          {!form.id && <label className="chk finwide"><input type="checkbox" checked={!!form.recurring} onChange={(e) => setForm({ ...form, recurring: e.target.checked, freq: form.freq || 'monthly' })} /> Recurring: it adds itself again on a schedule</label>}
+          {form.recurring && <>
+            <label>Repeats<select value={form.freq || 'monthly'} onChange={set('freq')}><option value="monthly">Every month</option><option value="weekly">Every week</option><option value="yearly">Every year</option></select></label>
+            {(form.freq || 'monthly') === 'monthly' && <label>On day<select value={form.mday ?? new Date(form.spent_on + 'T12:00:00').getDate()} onChange={set('mday')}>
+              {Array.from({ length: 31 }, (_, i) => <option key={i + 1} value={i + 1}>{ordn(i + 1)}</option>)}<option value={0}>Last day of the month</option></select></label>}
+            {form.freq === 'weekly' && <label>On<select value={form.wday ?? new Date(form.spent_on + 'T12:00:00').getDay()} onChange={set('wday')}>{WDAYS.map((w, i) => <option key={w} value={i}>{w}</option>)}</select></label>}
+            {form.freq === 'yearly' && <p className="muted small finwide">Every year on {MONTHS[new Date(form.spent_on + 'T12:00:00').getMonth()]} {new Date(form.spent_on + 'T12:00:00').getDate()} (the first charge date).</p>}
+            <p className="muted small finwide">Each charge goes in by itself on its day, from the first charge on. Charges already due are added when you save. Changing the amount later changes the charges still to come.</p>
+          </>}
         </div>
       </Card> : null
   return (
@@ -836,6 +906,7 @@ function ExpenseList({ data, store, stores, storeName, from, to, reload, canEdit
         <div className="ofilterbtns"><input className="finsearch" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search vendor, invoice or note" aria-label="Search" /></div>
       </div></div>
       {!list.length && <p className="muted">No purchases or expenses in this period{q || kind !== 'all' ? ' with these filters' : ''}. {canEdit ? 'Use “+ Add expense” to record one. ' : ''}Soon, invoices sent to the purchases mailbox and card charges will show up here by themselves.</p>}
+      {!only && <RecurringList stores={stores} storeName={storeName} store={store} canEdit={canEdit} onEdit={(r) => { setForm({ ...blank(), ...r, ruleId: r.id, id: undefined, recurring: true, store_code: r.corporate ? '__corp' : r.store_code || '', amount: String(r.amount), invoice_no: '', note: r.note || '', spent_on: r.start_on, mday: r.freq === 'monthly' ? r.day : undefined, wday: r.freq === 'weekly' ? r.day : undefined }); scrollTo({ top: 0, behavior: 'smooth' }) }} />}
       {only === 'cogs' && <p className="muted small">Spices &amp; sauces are not purchases: each store is charged for what it ordered from Production, at recipe cost (see the supplier table above).</p>}
       {list.length > 0 && <div className="finxlist">
         <div className="finxrow finxhead"><span>Date</span><span>Vendor</span><span>Store</span><span>Category</span><span className="finxamt">Amount</span></div>

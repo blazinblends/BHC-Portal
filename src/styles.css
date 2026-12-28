@@ -1395,3 +1395,6 @@ th .tipbox { font-weight: 500; }
 .acclegend .k-zone-slow { background: #1971c2; }
 .pltable tr.zonerow-busy td { background: rgba(232, 140, 0, 0.10); }
 .pltable tr.zonerow-slow td { background: rgba(25, 113, 194, 0.06); }
+.finh3 { font-size: 15px; margin: 18px 0 8px; }
+.finform .chk { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.finform .chk input { width: auto; }
