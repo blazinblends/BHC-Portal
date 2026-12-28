@@ -638,7 +638,10 @@ function Station({ ref_, cfg, map }) {
   const [m, setM] = useState(null)
   const [pad, setPad] = useState(null)
   const [adj, setAdj] = useState({})
-  const [seen, setSeen] = useState({})
+  // expired batches already thrown away (Done on the alert): kept on this device so the alert doesn't come back
+  // after switching tabs or reopening the app
+  const [seen, setSeen0] = useState(() => { try { return JSON.parse(localStorage.getItem('frySeen') || '{}') } catch { return {} } })
+  const setSeen = (v) => { setSeen0(v); try { localStorage.setItem('frySeen', JSON.stringify(Object.fromEntries(Object.entries(v).slice(-300)))) } catch { /* */ } }
   const mode = practice ? 'practice' : null
 
   useEffect(() => { try { if (st) localStorage.setItem('fryStore', st.code); localStorage.setItem('fryPractice', practice ? '1' : '0') } catch { /* */ } }, [st?.code, practice])
