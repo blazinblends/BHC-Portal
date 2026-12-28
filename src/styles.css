@@ -1390,3 +1390,5 @@ th .tipbox { font-weight: 500; }
 .acclegend .k-zone-busy, .acclegend .k-zone-slow { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -2px; }
 .acclegend .k-zone-busy { background: rgba(201, 42, 42, 0.18); }
 .acclegend .k-zone-slow { background: rgba(25, 113, 194, 0.18); }
+.pltable tr.zonerow-busy td { background: rgba(201, 42, 42, 0.06); }
+.pltable tr.zonerow-slow td { background: rgba(25, 113, 194, 0.06); }

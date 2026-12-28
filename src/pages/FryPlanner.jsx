@@ -231,6 +231,10 @@ function Plan({ ref_, cfg, map }) {
     }
   }
   const hours = []; for (let h = Math.floor(openMin / 60); h < Math.ceil(closeMin / 60); h++) hours.push(h % 24)
+  // demand zone of each hour (middle of the hour), from the same forecast the engine uses
+  const pz = withZones(c2, hist2, (T) => pcRate(T / 60e3), hist2 && hist2.length ? avgPerOrder(hist2) : null)
+  const zoneH = {}
+  if (pz.zoneAt) for (let h = Math.floor(openMin / 60); h < Math.ceil(closeMin / 60); h++) zoneH[h % 24] = pz.zoneAt((h * 60 + 30) * 60e3)
   const maxPc = Math.max(1, ...hours.map((h) => pc[h] || 0))
   const byHour = (list, key) => { const o = {}; for (const d of list) { const h = Math.floor(d[key] / 60) % 24; (o[h] ||= { n: 0, q: 0 }); o[h].n++; o[h].q += d.qty } return o }
   const chH = byHour(planned, 't'), frH = byHour(fryD.list, 'ready')
@@ -266,7 +270,7 @@ function Plan({ ref_, cfg, map }) {
           <div className="scroll"><table className="grid pltable">
             <thead><tr><th className="left">Hour</th><th>Chicken pcs</th><th className="left" style={{ width: '28%' }}></th><th>Chicken batches</th><th>Last week</th><th>Fries</th><th>Fries drops</th></tr></thead>
             <tbody>{hours.map((h) => (
-              <tr key={h}><td className="left"><b>{hourLabel(h)}</b></td><td><b>{Math.round(pc[h] || 0)}</b></td>
+              <tr key={h} className={zoneH[h] && zoneH[h] !== 'normal' ? 'zonerow-' + zoneH[h] : ''}><td className="left"><b>{hourLabel(h)}</b>{zoneH[h] && zoneH[h] !== 'normal' && <span className="muted small"> · {zoneH[h]}</span>}</td><td><b>{Math.round(pc[h] || 0)}</b></td>
                 <td className="left"><span className="hourbar ok" style={{ width: (100 * (pc[h] || 0)) / maxPc + '%' }} /></td>
                 <td>{chH[h] ? <><b>{chH[h].n}</b> <span className="muted small">· {Math.round(chH[h].q)} pcs</span></> : <span className="muted">—</span>}</td>
                 <td className="muted">{lastWeek ? Math.round(lastWeek.pc[h] || 0) : '—'}</td><td>{Math.round(ff[h] || 0)}</td>
@@ -1010,7 +1014,10 @@ function Accuracy({ ref_, cfg, map }) {
         for (let u = T; u < Math.min(T + 30 * MS, endAt0); u += MS) { a += (fc[hourOf0(u)] || 0) / 60; b += f20 ? (f20[Math.floor((u - d0) / MS)] || 0) : 0 }
         plan.push({ t: T, cur: a, nw: f20 ? b : null })
       }
-      return { notOpen: true, openAt, closeAt: endAt0, plan }
+      // demand zones of the day ahead, from the forecast (same as the engine will use)
+      const r20 = (T) => (T < openAt || T >= endAt0) ? 0 : f20 ? (f20[Math.floor((T - d0) / MS)] || 0) : 0
+      const z20 = f20 ? withZones(c2, hist2, r20, avgPerOrder(hist2)) : c2
+      return { notOpen: true, openAt, closeAt: endAt0, plan, zoneAt: z20.zoneAt || null }
     }
     const hourOf = (T) => Math.floor((T - d0) / 3600e3) % 24
     const rate0 = (T) => (T < openAt || T >= d0 + closeMin * MS) ? 0 : (fc[hourOf(T)] || 0) / 60
@@ -1181,12 +1188,13 @@ function PreOpen({ base }) {
       </div>
       {P.length > 0 && <div className="plcard"><div className="plcardhead"><div><h3>Today’s plan</h3><span className="muted small">Pieces expected every half hour</span></div></div>
         <div className="accchart"><svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Forecast for today">
+          {base.zoneAt && P.map((p, i) => { const z = base.zoneAt(p.t); return z === 'normal' ? null : <rect key={'z' + i} x={pl + ((W - pl - pr) * i) / n} y={pt} width={(W - pl - pr) / n + 0.5} height={H - pt - pb} className={'zonebg zone-' + z}><title>{clockMs(p.t)} {z} hours</title></rect> })}
           {[0, 0.5, 1].map((f) => <g key={f}><line x1={pl} x2={W - pr} y1={y(max * f / 1.15)} y2={y(max * f / 1.15)} stroke="#e6e1d8" /><text x={pl - 6} y={y(max * f / 1.15) + 4} textAnchor="end" fontSize="11" fill="#888">{Math.round(max * f / 1.15)}</text></g>)}
           <path d={line('cur')} fill="none" stroke="#7a4fd0" strokeWidth="2.5" strokeDasharray="6 4" />
           {hasNew && <path d={line('nw')} fill="none" stroke="#1f9d55" strokeWidth="3" />}
           {P.map((p, i) => (new Date(p.t).getMinutes() === 0 && i % 2 === 0) && <text key={i} x={x(i)} y={H - 8} textAnchor="middle" fontSize="11" fill="#888">{clockMs(p.t)}</text>)}
         </svg></div>
-        <div className="legend small" style={{ padding: '0 16px 12px' }}>{hasNew && <span><i style={{ background: '#1f9d55' }} /> New engine</span>} <span><i style={{ background: '#7a4fd0' }} /> Current engine</span></div>
+        <div className="legend small" style={{ padding: '0 16px 12px' }}>{hasNew && <span><i style={{ background: '#1f9d55' }} /> New engine</span>} <span><i style={{ background: '#7a4fd0' }} /> Current engine</span>{base.zoneAt && <> <span><i style={{ background: 'rgba(201, 42, 42, 0.18)' }} /> Busy hours</span> <span><i style={{ background: 'rgba(25, 113, 194, 0.18)' }} /> Slow hours</span></>}</div>
       </div>}
     </>
   )
