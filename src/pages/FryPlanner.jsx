@@ -1174,7 +1174,7 @@ function PreOpen({ base }) {
   const P = base.plan || []
   const sum = (k) => Math.round(P.reduce((a, p) => a + (p[k] || 0), 0))
   const hasNew = P.some((p) => p.nw != null)
-  const W = 1000, H = 260, pl = 40, pr = 10, pt = 14, pb = 30, n = P.length || 1
+  const W = 1000, H = 260, pl = 40, pr = 10, pt = 20, pb = 30, n = P.length || 1
   const max = Math.max(5, ...P.map((p) => Math.max(p.cur, p.nw || 0))) * 1.15
   const x = (i) => pl + ((W - pl - pr) * (i + 0.5)) / n, y = (v) => pt + (H - pt - pb) * (1 - v / max)
   const line = (k) => P.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p[k] || 0).toFixed(1)}`).join(' ')
@@ -1188,22 +1188,37 @@ function PreOpen({ base }) {
       </div>
       {P.length > 0 && <div className="plcard"><div className="plcardhead"><div><h3>Today’s plan</h3><span className="muted small">Pieces expected every half hour</span></div></div>
         <div className="accchart"><svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Forecast for today">
-          {base.zoneAt && P.map((p, i) => { const z = base.zoneAt(p.t); return z === 'normal' ? null : <rect key={'z' + i} x={pl + ((W - pl - pr) * i) / n} y={pt} width={(W - pl - pr) / n + 0.5} height={H - pt - pb} className={'zonebg zone-' + z}><title>{clockMs(p.t)} {z} hours</title></rect> })}
+          {base.zoneAt && <ZoneBands zones={P.map((p) => base.zoneAt(p.t))} times={P.map((p) => p.t)} x0={pl} w={W - pl - pr} top={pt} h={H - pt - pb} />}
           {[0, 0.5, 1].map((f) => <g key={f}><line x1={pl} x2={W - pr} y1={y(max * f / 1.15)} y2={y(max * f / 1.15)} stroke="#e6e1d8" /><text x={pl - 6} y={y(max * f / 1.15) + 4} textAnchor="end" fontSize="11" fill="#888">{Math.round(max * f / 1.15)}</text></g>)}
           <path d={line('cur')} fill="none" stroke="#7a4fd0" strokeWidth="2.5" strokeDasharray="6 4" />
           {hasNew && <path d={line('nw')} fill="none" stroke="#1f9d55" strokeWidth="3" />}
           {P.map((p, i) => (new Date(p.t).getMinutes() === 0 && i % 2 === 0) && <text key={i} x={x(i)} y={H - 8} textAnchor="middle" fontSize="11" fill="#888">{clockMs(p.t)}</text>)}
         </svg></div>
-        <div className="legend small" style={{ padding: '0 16px 12px' }}>{hasNew && <span><i style={{ background: '#1f9d55' }} /> New engine</span>} <span><i style={{ background: '#7a4fd0' }} /> Current engine</span>{base.zoneAt && <> <span><i style={{ background: 'rgba(201, 42, 42, 0.18)' }} /> Busy hours</span> <span><i style={{ background: 'rgba(25, 113, 194, 0.18)' }} /> Slow hours</span></>}</div>
+        <div className="legend small" style={{ padding: '0 16px 12px' }}>{hasNew && <span><i style={{ background: '#1f9d55' }} /> New engine</span>} <span><i style={{ background: '#7a4fd0' }} /> Current engine</span>{base.zoneAt && <> <span><i style={{ background: '#e88c00' }} /> Busy hours</span> <span><i style={{ background: '#1971c2' }} /> Slow hours</span></>}</div>
       </div>}
     </>
   )
 }
 
+// demand zones behind a chart: a light wash over the zone plus a solid band and its name along the top
+function ZoneBands({ zones, times, x0, w, top, h }) {
+  const n = zones.length, out = []
+  for (let i = 0; i < n; i++) {
+    const z = zones[i]
+    if (z === 'normal' || (i > 0 && zones[i - 1] === z)) continue
+    let j = i; while (j + 1 < n && zones[j + 1] === z) j++
+    const x = x0 + (w * i) / n, wd = (w * (j - i + 1)) / n
+    out.push(<g key={i} className={'zoneband zone-' + z}><title>{clockMs(times[i])} – {z} hours</title>
+      <rect x={x} y={top} width={wd} height={h} className="zonewash" /><rect x={x} y={top - 12} width={wd} height={9} rx="2" className="zonetop" />
+      {wd > 34 && <text x={x + 4} y={top - 4.5} className="zonelbl">{z === 'busy' ? 'BUSY' : 'SLOW'}</text>}</g>)
+  }
+  return <>{out}</>
+}
+
 function AccChart({ G, step, labels, surges = null, zoneAt = null }) {
   if (!G.length) return null
   const n = G.length
-  const W = Math.max(1000, n * 16), wide = W > 1000, H = 300, pl = 40, pr = 10, pt = 14, pb = 30   // short steps: wider chart that scrolls sideways
+  const W = Math.max(1000, n * 16), wide = W > 1000, H = 300, pl = 40, pr = 10, pt = 20, pb = 30   // short steps: wider chart that scrolls sideways
   const max = Math.max(5, ...G.map((b) => Math.max(b.sold, b.fc, b.adj, b.made + b.madeF))) * 1.1
   const x = (i) => pl + ((W - pl - pr) * (i + 0.5)) / n, bw = Math.max(2, ((W - pl - pr) / n) * 0.36)
   const y = (v) => pt + (H - pt - pb) * (1 - v / max)
@@ -1221,8 +1236,8 @@ function AccChart({ G, step, labels, surges = null, zoneAt = null }) {
       <div className="accchart"><div className={wide ? 'hscroll' : ''}>
         <svg viewBox={`0 0 ${W} ${H}`} style={wide ? { width: W * 0.9, maxWidth: 'none' } : undefined} role="img" aria-label={`Chicken pieces every ${step}: sold, forecast, adjusted forecast and produced`}>
           {ticks.map((t) => <g key={t}><line x1={pl} x2={W - pr} y1={y(t)} y2={y(t)} className="gridl" /><text x={pl - 6} y={y(t) + 4} textAnchor="end" className="axl">{t}</text></g>)}
-          {zoneAt && G.map((b, i) => { const z = zoneAt(b.t); return z === 'normal' ? null : <rect key={'z' + i} x={pl + ((W - pl - pr) * i) / n} y={pt} width={(W - pl - pr) / n + 0.5} height={H - pt - pb} className={'zonebg zone-' + z}><title>{clockMs(b.t)} {z} hours</title></rect> })}
           {nowX && <rect x={nowX} y={pt} width={W - pr - nowX} height={H - pt - pb} className="futurebg" />}
+          {zoneAt && <ZoneBands zones={G.map((b) => zoneAt(b.t))} times={G.map((b) => b.t)} x0={pl} w={W - pl - pr} top={pt} h={H - pt - pb} />}
           {G.map((b, i) => b.past > 0 && <rect key={'s' + i} x={x(i) - bw} y={y(b.sold)} width={bw} height={y(0) - y(b.sold)} className="b-sold" rx="2"><title>{clockMs(b.t)} sold {Math.round(b.sold)}</title></rect>)}
           {G.map((b, i) => b.made > 0 && <rect key={'m' + i} x={x(i) + 1} y={y(b.made)} width={bw} height={y(0) - y(b.made)} className="b-made" rx="2"><title>{clockMs(b.t)} cooked for this time {Math.round(b.made)}</title></rect>)}
           {G.map((b, i) => b.madeF > 0.5 && <rect key={'f' + i} x={x(i) + 1} y={y(b.made + b.madeF)} width={bw} height={y(b.made) - y(b.made + b.madeF)} className="b-made planned" rx="2"><title>{clockMs(b.t)} planned {Math.round(b.madeF)}</title></rect>)}
