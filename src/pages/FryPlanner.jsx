@@ -655,7 +655,8 @@ const dayStartMs = (d) => { const h = Number(new Date(d + 'T12:00:00Z').toLocale
 function Station({ ref_, cfg, map, storeOnly = null }) {
   const linked = ref_.stores.filter((s) => s.toast_guid && s.active && (!storeOnly || s.code === storeOnly))
   const [store, setStore] = useState(() => { try { return localStorage.getItem('fryStore') || '' } catch { return '' } })
-  const [practice, setPractice] = useState(() => { try { return localStorage.getItem('fryPractice') !== '0' } catch { return true } })
+  // the store's own account starts on Live (its taps are the real ones); the master starts on Practice
+  const [practice, setPractice] = useState(() => { try { const v = localStorage.getItem('fryPractice'); return v == null ? !storeOnly : v !== '0' } catch { return !storeOnly } })
   const st = linked.find((s) => s.code === store) || linked[0]
   const date = today()
   const P = useMemo(() => plan(date), [date])
