@@ -26,7 +26,8 @@ export const v2Cfg = (cfg) => ({
   surge: cfg.v2_surge == null ? V2_DEFAULTS.surge : cfg.v2_surge !== false, surgeWin: num(cfg.v2_surge_win, V2_DEFAULTS.surgeWin), surgeTrig: num(cfg.v2_surge_trig, V2_DEFAULTS.surgeTrig),
   surgeStr: num(cfg.v2_surge_str, V2_DEFAULTS.surgeStr), surgeCap: num(cfg.v2_surge_cap, V2_DEFAULTS.surgeCap), surgeAhead: num(cfg.v2_surge_ahead, V2_DEFAULTS.surgeAhead), surgeStay: num(cfg.v2_surge_stay, V2_DEFAULTS.surgeStay),
   ctoBelow: num(cfg.v2_cto_below, V2_DEFAULTS.ctoBelow),
-  cook: num(cfg.chicken_cook, 7), handling: num(cfg.handling, 1), hold: num(cfg.chicken_hold, 20), min: num(cfg.chicken_min, 3),
+  cook: num(cfg.chicken_cook, 7), handling: num(cfg.handling, 1) + num(cfg.chicken_breading_sec, 0) / 60,   // breading happens before the drop: it adds to the time until the chicken is in the warmer
+  hold: num(cfg.chicken_hold, 20), min: num(cfg.chicken_min, 3),
   cap: num(cfg.chicken_max, 20) * num(cfg.chicken_fryers, 1) * num(cfg.chicken_baskets, 2),
   perBasket: num(cfg.chicken_max, 20), baskets: num(cfg.chicken_fryers, 1) * num(cfg.chicken_baskets, 2),
 })

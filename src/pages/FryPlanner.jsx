@@ -301,6 +301,7 @@ function DropCard({ title, sub, list, unit, maxNote, basket }) {
 const FRY_TIPS = {
  "chicken_cook": "Minutes the chicken takes in the fryer.",
  "handling": "Minutes from the fryer to the warmer: draining and carrying the batch.",
+ "chicken_breading_sec": "Seconds to bread the chicken before it goes in the fryer. The new engine calls each drop this much earlier. 0 = not counted.",
  "chicken_hold": "Longest a piece may stay in the warmer. After that it is thrown away.",
  "chicken_min": "The smallest batch the station will ask for.",
  "chicken_fryers": "How many fryers cook chicken.",
@@ -374,7 +375,7 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
     try {
       const num = (v) => v === '' || v == null ? null : Number(v)
       const keys = ['chicken_cook', 'chicken_hold', 'chicken_overlap', 'chicken_min', 'chicken_max', 'chicken_before', 'chicken_trigger', 'chicken_fryers', 'chicken_baskets',
-        'fries_cook', 'fries_hold', 'fries_overlap', 'fries_min', 'fries_per_basket', 'fries_trigger', 'fries_fryers', 'fries_baskets', 'handling', 'drop_gap', 'confirm_grace',
+        'fries_cook', 'fries_hold', 'fries_overlap', 'fries_min', 'fries_per_basket', 'fries_trigger', 'fries_fryers', 'fries_baskets', 'handling', 'chicken_breading_sec', 'drop_gap', 'confirm_grace',
         'live_window', 'live_warmup', 'live_up', 'live_down', 'live_floor', 'live_cap', 'live_min_expected', 'fc_w1', 'fc_w2', 'fc_w3', 'fc_w4', 'fc_ly',
         'v2_z', 'v2_cover', 'v2_gap', 'v2_slots', 'v2_weeks', 'v2_halflife', 'v2_big', 'v2_big_pct', 'v2_smooth', 'v2_phi',
         'v2_surge_win', 'v2_surge_trig', 'v2_surge_str', 'v2_surge_cap', 'v2_surge_ahead', 'v2_surge_stay', 'v2_cto_below']
@@ -387,7 +388,7 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
       for (const k of keys) row[k] = num(c[k]) ?? req[k] ?? null
       // allowed ranges, so a typo can't break the plan (e.g. Highest below 100%)
       const RANGE = { chicken_cook: [1, 20], chicken_hold: [5, 60], chicken_overlap: [0, 90], chicken_min: [1, 20], chicken_max: [1, 60], chicken_before: [0, 30], chicken_trigger: [10, 100],
-        chicken_fryers: [1, 6], chicken_baskets: [1, 4], fries_cook: [1, 15], fries_hold: [2, 30], fries_overlap: [0, 90], fries_min: [1, 20], fries_trigger: [10, 100], handling: [0, 5],
+        chicken_fryers: [1, 6], chicken_baskets: [1, 4], fries_cook: [1, 15], fries_hold: [2, 30], fries_overlap: [0, 90], fries_min: [1, 20], fries_trigger: [10, 100], handling: [0, 5], chicken_breading_sec: [0, 180],
         drop_gap: [0, 30], confirm_grace: [0, 10], live_window: [10, 240], live_warmup: [0, 120], live_up: [0, 100], live_down: [0, 100], live_floor: [10, 100], live_cap: [100, 300],
         live_min_expected: [1, 50], fc_w1: [0, 10], fc_w2: [0, 10], fc_w3: [0, 10], fc_w4: [0, 10], fc_ly: [0, 50],
         v2_z: [0, 4], v2_cover: [0, 30], v2_gap: [0, 30], v2_slots: [1, 4], v2_weeks: [2, 12], v2_halflife: [1, 12], v2_big: [1, 40], v2_big_pct: [0, 100], v2_smooth: [0, 120], v2_phi: [1, 15],
@@ -491,9 +492,9 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
       <h3 className="sethead">2 · The kitchen</h3>
       <div className="frygrid">
         <div className="plcard">
-          <div className="plcardhead"><div><h3>Chicken<CardHelp title="Chicken" items={[["Cook time", FRY_TIPS.chicken_cook], ["Carry to warmer", FRY_TIPS.handling], ["Max hold time", FRY_TIPS.chicken_hold], ["Smallest drop", FRY_TIPS.chicken_min], ["Fryers", FRY_TIPS.chicken_fryers], ["Baskets per fryer", FRY_TIPS.chicken_baskets], ["Pieces per basket", FRY_TIPS.chicken_max], ["Cooked not tapped: in the warmer after", FRY_TIPS.confirm_grace], ["Skip drops below the smallest", "On: when the station would ask for fewer pieces than the smallest drop, it waits. Off: it rounds up to the smallest drop."]]} /></h3><span className="muted small">The fryer and the warmer, used by both engines</span></div></div>
+          <div className="plcardhead"><div><h3>Chicken<CardHelp title="Chicken" items={[["Cook time", FRY_TIPS.chicken_cook], ["Carry to warmer", FRY_TIPS.handling], ["Breading before the drop", FRY_TIPS.chicken_breading_sec], ["Max hold time", FRY_TIPS.chicken_hold], ["Smallest drop", FRY_TIPS.chicken_min], ["Fryers", FRY_TIPS.chicken_fryers], ["Baskets per fryer", FRY_TIPS.chicken_baskets], ["Pieces per basket", FRY_TIPS.chicken_max], ["Cooked not tapped: in the warmer after", FRY_TIPS.confirm_grace], ["Skip drops below the smallest", "On: when the station would ask for fewer pieces than the smallest drop, it waits. Off: it rounds up to the smallest drop."]]} /></h3><span className="muted small">The fryer and the warmer, used by both engines</span></div></div>
           <div className="detailsbody"><div className="detailgrid">
-            {field('chicken_cook', 'Cook time', 'min')}{field('handling', 'Carry to warmer', 'min')}
+            {field('chicken_breading_sec', 'Breading before the drop', 'sec')}{field('chicken_cook', 'Cook time', 'min')}{field('handling', 'Carry to warmer', 'min')}
             {field('chicken_hold', 'Max hold time', 'min')}{field('chicken_min', 'Smallest drop', 'pcs')}
             {field('chicken_fryers', 'Fryers', '')}{field('chicken_baskets', 'Baskets per fryer', '')}
             {field('chicken_max', 'Pieces per basket', 'pcs')}{field('confirm_grace', 'Cooked not tapped: in the warmer after', 'min')}
