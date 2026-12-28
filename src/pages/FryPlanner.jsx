@@ -752,7 +752,7 @@ function Station({ ref_, cfg, map }) {
       <div className={'stpanel ' + status} key={kind}>
         <div className="sthead">
           <h3>{kind === 'chicken' ? 'Chicken' : 'Fries'}</h3>
-          <span className="muted small">Cook {C.cook} · hold {C.hold} min · replace at {C.trigger}% sold</span>
+          <span className="muted small">{kind === 'chicken' && c2.mode === 'live' ? `Cook ${c2.cook} · hold ${c2.hold} min · buffer ${c2.z}` : `Cook ${C.cook} · hold ${C.hold} min · replace at ${C.trigger}% sold`}</span>
           {pct != null && <span className={'tag ' + (Math.abs(pct) < 10 ? 'ok' : pct > 0 ? 'bad' : 'warn')}>{pct > 0 ? '+' : ''}{pct}% vs forecast</span>}
         </div>
 
