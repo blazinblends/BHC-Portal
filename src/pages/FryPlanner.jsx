@@ -300,7 +300,7 @@ function DropCard({ title, sub, list, unit, maxNote, basket }) {
 // Settings: one line on what each parameter does (the ? next to it)
 const FRY_TIPS = {
  "chicken_cook": "Minutes the chicken takes in the fryer.",
- "handling": "Minutes from the fryer to the warmer: draining and carrying the batch.",
+ "handling": "Seconds from the fryer to the warmer: draining and carrying the batch. Added to the time until the chicken is ready and to its time in the warmer.",
  "chicken_breading_sec": "Seconds to bread the chicken before it goes in the fryer. The new engine calls each drop this much earlier. 0 = not counted.",
  "chicken_hold": "Longest a piece may stay in the warmer. After that it is thrown away.",
  "chicken_min": "The smallest batch the station will ask for.",
@@ -388,7 +388,8 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
       for (const k of keys) row[k] = num(c[k]) ?? req[k] ?? null
       // allowed ranges, so a typo can't break the plan (e.g. Highest below 100%)
       const RANGE = { chicken_cook: [1, 20], chicken_hold: [5, 60], chicken_overlap: [0, 90], chicken_min: [1, 20], chicken_max: [1, 60], chicken_before: [0, 30], chicken_trigger: [10, 100],
-        chicken_fryers: [1, 6], chicken_baskets: [1, 4], fries_cook: [1, 15], fries_hold: [2, 30], fries_overlap: [0, 90], fries_min: [1, 20], fries_trigger: [10, 100], handling: [0, 5], chicken_breading_sec: [0, 180],
+        chicken_fryers: [1, 6], chicken_baskets: [1, 4], fries_cook: [1, 15], fries_hold: [2, 30], fries_overlap: [0, 90], fries_min: [1, 20], fries_trigger: [10, 100], handling: [0, 5],   // minutes (typed in seconds: 0–300)
+        chicken_breading_sec: [0, 180],
         drop_gap: [0, 30], confirm_grace: [0, 10], live_window: [10, 240], live_warmup: [0, 120], live_up: [0, 100], live_down: [0, 100], live_floor: [10, 100], live_cap: [100, 300],
         live_min_expected: [1, 50], fc_w1: [0, 10], fc_w2: [0, 10], fc_w3: [0, 10], fc_w4: [0, 10], fc_ly: [0, 50],
         v2_z: [0, 4], v2_cover: [0, 30], v2_gap: [0, 30], v2_slots: [1, 4], v2_weeks: [2, 12], v2_halflife: [1, 12], v2_big: [1, 40], v2_big_pct: [0, 100], v2_smooth: [0, 120], v2_phi: [1, 15],
@@ -421,6 +422,8 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
     const hours = { ...(s.hours || {}), [day]: { ...(s.hours?.[day] || {}), [k]: v } }
     try { check(await sb.from('stores').update({ hours }).eq('code', code)); await reloadRef() } catch (e) { setM({ err: e.message }) }
   }
+  // a setting kept in minutes, typed in seconds
+  const secField = (k, label) => <label>{label}<span className="unitin"><input type="number" min="0" step="any" value={c[k] === '' || c[k] == null ? '' : Math.round(Number(c[k]) * 60 * 100) / 100} onChange={(e) => setC({ ...c, [k]: e.target.value === '' ? '' : Number(e.target.value) / 60 })} /><i>sec</i></span></label>
   const field = (k, label, unit) => <label>{label}<span className="unitin"><input type="number" min="0" step="any" value={c[k] ?? ''} onChange={(e) => setC({ ...c, [k]: e.target.value })} />{unit && <i>{unit}</i>}</span></label>
   const cad = (h, o) => Math.max(1, Number(h) * (1 - Number(o) / 100))
   const num = (n, k) => Number(val(n, k)) || 0
@@ -494,13 +497,13 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
         <div className="plcard">
           <div className="plcardhead"><div><h3>Chicken<CardHelp title="Chicken" items={[["Cook time", FRY_TIPS.chicken_cook], ["Carry to warmer", FRY_TIPS.handling], ["Breading before the drop", FRY_TIPS.chicken_breading_sec], ["Max hold time", FRY_TIPS.chicken_hold], ["Smallest drop", FRY_TIPS.chicken_min], ["Fryers", FRY_TIPS.chicken_fryers], ["Baskets per fryer", FRY_TIPS.chicken_baskets], ["Pieces per basket", FRY_TIPS.chicken_max], ["Cooked not tapped: in the warmer after", FRY_TIPS.confirm_grace], ["Skip drops below the smallest", "On: when the station would ask for fewer pieces than the smallest drop, it waits. Off: it rounds up to the smallest drop."]]} /></h3><span className="muted small">The fryer and the warmer, used by both engines</span></div></div>
           <div className="detailsbody"><div className="detailgrid">
-            {field('chicken_breading_sec', 'Breading before the drop', 'sec')}{field('chicken_cook', 'Cook time', 'min')}{field('handling', 'Carry to warmer', 'min')}
+            {field('chicken_breading_sec', 'Breading before the drop', 'sec')}{field('chicken_cook', 'Cook time', 'min')}{secField('handling', 'Carry to warmer')}
             {field('chicken_hold', 'Max hold time', 'min')}{field('chicken_min', 'Smallest drop', 'pcs')}
             {field('chicken_fryers', 'Fryers', '')}{field('chicken_baskets', 'Baskets per fryer', '')}
             {field('chicken_max', 'Pieces per basket', 'pcs')}{field('confirm_grace', 'Cooked not tapped: in the warmer after', 'min')}
             <label className="chk"><input type="checkbox" checked={c.chicken_skip_small !== false} onChange={(e) => setC({ ...c, chicken_skip_small: e.target.checked })} /> Skip drops below the smallest (off: round up)</label>
           </div>
-          <p className="muted small">Chicken is ready {Number(c.chicken_cook || 0) + Number(c.handling || 0)} min after the drop and thrown away {c.chicken_hold} min after that. Biggest drop: {Number(c.chicken_fryers || 1) * Number(c.chicken_baskets || 2) * Number(c.chicken_max || 0) || '—'} pcs.</p></div>
+          <p className="muted small">Chicken is ready {Math.round((Number(c.chicken_cook || 0) + Number(c.handling || 0)) * 10) / 10} min after the drop and thrown away {c.chicken_hold} min after that. Biggest drop: {Number(c.chicken_fryers || 1) * Number(c.chicken_baskets || 2) * Number(c.chicken_max || 0) || '—'} pcs.</p></div>
         </div>
         <div className="plcard">
           <div className="plcardhead"><div><h3>Fries<CardHelp title="Fries" items={[["Cook time", FRY_TIPS.fries_cook], ["Max hold time", FRY_TIPS.fries_hold], ["Overlap", FRY_TIPS.fries_overlap], ["Replace when sold", FRY_TIPS.fries_trigger], ["Smallest drop", FRY_TIPS.fries_min], ["Fryers", FRY_TIPS.fries_fryers], ["Baskets per fryer", FRY_TIPS.fries_baskets], ["Portions per basket", FRY_TIPS.fries_per_basket]]} /></h3><span className="muted small">A new drop is ready every {Math.round(cad(c.fries_hold, c.fries_overlap))} min</span></div></div>
