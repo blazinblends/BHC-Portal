@@ -73,7 +73,7 @@ function StoreKpis({ me }) {
   const at = k.labor_at ? new Date(k.labor_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Chicago' }) : ''
   return (
     <div className="plcard storekpis">
-      <div className="plcardhead"><h3>Your store · {k.store}</h3><span className="small">Labor and food cost, as a % of net sales</span></div>
+      <div className="plcardhead"><h3>Your store · {k.store}</h3><span className="small">Labor and food cost as a % of net sales, and ticket times</span></div>
       <div className="plstats plstats2 storekpistats">
         <div className="plstat">
           {k.labor_goal != null && <em className={'plgoal' + (fresh && k.labor_pct != null ? (k.labor_pct <= k.labor_goal ? ' ok' : ' no') : '')}>Goal {+k.labor_goal}%</em>}
@@ -86,6 +86,15 @@ function StoreKpis({ me }) {
           <span>Food cost % <span className="tag">Last week</span></span>
           <b>{k.food_pct != null ? Number(k.food_pct).toFixed(1) + '%' : '—'}</b>
           <small>{shortDay(k.week_from)} – {shortDay(k.week_to)}{k.invoices_through ? ` · invoices to ${shortDay(k.invoices_through)}` : ' · no invoices yet'}</small>
+        </div>
+        <div className="plstat ttstat">
+          <span>Ticket time <span className="tag kpilive">Live</span></span>
+          {[['All orders', k.tt_avg, k.tt_goal], ['Drive-thru', k.tt_dt_avg, k.tt_dt_goal]].map(([lbl, v, g]) => (
+            <div className="ttline" key={lbl}>
+              <i>{lbl}</i><b>{fresh && v != null ? mmss(v) : '—'}</b>
+              {g != null && <em className={'plgoal' + (fresh && v != null ? (v <= g ? ' ok' : ' no') : '')}>Goal {mmss(g)}</em>}
+            </div>))}
+          <small>{!fresh || !k.tt_n ? 'No finished orders yet today' : `Today · ${k.tt_n} orders${k.tt_dt_n ? ` · ${k.tt_dt_n} drive-thru` : ''}`}</small>
         </div>
       </div>
     </div>)

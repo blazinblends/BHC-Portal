@@ -422,6 +422,10 @@ Deno.serve(async (req) => {
           delete row.orders;
           const din = orders.length ? await diningOptions(token, s.toast_guid).catch(() => new Map()) : new Map();
           row.third_party_sales = din.size ? thirdPartySales(orders, din) : 0;
+          // live ticket times so far today: all orders and drive-thru
+          const tk = ticketsFromOrders(orders, din, s.code, day), dt = tk.filter((x) => /drive/i.test(x.dining_option || ""));
+          const avg = (l: any[]) => l.length ? Math.round(l.reduce((a, x) => a + x.seconds, 0) / l.length) : null;
+          row.tt_n = tk.length; row.tt_avg = avg(tk); row.tt_dt_n = dt.length; row.tt_dt_avg = avg(dt);
           const r = await tget(token, `/labor/v1/timeEntries?businessDate=${bd}`, s.toast_guid);
           if (r.status !== 200) throw new Error("labor: " + why(r.status));
           let hours = 0, cost = 0, inNow = 0;
