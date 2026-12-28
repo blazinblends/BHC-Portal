@@ -1,6 +1,5 @@
 // Fry Planner (master only, test): how much chicken and fries to drop, and when, per store and hour
 import { HelpTab, CardHelp } from '../Help.jsx'
-import { MultiPick } from '../modules/Tasks.jsx'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { sb, check } from '../lib.js'
 import { replay, nextDrop, liveFactor, demand, simulateDay } from './fryLogic.js'
@@ -394,7 +393,7 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
         v2_z: V2_DEFAULTS.z, v2_cover: V2_DEFAULTS.cover, v2_gap: V2_DEFAULTS.gap, v2_slots: V2_DEFAULTS.slots, v2_weeks: V2_DEFAULTS.weeks, v2_halflife: V2_DEFAULTS.halflife,
         v2_big: V2_DEFAULTS.big, v2_big_pct: V2_DEFAULTS.bigPct, v2_smooth: V2_DEFAULTS.smooth, v2_phi: V2_DEFAULTS.phi,
         v2_surge_win: V2_DEFAULTS.surgeWin, v2_surge_trig: V2_DEFAULTS.surgeTrig, v2_surge_str: V2_DEFAULTS.surgeStr, v2_surge_cap: V2_DEFAULTS.surgeCap, v2_surge_ahead: V2_DEFAULTS.surgeAhead, v2_surge_stay: V2_DEFAULTS.surgeStay, v2_cto_below: V2_DEFAULTS.ctoBelow }
-      const row = { id: 1, chicken_skip_small: c.chicken_skip_small !== false, v2_surge: c.v2_surge !== false, v2_zones: c.v2_zones === true || c.v2_zones === 'true', station_stores: c.station_stores || ['BHC002'], fries_on: c.fries_on === true, v2_mode: ['off', 'shadow', 'live'].includes(c.v2_mode) ? c.v2_mode : 'shadow' }
+      const row = { id: 1, chicken_skip_small: c.chicken_skip_small !== false, v2_surge: c.v2_surge !== false, v2_zones: c.v2_zones === true || c.v2_zones === 'true', station_stores: c.station_stores || ['BHC002'], station_chicken: c.station_chicken || ['BHC002'], station_fries: c.station_fries || [], v2_mode: ['off', 'shadow', 'live'].includes(c.v2_mode) ? c.v2_mode : 'shadow' }
       for (const k of keys) row[k] = num(c[k]) ?? req[k] ?? null
       // allowed ranges, so a typo can't break the plan (e.g. Highest below 100%)
       const RANGE = { chicken_cook: [1, 20], chicken_hold: [5, 60], chicken_overlap: [0, 90], chicken_min: [1, 20], chicken_max: [1, 60], chicken_before: [0, 30], chicken_trigger: [10, 100],
@@ -466,14 +465,21 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
       {m && <p className={m.err ? 'error' : 'ok'}>{m.err || m.ok}</p>}
       <h3 className="sethead">1 · How the station decides</h3>
       <div className="plcard">
-        <div className="plcardhead"><div><h3>Stores using the station</h3><span className="small">The store account of each store sees its own Fry Station on its home page</span></div></div>
+        <div className="plcardhead"><div><h3>Stores using the station</h3><span className="small">Access: the store account sees its own Fry Station on its home page. Chicken and Fries: the parts of the station it shows.</span></div></div>
         <div className="detailsbody">
-          <div className="detailgrid">
-            <label>Stores<MultiPick label="stores" all="No store" value={c.station_stores || ['BHC002']} onAll={() => setC({ ...c, station_stores: [] })}
-              items={(ref_.stores || []).filter((x) => x.toast_guid && x.active).map((x) => ({ key: x.code, text: `${x.code} · ${x.name}` }))}
-              toggle={(k) => { const v = c.station_stores || ['BHC002']; setC({ ...c, station_stores: v.includes(k) ? v.filter((x) => x !== k) : [...v, k] }) }} /></label>
-          </div>
-          <label className="chk"><input type="checkbox" checked={c.fries_on === true} onChange={(e) => setC({ ...c, fries_on: e.target.checked })} /> Fries in the station (off: chicken only)</label>
+          <table className="grid pltable">
+            <thead><tr><th>Store</th><th>Access</th><th>Chicken</th><th>Fries</th></tr></thead>
+            <tbody>{(ref_.stores || []).filter((x) => x.toast_guid && x.active).map((x) => {
+              const flip = (k, dflt) => (e) => { const v = c[k] || dflt; setC({ ...c, [k]: e.target.checked ? [...v.filter((y) => y !== x.code), x.code] : v.filter((y) => y !== x.code) }) }
+              return (
+                <tr key={x.code}>
+                  <td>{x.code} · {x.name}</td>
+                  <td><input type="checkbox" aria-label={`Access for ${x.name}`} checked={(c.station_stores || ['BHC002']).includes(x.code)} onChange={flip('station_stores', ['BHC002'])} /></td>
+                  <td><input type="checkbox" aria-label={`Chicken for ${x.name}`} checked={(c.station_chicken || ['BHC002']).includes(x.code)} onChange={flip('station_chicken', ['BHC002'])} /></td>
+                  <td><input type="checkbox" aria-label={`Fries for ${x.name}`} checked={(c.station_fries || []).includes(x.code)} onChange={flip('station_fries', [])} /></td>
+                </tr>)
+            })}</tbody>
+          </table>
         </div>
       </div>
       <div className="plcard">
@@ -920,7 +926,12 @@ function Station({ ref_, cfg, map, storeOnly = null }) {
       {noMap && <p className="notice">Set the tenders and fries per item first. <a href="#fryplanner/settings">Settings</a></p>}
       {noHist && <p className="notice">No sales history for {DAY_NAMES[dayKey(date)]}s yet, so there is no forecast. It is being brought from Toast automatically; check again in a few minutes.</p>}
       {live?.unmapped?.length > 0 && !noMap && <p className="notice small">Sold today without tenders or fries set: {live.unmapped.join(', ')}. <a href="#fryplanner/settings">Settings</a></p>}
-      <div className={'stgrid' + (cfg.fries_on ? '' : ' onlyone')}>{panel('chicken')}{cfg.fries_on && panel('fries')}</div>
+      {(() => {
+        // the parts of the station this store shows (none set: both, for practice)
+        let ck = (cfg.station_chicken || ['BHC002']).includes(st.code), fr = (cfg.station_fries || []).includes(st.code)
+        if (!ck && !fr) { ck = !storeOnly; fr = !storeOnly }
+        return <div className="stgrid">{ck && panel('chicken')}{fr && panel('fries')}</div>
+      })()}
       {accuracy()}
 
       {pad && (

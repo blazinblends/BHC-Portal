@@ -28,3 +28,7 @@ drop policy if exists st on toast_order_lines; create policy st on toast_order_l
 drop policy if exists st on toast_item_hours;  create policy st on toast_item_hours for select using (store_code = (select fry_station_mine()));
 drop policy if exists st on toast_daily;       create policy st on toast_daily for select using (store_code = (select fry_station_mine()));
 drop policy if exists st on fry_events;        create policy st on fry_events for all using (store_code = (select fry_station_mine())) with check (store_code = (select fry_station_mine()));
+
+-- per store: which parts of the station it shows (fries_on above is no longer used)
+alter table fry_settings add column if not exists station_chicken text[] not null default '{BHC002}',
+  add column if not exists station_fries text[] not null default '{}';
