@@ -59,6 +59,48 @@ export function Greeting({ me, roles = [], children }) {
 // a store manager's own numbers, on top of their home page: Labor % live (Toast, every 5 minutes) and
 // Food cost % of the last closed week, with the date of the last invoice loaded. Percentages only.
 const shortDay = (d) => (d ? new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : '')
+// task reminders on this phone (web push): shown until they are on
+const b64u = (s) => { const p = '='.repeat((4 - s.length % 4) % 4); const r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map((c) => c.charCodeAt(0))) }
+function PushCard() {
+  const ok = typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent)
+  const standalone = window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone
+  const [state, setState] = useState('checking')
+  const [msg, setMsg] = useState('')
+  useEffect(() => {
+    if (!ok) { setState(ios && !standalone ? 'icon' : 'none'); return }
+    if (Notification.permission === 'denied') { setState('blocked'); return }
+    navigator.serviceWorker.ready.then((r) => r.pushManager.getSubscription()).then((s) => setState(s ? 'on' : 'off')).catch(() => setState('off'))
+  }, [])
+  const turnOn = async () => {
+    setMsg(''); setState('working')
+    try {
+      const perm = await Notification.requestPermission()
+      if (perm !== 'granted') { setState(perm === 'denied' ? 'blocked' : 'off'); return }
+      const { data: key } = await sb.rpc('push_public_key')
+      const reg = await navigator.serviceWorker.ready
+      const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(key) })
+      const j = sub.toJSON()
+      const { data: { user } } = await sb.auth.getUser()
+      const { error } = await sb.from('push_subs').upsert({ endpoint: j.endpoint, email: user.email.toLowerCase(), p256dh: j.keys.p256dh, auth: j.keys.auth, agent: navigator.userAgent.slice(0, 200) })
+      if (error) throw error
+      await sb.functions.invoke('task-push', { body: { action: 'test' } })
+      setState('on')
+    } catch (e) { setMsg(e.message || String(e)); setState('off') }
+  }
+  if (['checking', 'on', 'none'].includes(state)) return null
+  return (
+    <div className="plcard pushcard">
+      <div className="plcardhead"><h3>Task reminders on your phone</h3><span className="small">A notification when a task comes up or goes past due</span></div>
+      <div className="pushbody">
+        {state === 'icon' && <p className="muted">Open the portal from its icon on your home screen, then turn reminders on here. On iPhone, add it with Share, then “Add to Home Screen”.</p>}
+        {state === 'blocked' && <p className="muted">Notifications are blocked for the portal. Allow them in your phone’s settings for BHC Portal, then come back here.</p>}
+        {(state === 'off' || state === 'working') && <button className="small" disabled={state === 'working'} onClick={turnOn}>{state === 'working' ? 'Turning on…' : 'Turn on reminders'}</button>}
+        {msg && <p className="notice">{msg}</p>}
+      </div>
+    </div>)
+}
+
 function StoreKpis({ me }) {
   const [k, setK] = useState(null)
   useEffect(() => {
@@ -132,6 +174,7 @@ export function Desktop({ me, ws }) {
   return (
     <section className="desktop">
       <MyTasksCard />
+      <PushCard />
       {me.store_code && <StoreKpis me={me} />}
       <p className="muted">Choose where you want to work.</p>
       {!mods.length && <p className="notice">You don't have access to any module yet. Ask management to give you access.</p>}

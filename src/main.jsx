@@ -4,4 +4,6 @@ import App from './App.jsx'
 import { DialogHost } from './dialog.jsx'
 import './styles.css'
 
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {})
+
 createRoot(document.getElementById('root')).render(<><App /><DialogHost /></>)
