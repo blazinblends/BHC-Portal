@@ -156,7 +156,7 @@ function totals({ days, exps, charges = [], income = [], labor: extraLab = [], f
 
 /* ── module ───────────────────────────────────────── */
 export default function Finances({ me, ref_, route }) {
-  const [sub] = route
+  const sub = (route[0] || '').split('?')[0]
   // top tabs; the P&L Report holds its own sections (Summary, Sales, Labor, Food Cost, Expenses)
   // who can do what: master everything; admin adds and edits expenses; viewer only sees. Settings: master only
   const isMaster = !!me.is_ws_admin
@@ -539,6 +539,7 @@ function Expenses(props) {
         </table></div>
         <p className="muted small">Every % is on net sales: Toast sales minus the delivery apps’ commission (that commission is taken off sales, so it is not listed here as an expense). Shared company bills are split among the stores by their share of net sales. Production buys raw ingredients for the spice blends; the stores pay for them through Spices &amp; Sauces, so Production is shown apart.</p>
       </Card>
+      <InvoiceReview {...props} />
       <ExpenseList {...props} form={expForm} setForm={setExpForm} />
     </section>
   )
@@ -753,7 +754,9 @@ function TopBar({ show, label, onAdd, bar }) {
 const drow = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: '2-digit', timeZone: 'UTC' })
 function ExpenseDetail({ e, storeName, canEdit, onClose, onEdit, onDelete }) {
   const [items, setItems] = useState(null)
+  const [file, setFile] = useState(null)
   useEffect(() => {
+    if (e.source === 'email') sb.from('fin_invoices').select('file_path').eq('expense_id', e.id).maybeSingle().then(({ data }) => data?.file_path && sb.storage.from('invoices').createSignedUrl(data.file_path, 3600).then(({ data: u }) => setFile(u?.signedUrl || null)))
     const k = (ev) => ev.key === 'Escape' && onClose(); addEventListener('keydown', k)
     if (e.invoice_no) sb.from('fin_expense_items').select('item,brand,pack,qty,unit_price,amount').eq('vendor', e.vendor).eq('invoice_no', e.invoice_no).order('id').then(({ data }) => setItems(data || []))
     else setItems([])
@@ -782,7 +785,7 @@ function ExpenseDetail({ e, storeName, canEdit, onClose, onEdit, onDelete }) {
             <tfoot><tr className="finbold"><td className="left">{items.length} products{Math.abs(tot - e.amount) > 0.5 ? ' · the whole invoice (split by category in the list)' : ''}</td><td></td><td></td><td>{money(tot)}</td></tr></tfoot>
           </table></div></>}
       </div>
-      {canEdit && <div className="finxbtns"><button className="small" onClick={onEdit}>Edit</button><button className="small" onClick={onDelete}>Delete</button></div>}
+      {(canEdit || file) && <div className="finxbtns">{file && <a className="btnlink small" href={file} target="_blank" rel="noreferrer">Invoice file</a>}{canEdit && <><button className="small" onClick={onEdit}>Edit</button><button className="small" onClick={onDelete}>Delete</button></>}</div>}
     </div>
   </div>, document.body)
 }
@@ -1158,6 +1161,8 @@ function Settings({ cfg, reload, stores }) {
   const opts = CATS.filter((c) => !AUTO.includes(c[0]))
   return (
     <section>
+      <InvoiceInboxes />
+      <VendorList />
       <GoalsEditor cfg={cfg} stores={stores} reload={reload} />
       <Card title="Report Settings" sub="Used by every Finances report" right={<CardHelp title="Report Settings" items={[["History starts on", "Reports leave out everything before this date: sales, purchases and expenses. Use the first month with complete data."], ["Delivery apps commission", "Taken off the delivery apps' sales to get net sales. Every % in the reports is on net sales."], ["Payroll taxes & benefits", "Added on top of the wages from Toast, so Labor counts payroll taxes and benefits too."]]} />} foot={<>{msg && <span className="pwok">{msg}</span>}<button className="small" disabled={busy} onClick={saveCfg}>{busy ? 'Saving…' : 'Save settings'}</button></>}>
         <div className="finform finburden">
@@ -1437,4 +1442,257 @@ function Lines({ labels, longs, series, fmt, onTip, goal = null, zero = true, H 
         onMouseMove={(e) => onTip({ x: e.clientX, y: e.clientY, text: `${longs[i]} · ` + series.map((s) => `${series.length > 1 ? s.name + ' ' : ''}${s.v[i] == null ? '—' : fmt(s.v[i])}`).join(' · ') })} onMouseLeave={() => onTip(null)} /> })}
     </svg>
   )
+}
+
+/* ── invoices from the mailboxes ───────────────────── */
+const KIND_NAMES = { invoice: 'Invoice', estimate: 'Estimate', receipt: 'Receipt', statement: 'Statement', credit: 'Credit', other: 'Not a bill?' }
+const timeCT = (t) => (t ? new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: TZ }) : '—')
+const dayCT = (t) => new Date(t).toLocaleDateString('en-CA', { timeZone: TZ })
+function CatSelect({ value, onChange }) {
+  return <select value={value} onChange={onChange}>
+    <optgroup label="Cost of goods (food cost)">{CATS.filter((c) => c[2] === 'cogs' && !AUTO.includes(c[0])).map((c) => <option key={c[0]} value={c[0]}>{c[1]}</option>)}</optgroup>
+    <optgroup label="Operating expenses">{CATS.filter((c) => c[2] === 'opex').map((c) => <option key={c[0]} value={c[0]}>{c[1]}</option>)}</optgroup>
+    <optgroup label="Not in the store P&L">{CATS.filter((c) => c[2] === 'out').map((c) => <option key={c[0]} value={c[0]}>{c[1]}</option>)}</optgroup></select>
+}
+function Modal({ label, title, sub, onClose, wide, children }) {
+  useEffect(() => { const k = (ev) => ev.key === 'Escape' && onClose(); addEventListener('keydown', k); return () => removeEventListener('keydown', k) }, [])
+  return createPortal(<div className="menuwrap cardwrap" onClick={onClose}>
+    <div className={'permcard finxcard' + (wide ? ' fininvcard' : '')} role="dialog" aria-label={label} onClick={(ev) => ev.stopPropagation()}>
+      <div className="permhead">
+        <span className="pwho"><b>{title}</b>{sub && <span className="pemail">{sub}</span>}</span>
+        <button type="button" className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="x" size={20} /></button>
+      </div>
+      {children}
+    </div></div>, document.body)
+}
+
+// Invoices to Review: what came in by e-mail, one compact row each; tap to check it against the file and approve it
+function InvoiceReview({ stores, storeName, reload, canEdit }) {
+  const [rows, setRows] = useState(null)
+  const [vendors, setVendors] = useState([])
+  const [open, setOpen] = useState(null)
+  const load = async () => {
+    const [a, b] = await Promise.all([sb.from('fin_invoices').select('*').eq('status', 'review').order('received_at', { ascending: false }).limit(300),
+      sb.from('fin_vendors').select('id,name,category,senders').eq('active', true).order('name')])
+    setRows(a.data || []); setVendors(b.data || [])
+  }
+  useEffect(() => { load() }, [])
+  if (!canEdit || !rows?.length) return null
+  const vname = (r) => vendors.find((v) => v.id === r.vendor_id)?.name
+  return (<>
+    <h3 className="finh3">Invoices to Review <span className="spill warn">{rows.length}</span></h3>
+    <div className="finxlist">
+      <div className="finxrow finxhead"><span>Received</span><span>Vendor</span><span>Store</span><span>Type</span><span className="finxamt">Total</span></div>
+      {rows.slice(0, 100).map((r) => (
+        <div key={r.id} role="button" tabIndex={0} className="finxrow" onClick={() => setOpen(r)} onKeyDown={(ev) => ev.key === 'Enter' && setOpen(r)}>
+          <span className="finxdate">{drow(dayCT(r.received_at))}</span>
+          <span className="finxven"><b>{vname(r) || r.vendor_guess || r.from_name}</b>{r.invoice_no && <small> · #{r.invoice_no}</small>}
+            {!r.vendor_id && <span className="spill warn fininvpill">New vendor</span>}{(r.duplicate_of || r.dup_expense_id) && <span className="spill bad fininvpill">Repeated?</span>}</span>
+          <span className="finxstore">{r.store_code ? storeName(r.store_code) : '—'}</span>
+          <span className="finxcat">{r.read_error ? 'Could not read' : KIND_NAMES[r.kind]}</span>
+          <span className="finxamt">{r.total != null ? money(r.total) : '—'}</span>
+        </div>))}
+    </div>
+    {open && <InvoiceDetail inv={open} vendors={vendors} stores={stores} storeName={storeName} vname={vname(open)} onClose={() => setOpen(null)}
+      onDone={() => { setOpen(null); load(); reload() }} />}
+  </>)
+}
+
+function InvoiceDetail({ inv, vendors, stores, storeName, vname, onClose, onDone }) {
+  const [src, setSrc] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const v0 = vendors.find((v) => v.id === inv.vendor_id)
+  const [f, setF] = useState({ vendor: vname || inv.vendor_guess || '', store_code: inv.store_code || '', category: inv.category || v0?.category || 'other',
+    spent_on: inv.invoice_date || dayCT(inv.received_at), amount: inv.total != null ? String(inv.total) : '', invoice_no: inv.invoice_no || '', note: inv.summary || '' })
+  useEffect(() => { if (inv.file_path) sb.storage.from('invoices').createSignedUrl(inv.file_path, 3600).then(({ data }) => setSrc(data?.signedUrl || '')) }, [inv.id])
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
+  const lines = Array.isArray(inv.lines) ? inv.lines : []
+  async function approve() {
+    const amt = Number(f.amount)
+    if (!f.vendor.trim()) return ask.alert('Write the vendor.')
+    if (f.amount === '' || !isFinite(amt)) return ask.alert('Write the amount.')
+    if (inv.kind === 'estimate' && !(await ask.confirm('This is an estimate, not a bill. Record it as an expense anyway?'))) return
+    setBusy(true)
+    try {
+      check(await sb.rpc('fin_invoice_approve', { p_id: inv.id, p_vendor: f.vendor.trim(), p_store: f.store_code === '__corp' ? null : f.store_code || null, p_corporate: f.store_code === '__corp',
+        p_category: f.category, p_amount: amt, p_invoice_no: f.invoice_no, p_date: f.spent_on, p_note: f.note }))
+      onDone()
+    } catch (e) { ask.alert(e.message) } finally { setBusy(false) }
+  }
+  async function discard() {
+    if (!(await ask.confirm('Discard this file? It will not be recorded as an expense.'))) return
+    try { check(await sb.from('fin_invoices').update({ status: 'discarded', decided_at: new Date().toISOString() }).eq('id', inv.id)); onDone() } catch (e) { ask.alert(e.message) }
+  }
+  async function addVendor() {
+    const name = f.vendor.trim(); if (!name) return ask.alert('Write the vendor name first.')
+    try {
+      const ex = vendors.find((v) => v.name.toLowerCase() === name.toLowerCase())
+      let id = ex?.id
+      if (ex) { if (inv.from_email && !(ex.senders || []).includes(inv.from_email)) check(await sb.from('fin_vendors').update({ senders: [...(ex.senders || []), inv.from_email] }).eq('id', ex.id)) }
+      else { const r = await sb.from('fin_vendors').insert({ name, category: f.category, senders: inv.from_email ? [inv.from_email] : [] }).select('id').single(); check(r); id = r.data.id }
+      if (inv.from_email) check(await sb.from('fin_invoices').update({ vendor_id: id }).eq('status', 'review').eq('from_email', inv.from_email).is('vendor_id', null))
+      else check(await sb.from('fin_invoices').update({ vendor_id: id }).eq('id', inv.id))
+      onDone()
+    } catch (e) { ask.alert(e.message) }
+  }
+  async function notVendor() {
+    const who = inv.from_email || ''
+    if (!who) return discard()
+    if (!(await ask.confirm(`${who} is not a vendor? Its mail will not be read again, and its files waiting here are taken off the list.`))) return
+    try {
+      check(await sb.from('fin_ignored_senders').upsert({ sender: who }))
+      check(await sb.from('fin_invoices').update({ status: 'ignored', decided_at: new Date().toISOString() }).eq('status', 'review').eq('from_email', who))
+      onDone()
+    } catch (e) { ask.alert(e.message) }
+  }
+  return (
+    <Modal label="Invoice to review" wide onClose={onClose} title={vname || inv.vendor_guess || inv.from_name}
+      sub={`${KIND_NAMES[inv.kind]} · received ${timeCT(inv.received_at)}${inv.vendor_id ? '' : ' · new vendor'}`}>
+      <div className="fininvbody">
+        <div className="fininvfile">
+          {src == null ? <p className="muted small">Loading the file…</p> : !src ? <p className="muted small">The file is not available.</p>
+            : /pdf/.test(inv.mime || '') ? <iframe title="Invoice file" src={src} /> : <img alt="Invoice file" src={src} />}
+          {src && <a className="small" href={src} target="_blank" rel="noreferrer">Open the file</a>}
+        </div>
+        <div className="fininvside">
+          {inv.read_error && <p className="notice small">The file could not be read by itself ({inv.read_error}). Fill in the details from the file.</p>}
+          {inv.dup_expense_id && <p className="notice small">This invoice # is already in the expenses for this vendor. It may be repeated.</p>}
+          {!inv.dup_expense_id && inv.duplicate_of && <p className="notice small">The same invoice came in another e-mail too. It may be repeated.</p>}
+          {!inv.vendor_id && <p className="notice small">New vendor: <b>{inv.from_name}</b> ({inv.from_email}). Add it so its invoices come in with the vendor set, or mark it as not a vendor so its mail is skipped.</p>}
+          <div className="finform">
+            <label>Vendor<input list="fininvvendors" value={f.vendor} onChange={set('vendor')} /><datalist id="fininvvendors">{vendors.map((v) => <option key={v.id} value={v.name} />)}</datalist></label>
+            <label>Store<select value={f.store_code} onChange={set('store_code')}><option value="">Whole company (shared)</option><option value="__corp">Corporate (management, in no store P&amp;L)</option>{stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>
+            <label>Category<CatSelect value={f.category} onChange={set('category')} /></label>
+            <label>Date<input type="date" value={f.spent_on} onChange={set('spent_on')} /></label>
+            <label>Invoice #<input value={f.invoice_no} onChange={set('invoice_no')} /></label>
+            <label>Amount ($)<input type="number" step="0.01" inputMode="decimal" value={f.amount} onChange={set('amount')} /></label>
+            <label className="finwide">Note<input value={f.note} onChange={set('note')} /></label>
+          </div>
+          <p className="muted small">From {inv.from_name}{inv.from_email ? ` <${inv.from_email}>` : ''} · “{inv.subject}”{inv.due_date ? ` · due ${dlong(inv.due_date)}` : ''}{lines.length ? ` · ${lines.length} products, saved with the expense` : ''}</p>
+          <div className="finxbtns fininvbtns">
+            {!inv.vendor_id && <button className="small" onClick={addVendor} disabled={busy}>Add vendor</button>}
+            {!inv.vendor_id && <button className="small" onClick={notVendor} disabled={busy}>Not a vendor</button>}
+            <button className="small" onClick={discard} disabled={busy}>Discard</button>
+            <button className="small" onClick={approve} disabled={busy}>{busy ? 'Saving…' : 'Approve'}</button>
+          </div>
+        </div>
+      </div>
+    </Modal>)
+}
+
+// Settings: the mailboxes that receive invoices
+function InvoiceInboxes() {
+  const [rows, setRows] = useState(null)
+  const [open, setOpen] = useState(null)
+  const [busy, setBusy] = useState('')
+  const [note, setNote] = useState(() => { const m = location.hash.match(/inbox=([^&]+)/); return m ? decodeURIComponent(m[1]) : '' })
+  const load = async () => setRows(check(await sb.from('fin_inboxes').select('*').order('email')))
+  useEffect(() => { load().catch((e) => ask.alert(e.message)); if (note) history.replaceState(null, '', '#fin/settings') }, [])
+  async function connect(email) {
+    setBusy('connect')
+    const { data, error } = await sb.functions.invoke('invoice-inbox', { body: { action: 'connect', email } })
+    let msg = data?.error || error?.message
+    if (error) { try { msg = (await error.context.json()).error || msg } catch { /* */ } }
+    if (data?.url) { location.href = data.url; return }
+    setBusy(''); ask.alert(msg || 'Could not start the Google sign-in.')
+  }
+  async function checkNow(r) {
+    setBusy('check')
+    const { data, error } = await sb.functions.invoke('invoice-inbox', { body: { action: 'check', inbox_id: r.id } })
+    let msg = data?.error || error?.message
+    if (error) { try { msg = (await error.context.json()).error || msg } catch { /* */ } }
+    setBusy(''); await load(); setOpen(null)
+    const res = data?.results?.[0]
+    ask.alert(msg ? msg : res?.error ? res.error : res ? `${res.found} new invoice file${res.found === 1 ? '' : 's'} found${res.finished ? '.' : '. There is more mail to read; it continues on its own every 15 minutes.'}` : 'Done.')
+  }
+  async function upd(r, ch) { try { check(await sb.from('fin_inboxes').update(ch).eq('id', r.id)); await load(); setOpen(null) } catch (e) { ask.alert(e.message) } }
+  async function remove(r) {
+    if (!(await ask.confirm(`Remove ${r.email}? The portal stops reading it and forgets its Google access. Invoices already found stay.`))) return
+    try { check(await sb.from('fin_inboxes').delete().eq('id', r.id)); await load(); setOpen(null) } catch (e) { ask.alert(e.message) }
+  }
+  const state = (r) => (!r.active ? ['Off', 'warn'] : !r.connected ? ['Connect again', 'bad'] : r.last_error ? ['Error', 'bad'] : ['Connected', 'ok'])
+  return (
+    <Card title="Invoice Inboxes" sub="The mailboxes where vendors send invoices. Read every 15 minutes (read only)"
+      right={<button className="small" onClick={() => connect('')} disabled={!!busy}>{busy === 'connect' ? 'Opening Google…' : '+ Add inbox'}</button>}>
+      {note && <p className={/^connected:/.test(note) ? 'ok' : 'error'} style={{ margin: '8px 16px' }}>{/^connected:/.test(note) ? `${note.slice(10)} is connected. Its invoices start coming in within 15 minutes.` : note}</p>}
+      {rows && !rows.length && <p className="muted small" style={{ margin: '10px 16px' }}>No inbox yet. Tap “+ Add inbox” and sign in with the mailbox that gets the invoices (for example ap@blazinhotchicken.com).</p>}
+      {rows?.length > 0 && <div className="finxlist fininboxes">
+        {rows.map((r) => { const [s, t] = state(r); return (
+          <div key={r.id} role="button" tabIndex={0} className="finxrow fininboxrow" onClick={() => setOpen(r)} onKeyDown={(ev) => ev.key === 'Enter' && setOpen(r)}>
+            <span className="finxven"><b>{r.email}</b></span>
+            <span className="finxstore">{r.last_checked ? `Checked ${timeCT(r.last_checked)}${r.last_found ? ` · ${r.last_found} found` : ''}` : 'Not checked yet'}</span>
+            <span className="finxamt"><span className={'spill ' + t}>{s}</span></span>
+          </div>) })}
+      </div>}
+      {open && <Modal label={open.email} title={open.email} sub={state(open)[0]} onClose={() => setOpen(null)}>
+        {open.last_error && <p className="notice small">{open.last_error}</p>}
+        <div className="finxinfo">
+          <div><span>Reads mail since</span><b>{dlong(open.since)}</b></div>
+          <div><span>Last checked</span><b>{timeCT(open.last_checked)}</b></div>
+          <div><span>Added by</span><b>{open.added_by}</b></div>
+        </div>
+        <div className="finxbtns">
+          {open.connected && open.active && <button className="small" onClick={() => checkNow(open)} disabled={!!busy}>{busy === 'check' ? 'Reading…' : 'Check now'}</button>}
+          <button className="small" onClick={() => connect(open.email)} disabled={!!busy}>Connect again</button>
+          <button className="small" onClick={() => upd(open, { active: !open.active })}>{open.active ? 'Turn off' : 'Turn on'}</button>
+          <button className="small" onClick={() => remove(open)}>Remove</button>
+        </div>
+      </Modal>}
+    </Card>)
+}
+
+// Settings: vendors (their invoice senders) and the senders that are not vendors
+function VendorList() {
+  const [rows, setRows] = useState(null)
+  const [ign, setIgn] = useState([])
+  const [open, setOpen] = useState(null)
+  const load = async () => {
+    const [a, b] = await Promise.all([sb.from('fin_vendors').select('*').order('name'), sb.from('fin_ignored_senders').select('*').order('sender')])
+    setRows(check(a)); setIgn(check(b))
+  }
+  useEffect(() => { load().catch((e) => ask.alert(e.message)) }, [])
+  const list = (s) => s.split(',').map((x) => x.trim()).filter(Boolean)
+  async function save() {
+    const f = open
+    if (!f.name.trim()) return ask.alert('Write the vendor name.')
+    const row = { name: f.name.trim(), aliases: list(f.aliasesT), senders: list(f.sendersT).map((x) => x.toLowerCase()), category: f.category || null, active: f.active !== false }
+    try { if (f.id) check(await sb.from('fin_vendors').update(row).eq('id', f.id)); else check(await sb.from('fin_vendors').insert(row)); setOpen(null); load() } catch (e) { ask.alert(e.message) }
+  }
+  async function del(f) {
+    if (!(await ask.confirm(`Delete the vendor ${f.name}? Its expenses stay; its new invoices will come in as a new vendor.`))) return
+    try { check(await sb.from('fin_vendors').delete().eq('id', f.id)); setOpen(null); load() } catch (e) { ask.alert(e.message) }
+  }
+  async function readAgain(s) {
+    if (!(await ask.confirm(`Read mail from ${s.sender} again?`))) return
+    try { check(await sb.from('fin_ignored_senders').delete().eq('sender', s.sender)); load() } catch (e) { ask.alert(e.message) }
+  }
+  const edit = (v) => setOpen({ ...v, aliasesT: (v.aliases || []).join(', '), sendersT: (v.senders || []).join(', ') })
+  return (
+    <Card title="Vendors" sub="Invoices from these senders come in with the vendor set"
+      right={<button className="small" onClick={() => edit({ name: '', aliases: [], senders: [], category: '', active: true })}>+ Add vendor</button>}>
+      <div className="finxlist">
+        {(rows || []).map((v) => (
+          <div key={v.id} role="button" tabIndex={0} className="finxrow fininboxrow" onClick={() => edit(v)} onKeyDown={(ev) => ev.key === 'Enter' && edit(v)}>
+            <span className="finxven"><b>{v.name}</b>{!v.active && <small> · off</small>}</span>
+            <span className="finxstore">{v.senders?.length ? v.senders.join(', ') : 'No sender yet'}</span>
+            <span className="finxamt muted">{v.category ? catName(v.category) : ''}</span>
+          </div>))}
+      </div>
+      {ign.length > 0 && <>
+        <h4 className="fininvh4">Not vendors (their mail is skipped)</h4>
+        <div className="finxlist">{ign.map((s) => (
+          <div key={s.sender} role="button" tabIndex={0} className="finxrow fininboxrow" onClick={() => readAgain(s)} onKeyDown={(ev) => ev.key === 'Enter' && readAgain(s)}>
+            <span className="finxven">{s.sender}</span><span className="finxstore">{drow(dayCT(s.created_at))}</span><span className="finxamt muted small">Tap to read again</span>
+          </div>))}</div></>}
+      {open && <Modal label="Vendor" title={open.id ? open.name : 'New vendor'} onClose={() => setOpen(null)}>
+        <div className="finform">
+          <label>Name<input value={open.name} onChange={(e) => setOpen({ ...open, name: e.target.value })} /></label>
+          <label>Usual category<select value={open.category || ''} onChange={(e) => setOpen({ ...open, category: e.target.value })}><option value="">—</option>{CATS.filter((c) => !AUTO.includes(c[0])).map((c) => <option key={c[0]} value={c[0]}>{c[1]}</option>)}</select></label>
+          <label className="finwide">Senders (e-mail addresses or @domain, separated by commas)<input value={open.sendersT} onChange={(e) => setOpen({ ...open, sendersT: e.target.value })} placeholder="e.g. billing@vendor.com, @vendor.com" /></label>
+          <label className="finwide">Other names on its invoices (separated by commas)<input value={open.aliasesT} onChange={(e) => setOpen({ ...open, aliasesT: e.target.value })} /></label>
+          <label className="chk finwide"><input type="checkbox" checked={open.active !== false} onChange={(e) => setOpen({ ...open, active: e.target.checked })} /> Active</label>
+        </div>
+        <div className="finxbtns">{open.id && <button className="small" onClick={() => del(open)}>Delete</button>}<button className="small" onClick={save}>Save</button></div>
+      </Modal>}
+    </Card>)
 }
