@@ -192,7 +192,8 @@ async function bring(datesToBring, setBusy, setM) {
 function Plan({ ref_, cfg, map }) {
   const linked = ref_.stores.filter((s) => s.toast_guid && s.active)
   const [store, setStore] = useState(() => { try { return localStorage.getItem('fryStore') || '' } catch { return '' } })
-  const [date, setDate] = useState(addDays(today(), 1))
+  const [date, setDate0] = useState(() => { try { return sessionStorage.getItem('fryPlanDate') || addDays(today(), 1) } catch { return addDays(today(), 1) } })
+  const setDate = (d) => { setDate0(d); try { sessionStorage.setItem('fryPlanDate', d) } catch { /* */ } }
   const [busy, setBusy] = useState('')
   const [m, setM] = useState(null)
   const st = linked.find((s) => s.code === store) || linked[0]
@@ -965,7 +966,9 @@ function EngineCompare({ cmp, c2 }) {
 function Accuracy({ ref_, cfg, map }) {
   const linked = ref_.stores.filter((s) => s.toast_guid && s.active)
   const [store, setStore] = useState(() => { try { return localStorage.getItem('fryStore') || '' } catch { return '' } })
-  const [date, setDate] = useState(today())
+  // the date being looked at stays when going to Settings or another tab and back (until the browser tab is closed)
+  const [date, setDate0] = useState(() => { try { return sessionStorage.getItem('fryAccDate') || today() } catch { return today() } })
+  const setDate = (d) => { setDate0(d); try { sessionStorage.setItem('fryAccDate', d) } catch { /* */ } }
   const st = linked.find((s) => s.code === store) || linked[0]
   const P = useMemo(() => plan(date), [date])
   const { rows, have } = useHistory(st, P)
