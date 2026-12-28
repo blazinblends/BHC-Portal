@@ -1383,3 +1383,10 @@ th .tipbox { font-weight: 500; }
 .ttline .plgoal { font-size: 10px; }
 .ttline { flex-wrap: wrap; row-gap: 0; }
 .stsold { color: #c92a2a; font-weight: 800; }
+/* Fry Planner demand zones: shaded behind the chart bars */
+.zonebg { stroke: none; }
+.zone-busy { fill: rgba(201, 42, 42, 0.07); }
+.zone-slow { fill: rgba(25, 113, 194, 0.07); }
+.acclegend .k-zone-busy, .acclegend .k-zone-slow { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -2px; }
+.acclegend .k-zone-busy { background: rgba(201, 42, 42, 0.18); }
+.acclegend .k-zone-slow { background: rgba(25, 113, 194, 0.18); }

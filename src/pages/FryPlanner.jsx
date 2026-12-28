@@ -352,6 +352,8 @@ const FRY_TIPS = {
 }
 
 function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
+  const [cuts, setCuts] = useState(null)
+  useEffect(() => { sb.rpc('fry_zone_cuts').then(({ data }) => setCuts(data || [])) }, [])
   const [c, setC] = useState(cfg)
   const [sold, setSold] = useState(null)
   const [edit, setEdit] = useState({})
@@ -547,6 +549,10 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
             {field('v2_z_slow', 'Buffer in slow hours', '')}{field('v2_z_normal', 'Buffer in normal hours', '')}{field('v2_z_busy', 'Buffer in busy hours', '')}
           </div>
           <p className="muted small">Each store sorts the hours it was open in the order history (the same weekday, last {c2.weeks} weeks) by orders: the slowest 25% are slow hours, the busiest 25% busy, the rest normal. The cuts come out by themselves for each store (Ryan St: about 6 and 12 orders an hour). The zone of each moment is the orders expected in the next hour. Empty = the single buffer ({Number(c2.z).toFixed(2)}). Slow hours below the cook-to-order line cook to order anyway.</p>
+          {cuts && cuts.length > 0 && <div className="scroll"><table className="grid pltable zonecuts">
+            <thead><tr><th className="left">Store</th><th>Slow: up to</th><th>Busy: from</th><th>Hours looked at</th></tr></thead>
+            <tbody>{cuts.map((z) => <tr key={z.store_code}><td className="left">{ref_.stores.find((x) => x.code === z.store_code)?.name || z.store_code}</td><td>{z.slow} orders / h</td><td>{z.busy} orders / h</td><td>{z.hours}</td></tr>)}</tbody>
+          </table><p className="muted small">Today's cuts ({new Date().toLocaleDateString('en-US', { weekday: 'long' })}s), orders with chicken.</p></div>}
           <h4 className="itemgroup">Cook to order</h4>
           <div className="detailgrid">{field('v2_cto_below', 'Cook to order when fewer than', 'orders / hour')}</div>
           <p className="muted small">{Number(c2.ctoBelow) > 0 ? <>When the next 30 min are expected to bring fewer than {c2.ctoBelow} orders an hour, nothing is kept in the warmer: the engine drops only what the orders in hand need.</> : <>Off (0). Set a number to cook to order in the slowest hours.</>} Tested at Ryan St (Aug 16 – Dec 23 2026) at 5 orders an hour: about 9 fewer pieces thrown a day; about 4 orders a day, at opening and late at night, wait about 6.5 min. At 3 orders an hour: about 4 fewer thrown, 1 order a day waits.</p>
@@ -1023,13 +1029,13 @@ function Accuracy({ ref_, cfg, map }) {
     // both engines counted the same way, order by order (whole days only)
     let cmp = null
     if (!partial && hist2) {
-      const s2 = simulateDay2({ orders, rate: rate2, c: c2, openAt, closeAt: endAt, apo })
+      const s2 = simulateDay2({ orders, rate: rate2, c: c2z, openAt, closeAt: endAt, apo })
       cmp = { v1: summary(scoreDrops({ orders, drops: cur.drops, c: c2 })), v2: { ...summary(s2), drops: s2.drops.length }, v1drops: cur.drops.length, noHist: !f2 }
     }
-    return { cur, nw, openAt, closeAt, partial, cmp, noHist2: !f2 }
+    return { cur, nw, openAt, closeAt, partial, cmp, noHist2: !f2, zoneAt: c2z.zoneAt || null }
   }, [rows, have, live, cfg, map, st?.code, date, now, hist2])
   const sim = !base ? null : base.notOpen ? base : engine === 'new' ? base.nw : base.cur
-  const result = sim && !base.notOpen ? { ...sim, openAt: base.openAt, closeAt: base.closeAt, partial: base.partial, cmp: base.cmp } : sim
+  const result = sim && !base.notOpen ? { ...sim, openAt: base.openAt, closeAt: base.closeAt, partial: base.partial, cmp: base.cmp, zoneAt: base.zoneAt } : sim
 
   if (!linked.length) return <p className="notice">Link the stores to Toast first (menu → Integrations).</p>
   const noHist = rows && !P.recent.some((x) => have.has(x.d))
@@ -1088,7 +1094,7 @@ function Accuracy({ ref_, cfg, map }) {
         {cards !== 'current' && (base.nw ? <StatCards r={base.nw} title={cards === 'both' ? `New engine · buffer ${c2.z}` : ''} isNew /> : <p className="muted">Loading the order history for the new engine…</p>)}
         {!result ? null : <>
         {result.cmp && <EngineCompare cmp={result.cmp} c2={c2} />}
-        {group ? <AccChart G={grouped} step={stepLabel} labels={labels} surges={engine === 'new' ? result.surges || [] : null} /> : <BatchChart PB={PB} labels={labels} />}
+        {group ? <AccChart G={grouped} step={stepLabel} labels={labels} surges={engine === 'new' ? result.surges || [] : null} zoneAt={engine === 'new' ? result.zoneAt : null} /> : <BatchChart PB={PB} labels={labels} />}
         <BatchTimeline key={`${st.code}-${date}-${engine}`} data={result.timeline} labels={labels} />
         {group ? (
         <div className="plcard">
@@ -1183,7 +1189,7 @@ function PreOpen({ base }) {
   )
 }
 
-function AccChart({ G, step, labels, surges = null }) {
+function AccChart({ G, step, labels, surges = null, zoneAt = null }) {
   if (!G.length) return null
   const n = G.length
   const W = Math.max(1000, n * 16), wide = W > 1000, H = 300, pl = 40, pr = 10, pt = 14, pb = 30   // short steps: wider chart that scrolls sideways
@@ -1204,6 +1210,7 @@ function AccChart({ G, step, labels, surges = null }) {
       <div className="accchart"><div className={wide ? 'hscroll' : ''}>
         <svg viewBox={`0 0 ${W} ${H}`} style={wide ? { width: W * 0.9, maxWidth: 'none' } : undefined} role="img" aria-label={`Chicken pieces every ${step}: sold, forecast, adjusted forecast and produced`}>
           {ticks.map((t) => <g key={t}><line x1={pl} x2={W - pr} y1={y(t)} y2={y(t)} className="gridl" /><text x={pl - 6} y={y(t) + 4} textAnchor="end" className="axl">{t}</text></g>)}
+          {zoneAt && G.map((b, i) => { const z = zoneAt(b.t); return z === 'normal' ? null : <rect key={'z' + i} x={pl + ((W - pl - pr) * i) / n} y={pt} width={(W - pl - pr) / n + 0.5} height={H - pt - pb} className={'zonebg zone-' + z}><title>{clockMs(b.t)} {z} hours</title></rect> })}
           {nowX && <rect x={nowX} y={pt} width={W - pr - nowX} height={H - pt - pb} className="futurebg" />}
           {G.map((b, i) => b.past > 0 && <rect key={'s' + i} x={x(i) - bw} y={y(b.sold)} width={bw} height={y(0) - y(b.sold)} className="b-sold" rx="2"><title>{clockMs(b.t)} sold {Math.round(b.sold)}</title></rect>)}
           {G.map((b, i) => b.made > 0 && <rect key={'m' + i} x={x(i) + 1} y={y(b.made)} width={bw} height={y(0) - y(b.made)} className="b-made" rx="2"><title>{clockMs(b.t)} cooked for this time {Math.round(b.made)}</title></rect>)}
@@ -1217,7 +1224,7 @@ function AccChart({ G, step, labels, surges = null }) {
           {nowX && <g><line x1={nowX} x2={nowX} y1={pt} y2={H - pb} className="nowl" /><text x={nowX + 4} y={pt + 10} className="axl nowt">now</text></g>}
           {G.map((b, i) => i % every === 0 && <text key={'t' + i} x={x(i)} y={H - 10} textAnchor="middle" className="axl">{clockMs(b.t).replace(':00', '')}</text>)}
         </svg></div>
-        <div className="acclegend"><span><i className="k-sold" />Sold (Toast)</span><span><i className="k-made" />Cooked for that time</span>{nowX && <span><i className="k-planned" />Planned</span>}<span><i className="k-fc" />Forecast</span><span><i className="k-adj" />{surges ? 'Surge-corrected forecast' : 'Adjusted'}{nowX ? ' (dotted: rest of the day)' : ''}</span></div>
+        <div className="acclegend"><span><i className="k-sold" />Sold (Toast)</span><span><i className="k-made" />Cooked for that time</span>{nowX && <span><i className="k-planned" />Planned</span>}<span><i className="k-fc" />Forecast</span><span><i className="k-adj" />{surges ? 'Surge-corrected forecast' : 'Adjusted'}{nowX ? ' (dotted: rest of the day)' : ''}</span>{zoneAt && <><span><i className="k-zone-busy" />Busy hours</span><span><i className="k-zone-slow" />Slow hours</span></>}</div>
       </div>
     </div>
   )
