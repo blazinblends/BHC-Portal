@@ -26,6 +26,9 @@ export const v2Cfg = (cfg) => ({
   surge: cfg.v2_surge == null ? V2_DEFAULTS.surge : cfg.v2_surge !== false, surgeWin: num(cfg.v2_surge_win, V2_DEFAULTS.surgeWin), surgeTrig: num(cfg.v2_surge_trig, V2_DEFAULTS.surgeTrig),
   surgeStr: num(cfg.v2_surge_str, V2_DEFAULTS.surgeStr), surgeCap: num(cfg.v2_surge_cap, V2_DEFAULTS.surgeCap), surgeAhead: num(cfg.v2_surge_ahead, V2_DEFAULTS.surgeAhead), surgeStay: num(cfg.v2_surge_stay, V2_DEFAULTS.surgeStay),
   ctoBelow: num(cfg.v2_cto_below, V2_DEFAULTS.ctoBelow),
+  // demand zones: a buffer for slow, normal and busy hours (each falls back to the single buffer)
+  zones: cfg.v2_zones === true,
+  zSlow: num(cfg.v2_z_slow, num(cfg.v2_z, V2_DEFAULTS.z)), zNormal: num(cfg.v2_z_normal, num(cfg.v2_z, V2_DEFAULTS.z)), zBusy: num(cfg.v2_z_busy, num(cfg.v2_z, V2_DEFAULTS.z)),
   cook: num(cfg.chicken_cook, 7), handling: num(cfg.handling, 1) + num(cfg.chicken_breading_sec, 0) / 60,   // breading happens before the drop: it adds to the time until the chicken is in the warmer
   hold: num(cfg.chicken_hold, 20), min: num(cfg.chicken_min, 3),
   cap: num(cfg.chicken_max, 20) * num(cfg.chicken_fryers, 1) * num(cfg.chicken_baskets, 2),
@@ -138,7 +141,7 @@ export function decide2({ now, batches, owed, rate, c, openAt, closeAt, lastDrop
     if (b.exp > R) { stockR += rest; if (rest > 0.5) live++ }
   }
   const shortR = need
-  const buffer = c.z * Math.sqrt(c.phi * (muLead + muC))
+  const buffer = (c.zf ? c.zf(now) : c.z) * Math.sqrt(c.phi * (muLead + muC))
   const target = shortR + muC + buffer
   const info = { stockR, target, forecast: muC, buffer, shortR, ready: R }
   if (lastDrop && now - lastDrop < c.gap * MIN && owed < 0.5) return { ...info, qty: 0, why: 'gap', at: lastDrop + c.gap * MIN }
@@ -219,4 +222,30 @@ export const summary = (r) => {
   const n = r.waits.length, late = r.waits.filter((w) => w > 2 * MIN).length, waited = r.waits.filter((w) => w > 0)
   return { orders: n, atOnce: n ? 100 - (100 * waited.length) / n : null, over2: n ? (100 * late) / n : null,
     avgWait: waited.length ? waited.reduce((a, b) => a + b, 0) / waited.length / MIN : 0, made: r.made, waste: r.waste, wastePct: r.made ? (100 * r.waste) / r.made : 0 }
+}
+
+// Demand zones. Every hour the store was open in the order history (from its first to its last order of the day,
+// empty hours included), sorted by orders: the slowest 25% of hours are "slow", the busiest 25% "busy", the rest "normal".
+// The cuts come from each store's own history, so a busier store gets higher cuts by itself.
+export function zoneCuts(days) {
+  const vals = []
+  for (const d of days || []) {
+    if (!d.orders.length) continue
+    const cnt = {}
+    let a = Infinity, b = -Infinity
+    for (const o of d.orders) { const h = Math.floor(o.m / 60); cnt[h] = (cnt[h] || 0) + 1; a = Math.min(a, h); b = Math.max(b, h) }
+    for (let h = a; h <= b; h++) vals.push(cnt[h] || 0)
+  }
+  if (vals.length < 8) return null
+  vals.sort((x, y) => x - y)
+  return { slow: vals[Math.floor(0.25 * (vals.length - 1))], busy: vals[Math.floor(0.75 * (vals.length - 1))] }
+}
+// orders expected in the next hour (forecast pieces ÷ pieces per order) decide the zone; returns the engine settings with
+// the zone's buffer (c.zf), or the settings unchanged when zones are off
+export function withZones(c, days, rate, apo) {
+  if (!c.zones || !apo) return c
+  const cuts = zoneCuts(days)
+  if (!cuts) return c
+  const zoneAt = (T) => { let s = 0; for (let t = T; t < T + 60 * MIN; t += MIN) s += rate(t); const v = s / apo; return v <= cuts.slow ? 'slow' : v >= cuts.busy ? 'busy' : 'normal' }
+  return { ...c, cuts, zoneAt, zf: (T) => { const z = zoneAt(T); return z === 'slow' ? c.zSlow : z === 'busy' ? c.zBusy : c.zNormal } }
 }

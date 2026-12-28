@@ -3,7 +3,7 @@ import { HelpTab, CardHelp } from '../Help.jsx'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { sb, check } from '../lib.js'
 import { replay, nextDrop, liveFactor, demand, simulateDay } from './fryLogic.js'
-import { v2Cfg, forecast2, decide2, nextDrop2, simulateDay2, scoreDrops, summary, levelOf, V2_LEVELS, V2_DEFAULTS, avgPerOrder, surgeFactor, surged } from './fryEngine2.js'
+import { v2Cfg, forecast2, decide2, nextDrop2, simulateDay2, scoreDrops, summary, levelOf, V2_LEVELS, V2_DEFAULTS, avgPerOrder, surgeFactor, surged, withZones, zoneCuts } from './fryEngine2.js'
 import Icon from '../Icon.jsx'
 import BatchTimeline from './BatchTimeline.jsx'
 
@@ -218,10 +218,11 @@ function Plan({ ref_, cfg, map }) {
   {
     let bs = [], owed = 0, lastDrop = 0
     const M = 60e3, rate = (T) => pcRate(T / M)
+    const c2z = withZones(c2, hist2, rate, hist2 && hist2.length ? avgPerOrder(hist2) : null)
     for (let m = openMin - (c2.cook + c2.handling); m < closeMin; m++) {
       const T = m * M
       if (m >= openMin) { const h = Math.floor(m / 60) % 24; pc[h] = (pc[h] || 0) + pcRate(m) }
-      const d = decide2({ now: T, batches: bs, owed, rate, c: c2, openAt: openMin * M, closeAt: closeMin * M, lastDrop })
+      const d = decide2({ now: T, batches: bs, owed, rate, c: c2z, openAt: openMin * M, closeAt: closeMin * M, lastDrop })
       if (d.qty > 0) { bs.push({ qty: d.qty, left: d.qty, drop: T, ready: T + (c2.cook + c2.handling) * M, exp: T + (c2.cook + c2.handling + c2.hold) * M }); planned.push({ t: m, ready: m + c2.cook + c2.handling, qty: d.qty }); lastDrop = T }
       let q = owed + rate(T)   // what is owed plus a minute of expected sales, oldest chicken first
       for (const b of bs.sort((a, b) => a.exp - b.exp)) { if (q <= 0) break; if (b.ready > T || b.left <= 0) continue; const k = Math.min(b.left, q); b.left -= k; q -= k }
@@ -377,14 +378,14 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
       const keys = ['chicken_cook', 'chicken_hold', 'chicken_overlap', 'chicken_min', 'chicken_max', 'chicken_before', 'chicken_trigger', 'chicken_fryers', 'chicken_baskets',
         'fries_cook', 'fries_hold', 'fries_overlap', 'fries_min', 'fries_per_basket', 'fries_trigger', 'fries_fryers', 'fries_baskets', 'handling', 'chicken_breading_sec', 'drop_gap', 'confirm_grace',
         'live_window', 'live_warmup', 'live_up', 'live_down', 'live_floor', 'live_cap', 'live_min_expected', 'fc_w1', 'fc_w2', 'fc_w3', 'fc_w4', 'fc_ly',
-        'v2_z', 'v2_cover', 'v2_gap', 'v2_slots', 'v2_weeks', 'v2_halflife', 'v2_big', 'v2_big_pct', 'v2_smooth', 'v2_phi',
+        'v2_z', 'v2_z_slow', 'v2_z_normal', 'v2_z_busy', 'v2_cover', 'v2_gap', 'v2_slots', 'v2_weeks', 'v2_halflife', 'v2_big', 'v2_big_pct', 'v2_smooth', 'v2_phi',
         'v2_surge_win', 'v2_surge_trig', 'v2_surge_str', 'v2_surge_cap', 'v2_surge_ahead', 'v2_surge_stay', 'v2_cto_below']
       const req = { chicken_trigger: 50, fries_trigger: 50, chicken_fryers: 1, chicken_baskets: 2, fries_fryers: 1, fries_baskets: 2, confirm_grace: 2, live_window: 60, live_warmup: 20, live_up: 60,
         live_down: 60, live_floor: 60, live_cap: 160, live_min_expected: 6, fc_w1: 4, fc_w2: 3, fc_w3: 2, fc_w4: 1, fc_ly: 20,
         v2_z: V2_DEFAULTS.z, v2_cover: V2_DEFAULTS.cover, v2_gap: V2_DEFAULTS.gap, v2_slots: V2_DEFAULTS.slots, v2_weeks: V2_DEFAULTS.weeks, v2_halflife: V2_DEFAULTS.halflife,
         v2_big: V2_DEFAULTS.big, v2_big_pct: V2_DEFAULTS.bigPct, v2_smooth: V2_DEFAULTS.smooth, v2_phi: V2_DEFAULTS.phi,
         v2_surge_win: V2_DEFAULTS.surgeWin, v2_surge_trig: V2_DEFAULTS.surgeTrig, v2_surge_str: V2_DEFAULTS.surgeStr, v2_surge_cap: V2_DEFAULTS.surgeCap, v2_surge_ahead: V2_DEFAULTS.surgeAhead, v2_surge_stay: V2_DEFAULTS.surgeStay, v2_cto_below: V2_DEFAULTS.ctoBelow }
-      const row = { id: 1, chicken_skip_small: c.chicken_skip_small !== false, v2_surge: c.v2_surge !== false, v2_mode: ['off', 'shadow', 'live'].includes(c.v2_mode) ? c.v2_mode : 'shadow' }
+      const row = { id: 1, chicken_skip_small: c.chicken_skip_small !== false, v2_surge: c.v2_surge !== false, v2_zones: c.v2_zones === true || c.v2_zones === 'true', v2_mode: ['off', 'shadow', 'live'].includes(c.v2_mode) ? c.v2_mode : 'shadow' }
       for (const k of keys) row[k] = num(c[k]) ?? req[k] ?? null
       // allowed ranges, so a typo can't break the plan (e.g. Highest below 100%)
       const RANGE = { chicken_cook: [1, 20], chicken_hold: [5, 60], chicken_overlap: [0, 90], chicken_min: [1, 20], chicken_max: [1, 60], chicken_before: [0, 30], chicken_trigger: [10, 100],
@@ -392,7 +393,7 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
         chicken_breading_sec: [0, 180],
         drop_gap: [0, 30], confirm_grace: [0, 10], live_window: [10, 240], live_warmup: [0, 120], live_up: [0, 100], live_down: [0, 100], live_floor: [10, 100], live_cap: [100, 300],
         live_min_expected: [1, 50], fc_w1: [0, 10], fc_w2: [0, 10], fc_w3: [0, 10], fc_w4: [0, 10], fc_ly: [0, 50],
-        v2_z: [0, 4], v2_cover: [0, 30], v2_gap: [0, 30], v2_slots: [1, 4], v2_weeks: [2, 12], v2_halflife: [1, 12], v2_big: [1, 40], v2_big_pct: [0, 100], v2_smooth: [0, 120], v2_phi: [1, 15],
+        v2_z: [0, 4], v2_z_slow: [0, 4], v2_z_normal: [0, 4], v2_z_busy: [0, 4], v2_cover: [0, 30], v2_gap: [0, 30], v2_slots: [1, 4], v2_weeks: [2, 12], v2_halflife: [1, 12], v2_big: [1, 40], v2_big_pct: [0, 100], v2_smooth: [0, 120], v2_phi: [1, 15],
         v2_surge_win: [15, 180], v2_surge_trig: [1.1, 5], v2_surge_str: [0, 100], v2_surge_cap: [1, 5], v2_surge_ahead: [5, 120], v2_surge_stay: [0, 120], v2_cto_below: [0, 30] }
       const bad = []
       for (const [k, [lo, hi]] of Object.entries(RANGE)) if (row[k] != null && (row[k] < lo || row[k] > hi)) bad.push(`${k.replace(/_/g, ' ')}: ${lo}–${hi}`)
@@ -540,6 +541,12 @@ function Settings({ ref_, reloadRef, cfg, map, onSaved }) {
             {field('v2_surge_ahead', 'Applies to the next', 'min')}{field('v2_surge_stay', 'Stays on after the signal drops', 'min')}
           </div>
           <p className="muted small">Every minute the engine counts the orders of the last {c2.surgeWin} min (times {'≈'} pieces per order) against what the forecast expected. At {c2.surgeTrig}× or more it raises the forecast of the next {c2.surgeAhead} min by {c2.surgeStr}% of the excess (at most {c2.surgeCap}×), and keeps it {c2.surgeStay} min after the orders drop below the trigger. Example: orders at 2.8× → forecast ×{Math.min(c2.surgeCap, 1 + (c2.surgeStr / 100) * 1.8).toFixed(1)}. Tested at Ryan St (Aug 16 – Dec 23 2026) with 60 min · 2.5× · 50% · 3× · 40 min · 30 min: normal days unchanged, Dec 24 waits over 2 min 43% → 33% with no more chicken thrown away. The Accuracy Test draws the corrected forecast.</p>
+          <h4 className="itemgroup">Demand zones</h4>
+          <label className="chk"><input type="checkbox" checked={c.v2_zones === true || c.v2_zones === 'true'} onChange={(e) => setC({ ...c, v2_zones: e.target.checked })} /> On: a different buffer for slow, normal and busy hours</label>
+          <div className="detailgrid">
+            {field('v2_z_slow', 'Buffer in slow hours', '')}{field('v2_z_normal', 'Buffer in normal hours', '')}{field('v2_z_busy', 'Buffer in busy hours', '')}
+          </div>
+          <p className="muted small">Each store sorts the hours it was open in the order history (the same weekday, last {c2.weeks} weeks) by orders: the slowest 25% are slow hours, the busiest 25% busy, the rest normal. The cuts come out by themselves for each store (Ryan St: about 6 and 12 orders an hour). The zone of each moment is the orders expected in the next hour. Empty = the single buffer ({Number(c2.z).toFixed(2)}). Slow hours below the cook-to-order line cook to order anyway.</p>
           <h4 className="itemgroup">Cook to order</h4>
           <div className="detailgrid">{field('v2_cto_below', 'Cook to order when fewer than', 'orders / hour')}</div>
           <p className="muted small">{Number(c2.ctoBelow) > 0 ? <>When the next 30 min are expected to bring fewer than {c2.ctoBelow} orders an hour, nothing is kept in the warmer: the engine drops only what the orders in hand need.</> : <>Off (0). Set a number to cook to order in the slowest hours.</>} Tested at Ryan St (Aug 16 – Dec 23 2026) at 5 orders an hour: about 9 fewer pieces thrown a day; about 4 orders a day, at opening and late at night, wait about 6.5 min. At 3 orders an hour: about 4 fewer thrown, 1 order a day waits.</p>
@@ -706,10 +713,11 @@ function Station({ ref_, cfg, map }) {
       // surge adjustment from today's live orders (needs the order history for the pieces per order)
       const sf = hist2 && hist2.length && c2.surge ? surgeFactor({ orders, now, rate: rate2, c: c2, apo: avgPerOrder(hist2), openAt }) : { factor: 1 }
       const apo = hist2 && hist2.length ? avgPerOrder(hist2) : null
-      const args = { now, batches: state.batches, owed: state.owed, rate: surged(rate2, now, sf, c2), c: c2, openAt, closeAt, lastDrop, apo }
+      const c2z = withZones(c2, hist2, rate2, apo)
+      const args = { now, batches: state.batches, owed: state.owed, rate: surged(rate2, now, sf, c2), c: c2z, openAt, closeAt, lastDrop, apo }
       const d = decide2(args)
       const nx = d.qty > 0 || d.done || d.cto ? d : nextDrop2(args)
-      v2 = { d, nx, rate2, noHist: !f2, sf }
+      v2 = { d, nx, rate2, noHist: !f2, sf, zone: c2z.zoneAt ? c2z.zoneAt(now) : null, z: c2z.zf ? c2z.zf(now) : c2.z }
       if (c2.mode === 'live') {
         v1 = nd
         nd = d.done ? { done: true } : d.qty > 0 ? { at: now, qty: d.qty, why: 'v2', d } : nx.at ? { at: nx.at, qty: 0, why: 'v2', d: nx, later: nx.qty } : { at: null, qty: 0, why: 'v2', d }
@@ -755,7 +763,7 @@ function Station({ ref_, cfg, map }) {
       <div className={'stpanel ' + status} key={kind}>
         <div className="sthead">
           <h3>{kind === 'chicken' ? 'Chicken' : 'Fries'}</h3>
-          <span className="muted small">{kind === 'chicken' && c2.mode === 'live' ? `Cook ${c2.cook} · hold ${c2.hold} min · buffer ${c2.z}` : `Cook ${C.cook} · hold ${C.hold} min · replace at ${C.trigger}% sold`}</span>
+          <span className="muted small">{kind === 'chicken' && c2.mode === 'live' ? `Cook ${c2.cook} · hold ${c2.hold} min · buffer ${v2?.zone ? `${v2.z} (${v2.zone} hours)` : c2.z}` : `Cook ${C.cook} · hold ${C.hold} min · replace at ${C.trigger}% sold`}</span>
           {pct != null && <span className={'tag ' + (Math.abs(pct) < 10 ? 'ok' : pct > 0 ? 'bad' : 'warn')}>{pct > 0 ? '+' : ''}{pct}% vs forecast</span>}
         </div>
 
@@ -1005,9 +1013,10 @@ function Accuracy({ ref_, cfg, map }) {
     const apo = hist2 && hist2.length ? avgPerOrder(hist2) : null
     // the surge adjustment, worked out at each minute from the orders in so far
     const adjust = apo && c2.surge ? (T, seen) => { const sf = surgeFactor({ orders: seen, now: T, rate: rate2, c: c2, apo, openAt }); return { ...sf, rate: surged(rate2, T, sf, c2) } } : null
+    const c2z = withZones(c2, hist2, rate2, apo)
     const decide = (T, state, r) => {
       const lastDrop = state.batches.reduce((a, b) => Math.max(a, b.drop || 0), 0)
-      return decide2({ now: T, batches: state.batches, owed: state.owed, rate: r || rate2, c: c2, openAt, closeAt: endAt, lastDrop, apo })
+      return decide2({ now: T, batches: state.batches, owed: state.owed, rate: r || rate2, c: c2z, openAt, closeAt: endAt, lastDrop, apo })
     }
     const cur = simulateDay({ orders, cfg: chickenCfg(cfg), rate0, openAt, closeAt, endAt, partial, step: 5 })
     const nw = hist2 ? simulateDay({ orders, cfg: chickenCfg(cfg), rate0: rate2, openAt, closeAt, endAt, partial, decide, adjust, step: 5 }) : null   // null while the order history loads
