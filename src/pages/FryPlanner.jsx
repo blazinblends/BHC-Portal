@@ -811,8 +811,8 @@ function Station({ ref_, cfg, map }) {
               <div key={b.id} className={'stslot' + (cooking ? ' cooking' : waiting ? ' waiting' : life < 0.25 ? ' old' : '')}>
                 <div className="slotname">{b.slot}</div>
                 <div className="slotbody">
-                  {cooking ? <><b>Cooking · {b.qty} {unit}</b><div className="stbar"><i style={{ width: (100 * (now - b.drop)) / (b.cooked - b.drop) + '%' }} /></div><div className="row" style={{ justifyContent: 'space-between' }}><span className="sttime">done in {mmss(b.cooked - now)}</span><button onClick={() => record(kind, 'ready', 0, b.id)}>Cooked</button></div></>
-                    : waiting ? <><b>Done! {b.qty} {unit} to the warmer</b><button className="primary" onClick={() => record(kind, 'ready', 0, b.id)}>Cooked</button></>
+                  {cooking ? <><b>Cooking · {b.qty} {unit}{b.qty - b.left >= 0.5 && <span className="stsold"> · {Math.round(b.qty - b.left)} sold</span>}</b><div className="stbar"><i style={{ width: (100 * (now - b.drop)) / (b.cooked - b.drop) + '%' }} /></div><div className="row" style={{ justifyContent: 'space-between' }}><span className="sttime">done in {mmss(b.cooked - now)}</span><button onClick={() => record(kind, 'ready', 0, b.id)}>Cooked</button></div></>
+                    : waiting ? <><b>Done! {b.qty} {unit} to the warmer{b.qty - b.left >= 0.5 && <span className="stsold"> · {Math.round(b.qty - b.left)} sold</span>}</b><button className="primary" onClick={() => record(kind, 'ready', 0, b.id)}>Cooked</button></>
                     : <><b>{Math.round(b.left)} of {b.qty} {unit} <span className="muted small">· {soldP}% sold{b.auto ? ' · not confirmed' : ''}{b.counted ? ' · counted' : ''}</span></b>
                       <div className="stbar"><i style={{ width: Math.max(0, Math.min(1, life)) * 100 + '%' }} /></div><span className="sttime">expires in {mmss(b.exp - now)}</span></>}
                 </div>

@@ -1382,3 +1382,4 @@ th .tipbox { font-weight: 500; }
 .ttline b { font-size: 18px; }
 .ttline .plgoal { font-size: 10px; }
 .ttline { flex-wrap: wrap; row-gap: 0; }
+.stsold { color: #c92a2a; font-weight: 800; }
