@@ -414,6 +414,9 @@ Deno.serve(async (req) => {
       const bd = day.replaceAll("-", "");
       const { data: stores } = await admin.from("stores").select("code,toast_guid").not("toast_guid", "is", null);
       const out: any[] = [];
+      // Speed of Service goal times (scorecard): orders ready within them count toward the % on the store home
+      const { data: sp } = await admin.from("eval_aspects").select("target,target2").eq("kind", "speed").eq("active", true).limit(1).maybeSingle();
+      const g1 = Number(sp?.target ?? 480), g2 = Number(sp?.target2 ?? sp?.target ?? 420);
       for (const s of stores || []) {
         const row: any = { store_code: s.code, business_date: day, updated_at: now.toISOString(), note: null };
         try {
@@ -426,6 +429,8 @@ Deno.serve(async (req) => {
           const tk = ticketsFromOrders(orders, din, s.code, day), dt = tk.filter((x) => /drive/i.test(x.dining_option || ""));
           const avg = (l: any[]) => l.length ? Math.round(l.reduce((a, x) => a + x.seconds, 0) / l.length) : null;
           row.tt_n = tk.length; row.tt_avg = avg(tk); row.tt_dt_n = dt.length; row.tt_dt_avg = avg(dt);
+          row.tt_in = tk.filter((x) => x.seconds <= g1).length; row.tt_dt_in = dt.filter((x) => x.seconds <= g2).length;
+          row.tt_last5 = avg([...tk].sort((x, y) => Date.parse(y.ready_at) - Date.parse(x.ready_at)).slice(0, 5));
           const r = await tget(token, `/labor/v1/timeEntries?businessDate=${bd}`, s.toast_guid);
           if (r.status !== 200) throw new Error("labor: " + why(r.status));
           let hours = 0, cost = 0, inNow = 0;

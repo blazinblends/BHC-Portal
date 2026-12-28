@@ -131,12 +131,18 @@ function StoreKpis({ me }) {
         </div>
         <div className="plstat ttstat">
           <span>Ticket time <span className="tag kpilive">Live</span></span>
-          {[['All orders', k.tt_avg, k.tt_goal], ['Drive-thru', k.tt_dt_avg, k.tt_dt_goal]].map(([lbl, v, g]) => (
+          {[['All orders', k.tt_avg], ['Drive-thru', k.tt_dt_avg], ['Last 5', k.tt_last5]].map(([lbl, v]) => (
+            <div className="ttline" key={lbl}><i>{lbl}</i><b>{fresh && v != null ? mmss(v) : '—'}</b></div>))}
+          <small>{!fresh || !k.tt_n ? 'No finished orders yet today' : `Average today · ${k.tt_n} orders${k.tt_dt_n ? ` · ${k.tt_dt_n} drive-thru` : ''}`}</small>
+        </div>
+        <div className="plstat ttstat">
+          <span>Speed goal <span className="tag kpilive">Live</span></span>
+          {[['All orders', k.tt_pct, k.tt_goal_pct, k.tt_goal], ['Drive-thru', k.tt_dt_pct, k.tt_dt_goal_pct, k.tt_dt_goal]].map(([lbl, v, gp, g]) => (
             <div className="ttline" key={lbl}>
-              <i>{lbl}</i><b>{fresh && v != null ? mmss(v) : '—'}</b>
-              {g != null && <em className={'plgoal' + (fresh && v != null ? (v <= g ? ' ok' : ' no') : '')}>Goal {mmss(g)}</em>}
+              <i>{lbl}</i><b>{fresh && v != null ? v + '%' : '—'}</b>
+              {gp != null && g != null && <em className={'plgoal' + (fresh && v != null ? (v >= gp ? ' ok' : ' no') : '')}>Goal {+gp}% · {mmss(g)}</em>}
             </div>))}
-          <small>{!fresh || !k.tt_n ? 'No finished orders yet today' : `Today · ${k.tt_n} orders${k.tt_dt_n ? ` · ${k.tt_dt_n} drive-thru` : ''}`}</small>
+          <small>{!fresh || !k.tt_n ? 'No finished orders yet today' : 'Orders ready within the goal time, today'}</small>
         </div>
       </div>
     </div>)
