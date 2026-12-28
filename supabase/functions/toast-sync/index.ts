@@ -325,14 +325,18 @@ Deno.serve(async (req) => {
       const { data: k } = await admin0.from("cron_keys").select("name").eq("key", cronKey).maybeSingle();
       cron = !!k;
     }
+    const body = await req.json().catch(() => ({}));
+    const { action, date, store } = body;
     if (!cron) {
       const asUser = createClient(url, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: req.headers.get("Authorization") || "" } } });
       const { data: master } = await asUser.rpc("is_master");
-      if (master !== true) return json({ error: "Only the master account can use the Toast connection." }, 403);
+      if (master !== true) {
+        // a store whose Fry Station is on: its own store account may read its own orders of today (action "live")
+        const { data: ok } = action === "live" && store ? await asUser.rpc("fry_can_station", { p_store: store }) : { data: false };
+        if (ok !== true) return json({ error: "Only the master account can use the Toast connection." }, 403);
+      }
     }
     if (!Deno.env.get("TOAST_CLIENT_ID") || !Deno.env.get("TOAST_CLIENT_SECRET")) return json({ error: "The Toast secrets are not set in Supabase (TOAST_CLIENT_ID, TOAST_CLIENT_SECRET)." }, 400);
-    const body = await req.json().catch(() => ({}));
-    const { action, date, store } = body;
     if (cron && !["catchup", "orders_backfill", "orders_history", "today", "price_check"].includes(action)) return json({ error: "Not allowed." }, 403);
     if (action === "orders_history") {
       // one store's orders, order by order, for a range of past days (newest first); a few days per call

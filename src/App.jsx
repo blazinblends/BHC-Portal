@@ -40,6 +40,7 @@ export default function App() {
   const [err, setErr] = useState('')
   const [ws, setWs] = useState(null)
   const [menu, setMenu] = useState(false)
+  const [fryMine, setFryMine] = useState(null)   // the store whose Fry Station this account may open
   // opened from the reset-password e-mail: ask for the new password first
   const [recovery, setRecovery] = useState(() => /type=recovery/.test(location.hash))
   const hash = useHash()
@@ -62,7 +63,7 @@ export default function App() {
         if (!data || !data.active) { setErr('This account is not active in the BHC Portal.'); return }
         // the master account is Admin in every module
         setMe(data.is_ws_admin ? { ...data, is_admin: true } : data)
-        await Promise.all([reloadRef(), reloadWs()])
+        await Promise.all([reloadRef(), reloadWs(), sb.rpc('fry_station_mine').then(({ data }) => setFryMine(data || null))])
       } catch (e) { setErr(e.message) }
     })()
   }, [session, reloadRef])
@@ -92,7 +93,7 @@ export default function App() {
     : page === 'stores' && me.is_ws_admin ? 'stores'
     : page === 'integrations' && me.is_ws_admin ? 'integrations'
     : page === 'toastlab' && me.is_ws_admin ? 'toastlab'
-    : page === 'fryplanner' && me.is_ws_admin ? 'fryplanner'
+    : page === 'fryplanner' && (me.is_ws_admin || fryMine) ? 'fryplanner'
     : page === 'eval' && ws.mine.includes('evaluations') ? 'evaluations'
     : page === 'inv' && ws.mine.includes('inventory') ? 'inventory'
     : page === 'fin' && ws.mine.includes('finances') ? 'finances'
@@ -136,12 +137,12 @@ export default function App() {
       <Shell me={me} ws={ws} current={view === 'home' ? 'home' : view} onPassword={changePassword}>
       <HelpHost view={view} />
       <ErrorBoundary k={hash}>
-      {view === 'home' && <main><Desktop me={me} ws={ws} /></main>}
+      {view === 'home' && <main><Desktop me={me} ws={ws} fryMine={fryMine} /></main>}
       {view === 'workspace' && <main><Access ws={ws} reloadWs={reloadWs} ref_={ref} reloadRef={reloadRef} /></main>}
       {view === 'stores' && <main><Stores ref_={ref} reloadRef={reloadRef} /></main>}
       {view === 'integrations' && <main><Integrations ref_={ref} reloadRef={reloadRef} /></main>}
       {view === 'toastlab' && <main><ToastLab ref_={ref} /></main>}
-      {view === 'fryplanner' && <FryPlanner ref_={ref} reloadRef={reloadRef} route={hash.split('/').slice(1)} />}
+      {view === 'fryplanner' && <FryPlanner ref_={ref} reloadRef={reloadRef} route={hash.split('/').slice(1)} storeOnly={me.is_ws_admin ? null : fryMine} />}
       {view === 'evaluations' && <Evaluations me={me} ref_={ref} route={hash.split('/').slice(1)} />}
       {view === 'inventory' && <Inventory me={me} ref_={ref} route={hash.split('/').slice(1)} />}
       {view === 'finances' && <Finances me={me} ref_={ref} route={hash.split('/').slice(1)} />}

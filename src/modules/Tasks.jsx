@@ -227,7 +227,7 @@ function DefForm({ form, setForm, can, roles, stores, reload }) {
 }
 
 // a dropdown with check boxes and a search box. value null: the special first choice ("Everyone…", "All stores", "Not about a store")
-function MultiPick({ label, all, value, onAll, items, toggle, allMeansEvery, empty, note }) {
+export function MultiPick({ label, all, value, onAll, items, toggle, allMeansEvery, empty, note }) {
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   useEffect(() => { if (!open) return; const close = () => setOpen(false); document.addEventListener('click', close); return () => document.removeEventListener('click', close) }, [open])

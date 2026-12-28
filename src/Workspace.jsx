@@ -175,7 +175,7 @@ function MyTasksCard() {
     </div>)
 }
 
-export function Desktop({ me, ws }) {
+export function Desktop({ me, ws, fryMine = null }) {
   const mods = ws.modules.filter((m) => ws.mine.includes(m.key))
   return (
     <section className="desktop">
@@ -197,6 +197,12 @@ export function Desktop({ me, ws }) {
             <span className="tileicon"><Icon name="refresh" size={38} /></span>
             <span className="tilename">Toast Lab <span className="tag beta">Test</span></span>
             <span className="tiledesc">Ticket times from Toast, by store and by hour. Only you can see this while we build it.</span>
+          </a>)}
+        {!me.is_ws_admin && fryMine && (
+          <a className="tile" href="#fryplanner/station">
+            <span className="tileicon"><Icon name="clipboard" size={38} /></span>
+            <span className="tilename">Fry Station</span>
+            <span className="tiledesc">When to drop chicken and how much, from today's Toast orders.</span>
           </a>)}
         {me.is_ws_admin && (
           <a className="tile labtile" href="#fryplanner">
