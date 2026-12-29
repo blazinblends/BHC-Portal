@@ -212,15 +212,19 @@ async function readMessage(admin: any, tok: string, ib: any, ctx: any, id: strin
       const x = invs[i] || {};
       const v = vendorBy(ctx, em, x.vendor, fromName, subject) || vendor0;
       const invNo = x.invoice_no ? String(x.invoice_no).trim().slice(0, 60) : null;
-      let dup: number | null = null, dupExp: number | null = null;
+      let dup: number | null = null, dupExp: number | null = null, same = false;
       if (invNo && v) {
         const { data: d1 } = await admin.from("fin_invoices").select("id").eq("vendor_id", v.id).eq("invoice_no", invNo).neq("status", "discarded").limit(1);
         dup = d1?.[0]?.id ?? null;
-        const { data: d2 } = await admin.from("fin_expenses").select("id").eq("vendor", v.name).eq("invoice_no", invNo).limit(1);
+        const { data: d2 } = await admin.from("fin_expenses").select("id,amount").eq("vendor", v.name).eq("invoice_no", invNo).order("id");
         dupExp = d2?.[0]?.id ?? null;
+        // already in the expenses with the same total (an invoice split by category counts as its sum): nothing to review
+        const sum = (d2 || []).reduce((a: number, e: any) => a + Number(e.amount), 0);
+        same = dupExp != null && typeof x.total === "number" && Math.abs(sum - x.total) <= 0.02;
       }
       const okDate = (s: any) => (typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null);
-      const row = { ...base, att_name: i ? `${f.filename}#${i + 1}` : f.filename, file_path: path, mime, status: "review",
+      const row = { ...base, att_name: i ? `${f.filename}#${i + 1}` : f.filename, file_path: path, mime, status: same ? "approved" : "review",
+        ...(same ? { expense_id: dupExp, decided_by: "auto: already recorded", decided_at: new Date().toISOString() } : {}),
         kind: KINDS.includes(x.kind) ? x.kind : "invoice", vendor_id: v?.id ?? null, vendor_guess: x.vendor ? String(x.vendor).slice(0, 120) : null,
         invoice_no: invNo, invoice_date: okDate(x.invoice_date), due_date: okDate(x.due_date),
         total: typeof x.total === "number" ? Math.round(x.total * 100) / 100 : null,
