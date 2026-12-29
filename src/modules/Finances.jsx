@@ -12,6 +12,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from '../Icon.jsx'
 import { sb, check } from '../lib.js'
+import { MultiPick } from './Tasks.jsx'
 import { money, loadCosts, packCost } from '../cost.js'
 
 const TZ = 'America/Chicago'
@@ -1476,6 +1477,9 @@ function InvoiceReview({ stores, storeName, reload, canEdit }) {
   const [vendors, setVendors] = useState([])
   const [open, setOpen] = useState(null)
   const [show, setShow] = useState('all')
+  const [q, setQ] = useState('')
+  const [fVen, setFVen] = useState(null), [fSto, setFSto] = useState(null), [fKind, setFKind] = useState(null)
+  const [dFrom, setDFrom] = useState(''), [dTo, setDTo] = useState('')
   const [sel, setSel] = useState(() => new Set())
   const [busy, setBusy] = useState('')
   const dirty = React.useRef(false)
@@ -1488,7 +1492,18 @@ function InvoiceReview({ stores, storeName, reload, canEdit }) {
   if (!canEdit) return null
   const vname = (r) => vendors.find((v) => v.id === r.vendor_id)?.name
   const dup = (r) => !!(r.duplicate_of || r.dup_expense_id)
-  const list = (rows || []).filter((r) => show === 'all' || (show === 'new' ? !dup(r) : dup(r)))
+  const vkey = (r) => vname(r) || r.vendor_guess || r.from_name || '—'
+  // search: anything on the invoice or the e-mail — vendor, invoice #, store, amount, note, subject, products
+  const hay = (r) => [vkey(r), r.from_name, r.from_email, r.subject, r.invoice_no, r.summary, r.store_code, r.store_code && storeName(r.store_code), KIND_NAMES[r.kind],
+    r.total != null && String(r.total), r.total != null && money(r.total), r.invoice_date, ...(Array.isArray(r.lines) ? r.lines.map((l) => `${l.item || ''} ${l.amount ?? ''}`) : [])].filter(Boolean).join(' ').toLowerCase()
+  const words = q.toLowerCase().replace(/[$,]/g, ' ').split(/\s+/).filter(Boolean)
+  const list = (rows || []).filter((r) => (show === 'all' || (show === 'new' ? !dup(r) : dup(r)))
+    && (!fVen || fVen.includes(vkey(r))) && (!fSto || fSto.includes(r.store_code || '—')) && (!fKind || fKind.includes(r.kind))
+    && (!dFrom || dayCT(r.received_at) >= dFrom) && (!dTo || dayCT(r.received_at) <= dTo)
+    && (!words.length || (() => { const h = hay(r).replace(/[$,]/g, ''); return words.every((w) => h.includes(w)) })()))
+  const opts = (f) => [...new Set((rows || []).map(f))].sort()
+  const pick = (cur, set) => (k) => { const v = cur || []; const nv = v.includes(k) ? v.filter((x) => x !== k) : [...v, k]; set(nv.length ? nv : null); setSel(new Set()) }
+  const filtered = !!(q || fVen || fSto || fKind || dFrom || dTo)
   // handled: off the list, the next one opens; the report data is refreshed when you leave the tab
   function done(r, changedVendors) {
     dirty.current = true
@@ -1539,8 +1554,19 @@ function InvoiceReview({ stores, storeName, reload, canEdit }) {
       <select value={show} onChange={(e) => { setShow(e.target.value); setSel(new Set()) }} aria-label="Show">
         <option value="all">All ({rows?.length ?? 0})</option><option value="new">Not recorded yet ({(rows?.length ?? 0) - nDup})</option><option value="dup">Maybe repeated ({nDup})</option></select></div>
     <p className="muted small">Invoices that came to the invoice mailboxes. Tap one to check it against the file: Approve records it as an expense, Discard leaves it out. The next one opens by itself.</p>
+    {rows?.length > 0 && <div className="ofilters fininvfilters">
+      <input className="finsearch" type="search" value={q} onChange={(e) => { setQ(e.target.value); setSel(new Set()) }} placeholder="Search vendor, invoice #, amount, product…" aria-label="Search invoices" />
+      <div className="fininvpicks">
+        <MultiPick label="vendors" all="All vendors" value={fVen} onAll={() => setFVen(null)} items={opts(vkey).map((k) => ({ key: k, text: k }))} toggle={pick(fVen, setFVen)} />
+        <MultiPick label="stores" all="All stores" value={fSto} onAll={() => setFSto(null)} items={opts((r) => r.store_code || '—').map((k) => ({ key: k, text: k === '—' ? 'No store' : storeName(k) }))} toggle={pick(fSto, setFSto)} />
+        <MultiPick label="types" all="All types" value={fKind} onAll={() => setFKind(null)} items={opts((r) => r.kind).map((k) => ({ key: k, text: KIND_NAMES[k] || k }))} toggle={pick(fKind, setFKind)} />
+        <label className="fininvdate">Received from<input type="date" value={dFrom} max={dTo || undefined} onChange={(e) => setDFrom(e.target.value)} /></label>
+        <label className="fininvdate">to<input type="date" value={dTo} min={dFrom || undefined} onChange={(e) => setDTo(e.target.value)} /></label>
+        {filtered && <button className="small" onClick={() => { setQ(''); setFVen(null); setFSto(null); setFKind(null); setDFrom(''); setDTo(''); setSel(new Set()) }}>Clear filters</button>}
+      </div>
+    </div>}
     {rows == null && <p className="muted">Loading…</p>}
-    {rows && !list.length && <p className="muted">Nothing to review{show !== 'all' ? ' with this filter' : ''}. New invoices come in every 15 minutes.</p>}
+    {rows && !list.length && <p className="muted">{rows.length ? 'No invoice matches these filters.' : 'Nothing to review. New invoices come in every 15 minutes.'}</p>}
     {list.length > 0 && <div className="fininvbulk">
       <span className="muted small">{picked.length ? `${picked.length} selected` : 'Check the boxes to handle several at once'}</span>
       {picked.length > 0 && <><button className="small" onClick={approveSel} disabled={!!busy}>{busy === 'approve' ? 'Approving…' : 'Approve selected'}</button>

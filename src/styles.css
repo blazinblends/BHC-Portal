@@ -1424,3 +1424,9 @@ th .tipbox { font-weight: 500; }
   .fininvchk { grid-area: chk; }
   .fininvlist .finxhead { display: flex; }
 }
+.fininvfilters { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 4px; }
+.fininvfilters .finsearch { width: 100%; box-sizing: border-box; }
+.fininvpicks { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.fininvpicks .finpick { padding: 0; }
+.fininvdate { display: flex; flex-direction: column; font-size: 12px; font-weight: 700; color: #555; }
+.fininvdate input { margin-top: 2px; }
