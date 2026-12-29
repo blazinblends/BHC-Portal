@@ -1476,7 +1476,7 @@ function InvoiceReview({ stores, storeName, reload, canEdit }) {
   const [rows, setRows] = useState(null)
   const [vendors, setVendors] = useState([])
   const [open, setOpen] = useState(null)
-  const [show, setShow] = useState('all')
+  const [fStat, setFStat] = useState(null)
   const [q, setQ] = useState('')
   const [fVen, setFVen] = useState(null), [fSto, setFSto] = useState(null), [fKind, setFKind] = useState(null)
   const [dFrom, setDFrom] = useState(''), [dTo, setDTo] = useState('')
@@ -1497,13 +1497,13 @@ function InvoiceReview({ stores, storeName, reload, canEdit }) {
   const hay = (r) => [vkey(r), r.from_name, r.from_email, r.subject, r.invoice_no, r.summary, r.store_code, r.store_code && storeName(r.store_code), KIND_NAMES[r.kind],
     r.total != null && String(r.total), r.total != null && money(r.total), r.invoice_date, ...(Array.isArray(r.lines) ? r.lines.map((l) => `${l.item || ''} ${l.amount ?? ''}`) : [])].filter(Boolean).join(' ').toLowerCase()
   const words = q.toLowerCase().replace(/[$,]/g, ' ').split(/\s+/).filter(Boolean)
-  const list = (rows || []).filter((r) => (show === 'all' || (show === 'new' ? !dup(r) : dup(r)))
+  const list = (rows || []).filter((r) => (!fStat || fStat.includes(dup(r) ? 'dup' : 'new'))
     && (!fVen || fVen.includes(vkey(r))) && (!fSto || fSto.includes(r.store_code || '—')) && (!fKind || fKind.includes(r.kind))
     && (!dFrom || dayCT(r.received_at) >= dFrom) && (!dTo || dayCT(r.received_at) <= dTo)
     && (!words.length || (() => { const h = hay(r).replace(/[$,]/g, ''); return words.every((w) => h.includes(w)) })()))
   const opts = (f) => [...new Set((rows || []).map(f))].sort()
   const pick = (cur, set) => (k) => { const v = cur || []; const nv = v.includes(k) ? v.filter((x) => x !== k) : [...v, k]; set(nv.length ? nv : null); setSel(new Set()) }
-  const filtered = !!(q || fVen || fSto || fKind || dFrom || dTo)
+  const filtered = !!(q || fStat || fVen || fSto || fKind || dFrom || dTo)
   // handled: off the list, the next one opens; the report data is refreshed when you leave the tab
   function done(r, changedVendors) {
     dirty.current = true
@@ -1525,7 +1525,7 @@ function InvoiceReview({ stores, storeName, reload, canEdit }) {
     const ok = picked.filter((r) => (vname(r) || r.vendor_guess) && r.total != null)
     const skip = picked.length - ok.length, nd = ok.filter(dup).length, ne = ok.filter((r) => r.kind === 'estimate').length
     if (!ok.length) return ask.alert('None of these can be approved as they are: open each one and fill in the vendor and the amount.')
-    const warn = [nd && `${nd} may be repeated: approving ${nd === 1 ? 'it' : 'them'} records ${nd === 1 ? 'it' : 'them'} twice (use “Already recorded” for those)`, ne && `${ne} ${ne === 1 ? 'is an estimate' : 'are estimates'}, not bills`, skip && `${skip} without vendor or amount will stay on the list`].filter(Boolean)
+    const warn = [nd && `${nd} ${nd === 1 ? 'has its' : 'have their'} invoice # already in the expenses with a different total: check ${nd === 1 ? 'it' : 'them'} first, or approving records ${nd === 1 ? 'it' : 'them'} twice`, ne && `${ne} ${ne === 1 ? 'is an estimate' : 'are estimates'}, not bills`, skip && `${skip} without vendor or amount will stay on the list`].filter(Boolean)
     if (!(await ask.confirm(`Approve ${ok.length} invoice${ok.length === 1 ? '' : 's'} as expenses, with the vendor, store, category, date and amount read from each?${warn.length ? '\n\n' + warn.join('.\n') + '.' : ''}`))) return
     setBusy('approve'); const done = []
     for (const r of ok) {
@@ -1537,7 +1537,7 @@ function InvoiceReview({ stores, storeName, reload, canEdit }) {
   }
   async function recordedSel() {
     const ok = picked.filter((r) => r.dup_expense_id)
-    if (!ok.length) return ask.alert('None of these is in the expenses yet. “Already recorded” is for the ones marked Repeated? that are already in the expenses.')
+    if (!ok.length) return ask.alert('None of these is in the expenses yet. “Already recorded” is for the ones marked Check total, whose invoice # is already in the expenses.')
     if (!(await ask.confirm(`Mark ${ok.length} as already recorded? Each one is linked to the expense that is already there (its file stays with it). Nothing new is added.${picked.length > ok.length ? `\n\n${picked.length - ok.length} not in the expenses stay on the list.` : ''}`))) return
     setBusy('rec'); const done = []
     for (const r of ok) { const { error } = await sb.from('fin_invoices').update({ status: 'approved', expense_id: r.dup_expense_id, decided_at: now() }).eq('id', r.id); if (!error) done.push(r.id) }
@@ -1550,19 +1550,18 @@ function InvoiceReview({ stores, storeName, reload, canEdit }) {
     setBusy(''); if (error) return ask.alert(error.message); finish(picked.map((r) => r.id))
   }
   return (<section>
-    <div className="fintopbar"><h2 className="finh2" style={{ margin: 0 }}>Invoices to Review</h2>
-      <select value={show} onChange={(e) => { setShow(e.target.value); setSel(new Set()) }} aria-label="Show">
-        <option value="all">All ({rows?.length ?? 0})</option><option value="new">Not recorded yet ({(rows?.length ?? 0) - nDup})</option><option value="dup">Maybe repeated ({nDup})</option></select></div>
+    <div className="fintopbar"><h2 className="finh2" style={{ margin: 0 }}>Invoices to Review</h2></div>
     <p className="muted small">Invoices that came to the invoice mailboxes. Tap one to check it against the file: Approve records it as an expense, Discard leaves it out. The next one opens by itself.</p>
     {rows?.length > 0 && <div className="ofilters fininvfilters">
       <input className="finsearch" type="search" value={q} onChange={(e) => { setQ(e.target.value); setSel(new Set()) }} placeholder="Search vendor, invoice #, amount, product…" aria-label="Search invoices" />
       <div className="fininvpicks">
+        <MultiPick label="statuses" all="All statuses" value={fStat} onAll={() => setFStat(null)} items={[{ key: 'new', text: `New (${(rows || []).length - nDup})` }, { key: 'dup', text: `Same # recorded, different total (${nDup})` }]} toggle={pick(fStat, setFStat)} />
         <MultiPick label="vendors" all="All vendors" value={fVen} onAll={() => setFVen(null)} items={opts(vkey).map((k) => ({ key: k, text: k }))} toggle={pick(fVen, setFVen)} />
         <MultiPick label="stores" all="All stores" value={fSto} onAll={() => setFSto(null)} items={opts((r) => r.store_code || '—').map((k) => ({ key: k, text: k === '—' ? 'No store' : storeName(k) }))} toggle={pick(fSto, setFSto)} />
         <MultiPick label="types" all="All types" value={fKind} onAll={() => setFKind(null)} items={opts((r) => r.kind).map((k) => ({ key: k, text: KIND_NAMES[k] || k }))} toggle={pick(fKind, setFKind)} />
         <label className="fininvdate">Received from<input type="date" value={dFrom} max={dTo || undefined} onChange={(e) => setDFrom(e.target.value)} /></label>
         <label className="fininvdate">to<input type="date" value={dTo} min={dFrom || undefined} onChange={(e) => setDTo(e.target.value)} /></label>
-        {filtered && <button className="small" onClick={() => { setQ(''); setFVen(null); setFSto(null); setFKind(null); setDFrom(''); setDTo(''); setSel(new Set()) }}>Clear filters</button>}
+        {filtered && <button className="small" onClick={() => { setQ(''); setFStat(null); setFVen(null); setFSto(null); setFKind(null); setDFrom(''); setDTo(''); setSel(new Set()) }}>Clear filters</button>}
       </div>
     </div>}
     {rows == null && <p className="muted">Loading…</p>}
@@ -1580,7 +1579,7 @@ function InvoiceReview({ stores, storeName, reload, canEdit }) {
           <span className="fininvchk" onClick={(ev) => ev.stopPropagation()}><input type="checkbox" aria-label="Select" checked={sel.has(r.id)} onChange={() => flip(r.id)} /></span>
           <span className="finxdate">{drow(dayCT(r.received_at))}</span>
           <span className="finxven"><b>{vname(r) || r.vendor_guess || r.from_name}</b>{r.invoice_no && <small> · #{r.invoice_no}</small>}
-            {!r.vendor_id && <span className="spill warn fininvpill">New vendor</span>}{dup(r) && <span className="spill bad fininvpill">Repeated?</span>}</span>
+            {!r.vendor_id && <span className="spill warn fininvpill">New vendor</span>}{dup(r) && <span className="spill bad fininvpill">Check total</span>}</span>
           <span className="finxstore">{r.store_code ? storeName(r.store_code) : '—'}</span>
           <span className="finxcat">{r.read_error ? 'Could not read' : KIND_NAMES[r.kind]}</span>
           <span className="finxamt">{r.total != null ? money(r.total) : '—'}</span>
@@ -1650,7 +1649,7 @@ function InvoiceDetail({ inv, vendors, stores, storeName, vname, onClose, onDone
         </div>
         <div className="fininvside">
           {inv.read_error && <p className="notice small">The file could not be read by itself ({inv.read_error}). Fill in the details from the file.</p>}
-          {inv.dup_expense_id && <p className="notice small">This invoice # is already in the expenses for this vendor. It may be repeated.</p>}
+          {inv.dup_expense_id && <p className="notice small">This invoice # is already in the expenses for this vendor, with a different total. Check the amount: it may be a corrected invoice, or the same one twice.</p>}
           {!inv.dup_expense_id && inv.duplicate_of && <p className="notice small">The same invoice came in another e-mail too. It may be repeated.</p>}
           {!inv.vendor_id && <p className="notice small">New vendor: <b>{inv.from_name}</b> ({inv.from_email}). Add it so its invoices come in with the vendor set, or mark it as not a vendor so its mail is skipped.</p>}
           <div className="finform">
