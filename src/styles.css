@@ -1415,3 +1415,12 @@ th .tipbox { font-weight: 500; }
 .plcardhead button.small { color: var(--red) !important; }
 .fintabbadge { margin-left: 6px; vertical-align: 1px; }
 .finxrow.on { background: #fff6e0; }
+.fininvlist .finxrow { grid-template-columns: 22px 82px minmax(0, 2fr) minmax(0, 1.2fr) minmax(0, 1.2fr) 100px; }
+.fininvchk { display: flex; align-items: center; } .fininvchk input, .fininvlist .finxhead input { width: 17px; height: 17px; margin: 0; }
+.fininvbulk { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0 8px; min-height: 30px; }
+.fininvbulk .muted { margin-right: auto; }
+@media (max-width: 700px) {
+  .fininvlist .finxrow { grid-template-columns: 22px auto minmax(0, 1fr) auto; grid-template-areas: 'chk ven ven amt' 'chk date store cat'; }
+  .fininvchk { grid-area: chk; }
+  .fininvlist .finxhead { display: flex; }
+}

@@ -1476,6 +1476,8 @@ function InvoiceReview({ stores, storeName, reload, canEdit }) {
   const [vendors, setVendors] = useState([])
   const [open, setOpen] = useState(null)
   const [show, setShow] = useState('all')
+  const [sel, setSel] = useState(() => new Set())
+  const [busy, setBusy] = useState('')
   const dirty = React.useRef(false)
   const load = async () => {
     const [a, b] = await Promise.all([sb.from('fin_invoices').select('*').eq('status', 'review').order('received_at', { ascending: false }).limit(500),
@@ -1498,17 +1500,58 @@ function InvoiceReview({ stores, storeName, reload, canEdit }) {
     if (changedVendors) load()
   }
   const nDup = (rows || []).filter(dup).length
+  const picked = list.filter((r) => sel.has(r.id))
+  const allOn = list.length > 0 && picked.length === list.length
+  const flip = (id) => setSel((s0) => { const s1 = new Set(s0); s1.has(id) ? s1.delete(id) : s1.add(id); return s1 })
+  const finish = (ids) => { dirty.current = true; setRows((rs) => rs.filter((x) => !ids.includes(x.id))); setSel(new Set()); setOpen(null); dispatchEvent(new Event('fininv')) }
+  const now = () => new Date().toISOString()
+  // several at once: Approve (each with what was read from it), Already recorded (link to the expense that exists), Discard
+  async function approveSel() {
+    const ok = picked.filter((r) => (vname(r) || r.vendor_guess) && r.total != null)
+    const skip = picked.length - ok.length, nd = ok.filter(dup).length, ne = ok.filter((r) => r.kind === 'estimate').length
+    if (!ok.length) return ask.alert('None of these can be approved as they are: open each one and fill in the vendor and the amount.')
+    const warn = [nd && `${nd} may be repeated: approving ${nd === 1 ? 'it' : 'them'} records ${nd === 1 ? 'it' : 'them'} twice (use “Already recorded” for those)`, ne && `${ne} ${ne === 1 ? 'is an estimate' : 'are estimates'}, not bills`, skip && `${skip} without vendor or amount will stay on the list`].filter(Boolean)
+    if (!(await ask.confirm(`Approve ${ok.length} invoice${ok.length === 1 ? '' : 's'} as expenses, with the vendor, store, category, date and amount read from each?${warn.length ? '\n\n' + warn.join('.\n') + '.' : ''}`))) return
+    setBusy('approve'); const done = []
+    for (const r of ok) {
+      const { error } = await sb.rpc('fin_invoice_approve', { p_id: r.id, p_vendor: vname(r) || r.vendor_guess, p_store: r.store_code || null, p_corporate: false,
+        p_category: r.category || vendors.find((v) => v.id === r.vendor_id)?.category || 'other', p_amount: Number(r.total), p_invoice_no: r.invoice_no || '', p_date: r.invoice_date || dayCT(r.received_at), p_note: r.summary || '' })
+      if (!error) done.push(r.id)
+    }
+    setBusy(''); finish(done); if (done.length < ok.length) ask.alert(`${ok.length - done.length} could not be approved; they stay on the list.`)
+  }
+  async function recordedSel() {
+    const ok = picked.filter((r) => r.dup_expense_id)
+    if (!ok.length) return ask.alert('None of these is in the expenses yet. “Already recorded” is for the ones marked Repeated? that are already in the expenses.')
+    if (!(await ask.confirm(`Mark ${ok.length} as already recorded? Each one is linked to the expense that is already there (its file stays with it). Nothing new is added.${picked.length > ok.length ? `\n\n${picked.length - ok.length} not in the expenses stay on the list.` : ''}`))) return
+    setBusy('rec'); const done = []
+    for (const r of ok) { const { error } = await sb.from('fin_invoices').update({ status: 'approved', expense_id: r.dup_expense_id, decided_at: now() }).eq('id', r.id); if (!error) done.push(r.id) }
+    setBusy(''); finish(done)
+  }
+  async function discardSel() {
+    if (!(await ask.confirm(`Discard ${picked.length} invoice${picked.length === 1 ? '' : 's'}? They will not be recorded as expenses.`))) return
+    setBusy('disc')
+    const { error } = await sb.from('fin_invoices').update({ status: 'discarded', decided_at: now() }).in('id', picked.map((r) => r.id))
+    setBusy(''); if (error) return ask.alert(error.message); finish(picked.map((r) => r.id))
+  }
   return (<section>
     <div className="fintopbar"><h2 className="finh2" style={{ margin: 0 }}>Invoices to Review</h2>
-      <select value={show} onChange={(e) => setShow(e.target.value)} aria-label="Show">
+      <select value={show} onChange={(e) => { setShow(e.target.value); setSel(new Set()) }} aria-label="Show">
         <option value="all">All ({rows?.length ?? 0})</option><option value="new">Not recorded yet ({(rows?.length ?? 0) - nDup})</option><option value="dup">Maybe repeated ({nDup})</option></select></div>
     <p className="muted small">Invoices that came to the invoice mailboxes. Tap one to check it against the file: Approve records it as an expense, Discard leaves it out. The next one opens by itself.</p>
     {rows == null && <p className="muted">Loading…</p>}
     {rows && !list.length && <p className="muted">Nothing to review{show !== 'all' ? ' with this filter' : ''}. New invoices come in every 15 minutes.</p>}
-    {list.length > 0 && <div className="finxlist">
-      <div className="finxrow finxhead"><span>Received</span><span>Vendor</span><span>Store</span><span>Type</span><span className="finxamt">Total</span></div>
+    {list.length > 0 && <div className="fininvbulk">
+      <span className="muted small">{picked.length ? `${picked.length} selected` : 'Check the boxes to handle several at once'}</span>
+      {picked.length > 0 && <><button className="small" onClick={approveSel} disabled={!!busy}>{busy === 'approve' ? 'Approving…' : 'Approve selected'}</button>
+        <button className="small" onClick={recordedSel} disabled={!!busy}>{busy === 'rec' ? 'Saving…' : 'Already recorded'}</button>
+        <button className="small" onClick={discardSel} disabled={!!busy}>{busy === 'disc' ? 'Discarding…' : 'Discard selected'}</button></>}
+    </div>}
+    {list.length > 0 && <div className="finxlist fininvlist">
+      <div className="finxrow finxhead"><span><input type="checkbox" aria-label="Select all" checked={allOn} onChange={() => setSel(allOn ? new Set() : new Set(list.map((r) => r.id)))} /></span><span>Received</span><span>Vendor</span><span>Store</span><span>Type</span><span className="finxamt">Total</span></div>
       {list.map((r) => (
-        <div key={r.id} role="button" tabIndex={0} className={'finxrow' + (open?.id === r.id ? ' on' : '')} onClick={() => setOpen(r)} onKeyDown={(ev) => ev.key === 'Enter' && setOpen(r)}>
+        <div key={r.id} role="button" tabIndex={0} className={'finxrow' + (open?.id === r.id || sel.has(r.id) ? ' on' : '')} onClick={() => setOpen(r)} onKeyDown={(ev) => ev.key === 'Enter' && setOpen(r)}>
+          <span className="fininvchk" onClick={(ev) => ev.stopPropagation()}><input type="checkbox" aria-label="Select" checked={sel.has(r.id)} onChange={() => flip(r.id)} /></span>
           <span className="finxdate">{drow(dayCT(r.received_at))}</span>
           <span className="finxven"><b>{vname(r) || r.vendor_guess || r.from_name}</b>{r.invoice_no && <small> · #{r.invoice_no}</small>}
             {!r.vendor_id && <span className="spill warn fininvpill">New vendor</span>}{dup(r) && <span className="spill bad fininvpill">Repeated?</span>}</span>
