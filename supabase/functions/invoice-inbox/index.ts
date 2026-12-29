@@ -200,7 +200,12 @@ async function readMessage(admin: any, tok: string, ib: any, ctx: any, id: strin
     const path = `${ib.id}/${id}/${f.filename.replace(/[^\w.\- ]/g, "_")}`;
     await admin.storage.from("invoices").upload(path, bytes, { contentType: mime, upsert: true });
     let invs: any[] = [], err: string | null = null;
-    try { invs = await readFile(ctx, b64, mime, { from: fromRaw, subject, vendor: vendor0?.name }) } catch (e) { err = String((e as Error).message || e).slice(0, 300) }
+    try { invs = await readFile(ctx, b64, mime, { from: fromRaw, subject, vendor: vendor0?.name }) }
+    catch (e) {
+      // the key or the account is the problem, not the file: stop, save nothing, so this mail is read again next time
+      if ((e as any).fatal) throw e;
+      err = String((e as Error).message || e).slice(0, 300);
+    }
     if (!invs.length) invs = [{}];
     for (let i = 0; i < invs.length; i++) {
       const x = invs[i] || {};
@@ -253,7 +258,11 @@ Rules: total is the amount to pay (negative for a credit). An estimate or quote 
     body: JSON.stringify({ model: Deno.env.get("INVOICE_MODEL") || "claude-haiku-5-5", max_tokens: 8000, messages: [{ role: "user", content: [block, { type: "text", text: prompt }] }] }),
   });
   const d = await r.json();
-  if (!r.ok) throw new Error("Claude: " + (d?.error?.message || r.status));
+  if (!r.ok) {
+    const e: any = new Error("Claude: " + (d?.error?.message || r.status));
+    if ([401, 402, 403, 429, 529].includes(r.status) || /credit balance/i.test(d?.error?.message || "")) e.fatal = true;
+    throw e;
+  }
   const t = (d.content || []).map((c: any) => c.text || "").join("");
   const j = JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1));
   return Array.isArray(j.invoices) ? j.invoices : [];
