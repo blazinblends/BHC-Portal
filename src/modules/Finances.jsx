@@ -163,7 +163,11 @@ export default function Finances({ me, ref_, route }) {
   const [finRole, setFinRole] = useState(isMaster ? 'master' : null)
   useEffect(() => { if (!isMaster) sb.rpc('fin_role').then(({ data }) => setFinRole(data || 'viewer')) }, [isMaster])
   const canEdit = finRole === 'master' || finRole === 'admin'
-  const tabs = [['pl', 'P&L'], ['production', 'Production & Supply'], ['goals', 'Goals'], ['analytics', 'Analytics'], ...(isMaster ? [['settings', 'Settings', true]] : [])]
+  const tabs = [['pl', 'P&L'], ['production', 'Production & Supply'], ['goals', 'Goals'], ['analytics', 'Analytics'], ...(canEdit ? [['invoices', 'Invoices']] : []), ...(isMaster ? [['settings', 'Settings', true]] : [])]
+  // invoices waiting for review: the badge on the Invoices tab
+  const [toReview, setToReview] = useState(0)
+  const countReview = () => sb.from('fin_invoices').select('id', { count: 'exact', head: true }).eq('status', 'review').then(({ count }) => setToReview(count || 0))
+  useEffect(() => { if (!canEdit) return; countReview(); const t = setInterval(countReview, 120000); addEventListener('fininv', countReview); return () => { clearInterval(t); removeEventListener('fininv', countReview) } }, [canEdit])
   const SECTIONS = [['pl', 'P&L Report'], ['sales', 'Sales'], ['labor', 'Labor'], ['food', 'Food Cost'], ['expenses', 'Cost Summary']]
   const cur = [...tabs, ...SECTIONS].find((t) => t[0] === sub) ? sub : 'pl'
   const inPL = SECTIONS.some((t) => t[0] === cur)
@@ -213,12 +217,12 @@ export default function Finances({ me, ref_, route }) {
   return (
     <>
       <nav className="tabs">
-        {tabs.filter((t) => !t[2]).map(([k, l]) => <a key={k} href={'#fin/' + k} className={(k === 'pl' ? inPL : k === cur) ? 'on' : ''}>{l}</a>)}
+        {tabs.filter((t) => !t[2]).map(([k, l]) => <a key={k} href={'#fin/' + k} className={(k === 'pl' ? inPL : k === cur) ? 'on' : ''}>{l}{k === 'invoices' && toReview > 0 && <span className="taskbadge fintabbadge">{toReview}</span>}</a>)}
         <HelpTab />
         {isMaster && <a href="#fin/settings" className={'tabgear' + (cur === 'settings' ? ' on' : '')} aria-label="Finances settings" title="Settings"><Icon name="settings" size={20} /> <span>Settings</span></a>}
       </nav>
       <main className="fin">
-        {!ana && <div className="ofilters finfilter">
+        {!ana && cur !== 'invoices' && <div className="ofilters finfilter">
           {inPL && <div className="seg finsections">{SECTIONS.map(([k, l]) => <button key={k} className={cur === k ? 'on' : ''} onClick={() => { location.hash = '#fin/' + k }}>{l}</button>)}</div>}
           <div className="ofilterbar finperiodbar">
             <select value={preset} onChange={(e) => setPreset(e.target.value)} aria-label="Period">{PERIODS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
@@ -236,9 +240,10 @@ export default function Finances({ me, ref_, route }) {
           </div>}
           <div className="finrange"><b>{rangeLabel(from, to)}</b> · {store === 'all' ? 'All stores' : storeName(store)} <span className="muted">· compared with {rangeLabel(pFrom, pTo)}</span></div>
         </div>}
-        {err && <p className="error">{err}</p>}
-        {!err && (!data || !cfg) && <p className="muted">Loading…</p>}
-        {!err && data && cfg && <>
+        {cur === 'invoices' && canEdit && <InvoiceReview stores={stores} storeName={storeName} canEdit={canEdit} reload={() => setTick((t) => t + 1)} />}
+        {cur !== 'invoices' && err && <p className="error">{err}</p>}
+        {cur !== 'invoices' && !err && (!data || !cfg) && <p className="muted">Loading…</p>}
+        {cur !== 'invoices' && !err && data && cfg && <>
           {cur === 'pl' && <PL {...ctx} />}
           {cur === 'sales' && <Sales {...ctx} />}
           {cur === 'expenses' && <Expenses {...ctx} />}
@@ -539,7 +544,6 @@ function Expenses(props) {
         </table></div>
         <p className="muted small">Every % is on net sales: Toast sales minus the delivery apps’ commission (that commission is taken off sales, so it is not listed here as an expense). Shared company bills are split among the stores by their share of net sales. Production buys raw ingredients for the spice blends; the stores pay for them through Spices &amp; Sauces, so Production is shown apart.</p>
       </Card>
-      <InvoiceReview {...props} />
       <ExpenseList {...props} form={expForm} setForm={setExpForm} />
     </section>
   )
@@ -1471,34 +1475,55 @@ function InvoiceReview({ stores, storeName, reload, canEdit }) {
   const [rows, setRows] = useState(null)
   const [vendors, setVendors] = useState([])
   const [open, setOpen] = useState(null)
+  const [show, setShow] = useState('all')
+  const dirty = React.useRef(false)
   const load = async () => {
-    const [a, b] = await Promise.all([sb.from('fin_invoices').select('*').eq('status', 'review').order('received_at', { ascending: false }).limit(300),
+    const [a, b] = await Promise.all([sb.from('fin_invoices').select('*').eq('status', 'review').order('received_at', { ascending: false }).limit(500),
       sb.from('fin_vendors').select('id,name,category,senders').eq('active', true).order('name')])
     setRows(a.data || []); setVendors(b.data || [])
   }
-  useEffect(() => { load() }, [])
-  if (!canEdit || !rows?.length) return null
+  useEffect(() => { load(); return () => { if (dirty.current) reload() } }, [])
+  if (!canEdit) return null
   const vname = (r) => vendors.find((v) => v.id === r.vendor_id)?.name
-  return (<>
-    <h3 className="finh3">Invoices to Review <span className="spill warn">{rows.length}</span></h3>
-    <div className="finxlist">
+  const dup = (r) => !!(r.duplicate_of || r.dup_expense_id)
+  const list = (rows || []).filter((r) => show === 'all' || (show === 'new' ? !dup(r) : dup(r)))
+  // handled: off the list, the next one opens; the report data is refreshed when you leave the tab
+  function done(r, changedVendors) {
+    dirty.current = true
+    const at = list.findIndex((x) => x.id === r.id)
+    const rest = list.filter((x) => x.id !== r.id)
+    setRows((rs) => rs.filter((x) => x.id !== r.id))
+    setOpen(rest[at] || rest[at - 1] || null)
+    dispatchEvent(new Event('fininv'))
+    if (changedVendors) load()
+  }
+  const nDup = (rows || []).filter(dup).length
+  return (<section>
+    <div className="fintopbar"><h2 className="finh2" style={{ margin: 0 }}>Invoices to Review</h2>
+      <select value={show} onChange={(e) => setShow(e.target.value)} aria-label="Show">
+        <option value="all">All ({rows?.length ?? 0})</option><option value="new">Not recorded yet ({(rows?.length ?? 0) - nDup})</option><option value="dup">Maybe repeated ({nDup})</option></select></div>
+    <p className="muted small">Invoices that came to the invoice mailboxes. Tap one to check it against the file: Approve records it as an expense, Discard leaves it out. The next one opens by itself.</p>
+    {rows == null && <p className="muted">Loading…</p>}
+    {rows && !list.length && <p className="muted">Nothing to review{show !== 'all' ? ' with this filter' : ''}. New invoices come in every 15 minutes.</p>}
+    {list.length > 0 && <div className="finxlist">
       <div className="finxrow finxhead"><span>Received</span><span>Vendor</span><span>Store</span><span>Type</span><span className="finxamt">Total</span></div>
-      {rows.slice(0, 100).map((r) => (
-        <div key={r.id} role="button" tabIndex={0} className="finxrow" onClick={() => setOpen(r)} onKeyDown={(ev) => ev.key === 'Enter' && setOpen(r)}>
+      {list.map((r) => (
+        <div key={r.id} role="button" tabIndex={0} className={'finxrow' + (open?.id === r.id ? ' on' : '')} onClick={() => setOpen(r)} onKeyDown={(ev) => ev.key === 'Enter' && setOpen(r)}>
           <span className="finxdate">{drow(dayCT(r.received_at))}</span>
           <span className="finxven"><b>{vname(r) || r.vendor_guess || r.from_name}</b>{r.invoice_no && <small> · #{r.invoice_no}</small>}
-            {!r.vendor_id && <span className="spill warn fininvpill">New vendor</span>}{(r.duplicate_of || r.dup_expense_id) && <span className="spill bad fininvpill">Repeated?</span>}</span>
+            {!r.vendor_id && <span className="spill warn fininvpill">New vendor</span>}{dup(r) && <span className="spill bad fininvpill">Repeated?</span>}</span>
           <span className="finxstore">{r.store_code ? storeName(r.store_code) : '—'}</span>
           <span className="finxcat">{r.read_error ? 'Could not read' : KIND_NAMES[r.kind]}</span>
           <span className="finxamt">{r.total != null ? money(r.total) : '—'}</span>
         </div>))}
-    </div>
-    {open && <InvoiceDetail inv={open} vendors={vendors} stores={stores} storeName={storeName} vname={vname(open)} onClose={() => setOpen(null)}
-      onDone={() => { setOpen(null); load(); reload() }} />}
-  </>)
+    </div>}
+    {open && <InvoiceDetail key={open.id} inv={open} vendors={vendors} stores={stores} storeName={storeName} vname={vname(open)} onClose={() => setOpen(null)}
+      onDone={(changedVendors) => done(open, changedVendors)}
+      onAdded={async () => { const id = open.id; await load(); const { data } = await sb.from('fin_invoices').select('*').eq('id', id).maybeSingle(); setOpen(data) }} />}
+  </section>)
 }
 
-function InvoiceDetail({ inv, vendors, stores, storeName, vname, onClose, onDone }) {
+function InvoiceDetail({ inv, vendors, stores, storeName, vname, onClose, onDone, onAdded }) {
   const [src, setSrc] = useState(null)
   const [busy, setBusy] = useState(false)
   const v0 = vendors.find((v) => v.id === inv.vendor_id)
@@ -1532,7 +1557,7 @@ function InvoiceDetail({ inv, vendors, stores, storeName, vname, onClose, onDone
       else { const r = await sb.from('fin_vendors').insert({ name, category: f.category, senders: inv.from_email ? [inv.from_email] : [] }).select('id').single(); check(r); id = r.data.id }
       if (inv.from_email) check(await sb.from('fin_invoices').update({ vendor_id: id }).eq('status', 'review').eq('from_email', inv.from_email).is('vendor_id', null))
       else check(await sb.from('fin_invoices').update({ vendor_id: id }).eq('id', inv.id))
-      onDone()
+      onAdded(id)
     } catch (e) { ask.alert(e.message) }
   }
   async function notVendor() {
@@ -1542,7 +1567,7 @@ function InvoiceDetail({ inv, vendors, stores, storeName, vname, onClose, onDone
     try {
       check(await sb.from('fin_ignored_senders').upsert({ sender: who }))
       check(await sb.from('fin_invoices').update({ status: 'ignored', decided_at: new Date().toISOString() }).eq('status', 'review').eq('from_email', who))
-      onDone()
+      onDone(true)
     } catch (e) { ask.alert(e.message) }
   }
   return (

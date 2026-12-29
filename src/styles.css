@@ -1413,3 +1413,5 @@ th .tipbox { font-weight: 500; }
 @media (max-width: 800px) { .fininvbody { grid-template-columns: 1fr; } .fininvfile iframe { height: 55vh; } }
 @media (max-width: 700px) { .fininboxrow { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'ven amt' 'store store'; } }
 .plcardhead button.small { color: var(--red) !important; }
+.fintabbadge { margin-left: 6px; vertical-align: 1px; }
+.finxrow.on { background: #fff6e0; }

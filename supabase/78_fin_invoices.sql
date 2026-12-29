@@ -144,3 +144,11 @@ $job$);
 -- caught_up: the first read (from `since`) is done; later reads look back 3 days. dup_expense_id: same vendor and invoice # already in the expenses
 alter table fin_inboxes add column if not exists caught_up boolean not null default false;
 alter table fin_invoices add column if not exists dup_expense_id bigint;
+
+-- who gets a phone notification when new invoices arrive: the master and Finances admins
+create or replace function fin_invoice_recipients() returns setof text
+language sql stable security definer set search_path = public as $$
+  select a.email from app_users a where a.active and (a.is_ws_admin
+    or exists (select 1 from fin_roles r join user_modules m on m.email = r.email and m.module_key = 'finances' where r.email = a.email and r.role = 'admin'))
+$$;
+revoke execute on function fin_invoice_recipients() from public, anon, authenticated;

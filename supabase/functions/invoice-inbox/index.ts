@@ -90,6 +90,7 @@ Deno.serve(async (req) => {
           out.push({ inbox: ib.email, error: msg });
         }
       }
+      await notifyNew(admin, url, t0);
       return json({ results: out });
     }
     return json({ error: "Unknown action." }, 400);
@@ -266,4 +267,20 @@ Rules: total is the amount to pay (negative for a credit). An estimate or quote 
   const t = (d.content || []).map((c: any) => c.text || "").join("");
   const j = JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1));
   return Array.isArray(j.invoices) ? j.invoices : [];
+}
+
+// a push notification to the people who handle Finances when new invoices came in during this run
+async function notifyNew(admin: any, url: string, t0: number) {
+  try {
+    const { data: fresh } = await admin.from("fin_invoices").select("vendor_id,vendor_guess,from_name").eq("status", "review").gte("created_at", new Date(t0).toISOString());
+    if (!fresh?.length) return;
+    const [{ data: vs }, { data: to }, { data: key }] = await Promise.all([
+      admin.from("fin_vendors").select("id,name"), admin.rpc("fin_invoice_recipients"), admin.from("cron_keys").select("key").eq("name", "push").maybeSingle()]);
+    if (!to?.length || !key) return;
+    const names = [...new Set(fresh.map((r: any) => vs?.find((v: any) => v.id === r.vendor_id)?.name || r.vendor_guess || r.from_name))].slice(0, 4);
+    const n = fresh.length;
+    const msg = { title: n === 1 ? "New invoice to review" : `${n} new invoices to review`, body: names.join(", "), url: "/#fin/invoices" };
+    await fetch(`${url}/functions/v1/task-push`, { method: "POST", headers: { "Content-Type": "application/json", "x-cron-key": key.key },
+      body: JSON.stringify({ action: "notify", msgs: to.map((e: any) => ({ email: typeof e === "string" ? e : e.fin_invoice_recipients || e.email, ...msg })) }) });
+  } catch (_) { /* a missed notification never stops the invoices */ }
 }

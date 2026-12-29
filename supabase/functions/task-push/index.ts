@@ -1,6 +1,7 @@
 // task-push: sends task reminders to phones (web push).
 //   { action: "send" } + x-cron-key  → every 5 minutes: whatever push_due() says
 //   { action: "test" } + user token  → one test notification to the signed-in person's phones
+//   { action: "notify", msgs } + x-cron-key → send these messages (used by invoice-inbox)
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import webpush from "npm:web-push@3.6.7";
 
@@ -29,6 +30,9 @@ Deno.serve(async (req) => {
     if (cron && body.action === "send") {
       const { data, error } = await admin.rpc("push_due"); if (error) throw error;
       msgs = data || [];
+    } else if (cron && body.action === "notify" && Array.isArray(body.msgs)) {
+      // other jobs (new invoices) hand over ready messages
+      msgs = body.msgs.filter((m: any) => m?.email && m?.title).slice(0, 50);
     } else if (!cron && body.action === "test") {
       msgs = [{ email, title: "Reminders are on", body: "This phone will get your BHC task reminders.", url: "/" }];
     } else return json({ error: "Unknown action." }, 400);
