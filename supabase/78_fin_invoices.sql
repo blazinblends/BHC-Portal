@@ -113,7 +113,7 @@ begin
   if vname is null or vname = '' then raise exception 'Choose the vendor.'; end if;
   insert into fin_vendors (name, category) values (vname, p_category) on conflict (name) do nothing;
   select id into vid from fin_vendors where name = vname;
-  if v.from_email is not null then
+  if v.from_email is not null and v.scanned_by is null then   -- a scan's sender is the person who scanned it
     update fin_vendors set senders = array_append(senders, lower(v.from_email)) where id = vid and not (lower(v.from_email) = any(senders));
   end if;
   insert into fin_expenses (store_code, corporate, spent_on, vendor, category, amount, invoice_no, source, note, by_email)

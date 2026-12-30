@@ -175,10 +175,11 @@ function MyTasksCard() {
     </div>)
 }
 
-export function Desktop({ me, ws, fryMine = null }) {
+export function Desktop({ me, ws, fryMine = null, canScan = false }) {
   const mods = ws.modules.filter((m) => ws.mine.includes(m.key))
   return (
     <section className="desktop">
+      {canScan && <a className="btn primary homescan" href="#scan"><Icon name="camera" size={26} /> Scan an invoice</a>}
       <MyTasksCard />
       <PushCard />
       {me.store_code && <StoreKpis me={me} />}

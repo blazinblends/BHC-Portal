@@ -57,7 +57,11 @@ Deno.serve(async (req) => {
     if (!cron) {
       const asUser = createClient(url, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: req.headers.get("Authorization") || "" } } });
       const { data: master } = await asUser.rpc("is_master");
-      if (master !== true) return json({ error: "Only the master account can set up the invoice mailboxes." }, 403);
+      if (master !== true) {
+        // scanning a receipt: the people the master allowed (Finances > Settings > Scan Invoices)
+        const { data: can } = body.action === "scan" ? await asUser.rpc("fin_can_scan") : { data: false };
+        if (can !== true) return json({ error: body.action === "scan" ? "You don't have access to scan invoices." : "Only the master account can set up the invoice mailboxes." }, 403);
+      }
       const { data: u } = await asUser.auth.getUser(); by = (u?.user?.email || "").toLowerCase();
     }
 
@@ -70,6 +74,45 @@ Deno.serve(async (req) => {
       const p = new URLSearchParams({ client_id: cid, redirect_uri: self, response_type: "code", access_type: "offline", prompt: "consent select_account",
         scope: "https://www.googleapis.com/auth/gmail.readonly", state: nonce, ...(body.email ? { login_hint: String(body.email) } : {}) });
       return json({ url: "https://accounts.google.com/o/oauth2/v2/auth?" + p });
+    }
+
+    if (body.action === "scan" && !cron) {
+      // photos (or a PDF) of one invoice taken in the portal: read now, into Invoices to Review
+      if (!Deno.env.get("ANTHROPIC_API_KEY")) return json({ error: "The key to read invoices is not set yet." }, 400);
+      const t0 = Date.now();
+      const id = String(body.id || "").replace(/[^\w-]/g, "");
+      const paths: string[] = (Array.isArray(body.paths) ? body.paths : []).map(String).filter((x: string) => x.startsWith(`scan/${id}/`)).slice(0, 10);
+      if (!id || !paths.length) return json({ error: "No photo was received." }, 400);
+      const files: { b64: string; mime: string }[] = [];
+      for (const p of paths) {
+        const { data, error } = await admin.storage.from("invoices").download(p);
+        if (error || !data) return json({ error: "Could not open the photo: " + (error?.message || p) }, 400);
+        const mime = /\.pdf$/i.test(p) ? "application/pdf" : data.type && data.type.startsWith("image/") ? data.type : "image/jpeg";
+        files.push({ b64: toB64(new Uint8Array(await data.arrayBuffer())), mime });
+      }
+      const ctx = await context(admin);
+      const { data: who } = await admin.from("app_users").select("name").eq("email", by).maybeSingle();
+      const name = who?.name || by;
+      let invs: any[] = [], err: string | null = null;
+      try { invs = await readFile(ctx, files, { from: `${name}, scanned with the phone in the portal`, subject: body.note || "", scan: true }) }
+      catch (e) { err = String((e as Error).message || e).slice(0, 300); if ((e as any).fatal) return json({ error: err }, 400) }
+      if (!invs.length) invs = [{}];
+      const out = [];
+      for (let i = 0; i < invs.length; i++) {
+        const x = invs[i] || {};
+        const v = vendorBy(ctx, "", x.vendor);
+        const f = await invoiceFields(admin, ctx, x, v);
+        if (body.store_code === "__corp" || body.store_code === "__shared") f.store_code = null;
+        else if (body.store_code) f.store_code = String(body.store_code);
+        const row = { inbox_id: null, msg_id: "scan-" + id, att_name: i ? `scan#${i + 1}` : "scan", file_path: paths[0], files: paths, mime: files[0].mime,
+          from_email: by, from_name: name, subject: body.note ? String(body.note).slice(0, 300) : "Scanned in the portal", received_at: new Date().toISOString(), scanned_by: by,
+          read_error: err, ...f };
+        const r = await admin.from("fin_invoices").insert(row).select("id,status,total,vendor_guess,invoice_no").single();
+        if (r.error) return json({ error: r.error.message }, 400);
+        out.push({ ...r.data, vendor: v?.name || x.vendor || null });
+      }
+      await notifyNew(admin, url, t0);
+      return json({ invoices: out, read_error: err });
     }
 
     if (body.action === "check") {
@@ -201,7 +244,7 @@ async function readMessage(admin: any, tok: string, ib: any, ctx: any, id: strin
     const path = `${ib.id}/${id}/${f.filename.replace(/[^\w.\- ]/g, "_")}`;
     await admin.storage.from("invoices").upload(path, bytes, { contentType: mime, upsert: true });
     let invs: any[] = [], err: string | null = null;
-    try { invs = await readFile(ctx, b64, mime, { from: fromRaw, subject, vendor: vendor0?.name }) }
+    try { invs = await readFile(ctx, [{ b64, mime }], { from: fromRaw, subject, vendor: vendor0?.name }) }
     catch (e) {
       // the key or the account is the problem, not the file: stop, save nothing, so this mail is read again next time
       if ((e as any).fatal) throw e;
@@ -211,27 +254,7 @@ async function readMessage(admin: any, tok: string, ib: any, ctx: any, id: strin
     for (let i = 0; i < invs.length; i++) {
       const x = invs[i] || {};
       const v = vendorBy(ctx, em, x.vendor, fromName, subject) || vendor0;
-      const invNo = x.invoice_no ? String(x.invoice_no).trim().slice(0, 60) : null;
-      let dup: number | null = null, dupExp: number | null = null, same = false;
-      if (invNo && v) {
-        const { data: d1 } = await admin.from("fin_invoices").select("id").eq("vendor_id", v.id).eq("invoice_no", invNo).neq("status", "discarded").limit(1);
-        dup = d1?.[0]?.id ?? null;
-        const { data: d2 } = await admin.from("fin_expenses").select("id,amount").eq("vendor", v.name).eq("invoice_no", invNo).order("id");
-        dupExp = d2?.[0]?.id ?? null;
-        // already in the expenses with the same total (an invoice split by category counts as its sum): nothing to review
-        const sum = (d2 || []).reduce((a: number, e: any) => a + Number(e.amount), 0);
-        same = dupExp != null && typeof x.total === "number" && Math.abs(sum - x.total) <= 0.02;
-      }
-      const okDate = (s: any) => (typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null);
-      const row = { ...base, att_name: i ? `${f.filename}#${i + 1}` : f.filename, file_path: path, mime, status: same ? "approved" : "review",
-        ...(same ? { expense_id: dupExp, decided_by: "auto: already recorded", decided_at: new Date().toISOString() } : {}),
-        kind: KINDS.includes(x.kind) ? x.kind : "invoice", vendor_id: v?.id ?? null, vendor_guess: x.vendor ? String(x.vendor).slice(0, 120) : null,
-        invoice_no: invNo, invoice_date: okDate(x.invoice_date), due_date: okDate(x.due_date),
-        total: typeof x.total === "number" ? Math.round(x.total * 100) / 100 : null,
-        store_code: ctx.stores.some((s: any) => s.code === x.store_code) ? x.store_code : null,
-        category: CATS.includes(x.category) ? x.category : (v?.category || null),
-        lines: Array.isArray(x.lines) ? x.lines.slice(0, 300) : null, summary: x.summary ? String(x.summary).slice(0, 300) : null,
-        read_error: err, duplicate_of: dup, dup_expense_id: dupExp };
+      const row = { ...base, att_name: i ? `${f.filename}#${i + 1}` : f.filename, file_path: path, mime, read_error: err, ...(await invoiceFields(admin, ctx, x, v)) };
       const r = await admin.from("fin_invoices").upsert(row, { onConflict: "msg_id,att_name", ignoreDuplicates: true });
       if (r.error) throw new Error(r.error.message);
       n++;
@@ -240,14 +263,42 @@ async function readMessage(admin: any, tok: string, ib: any, ctx: any, id: strin
   return n;
 }
 
-// Claude reads one file and returns the invoice(s) in it
-async function readFile(ctx: any, b64: string, mime: string, hint: { from: string; subject: string; vendor?: string }) {
-  const block = mime === "application/pdf"
+// what was read → the row's fields: vendor, dates, total, store, category, products, and whether it is already in the expenses
+async function invoiceFields(admin: any, ctx: any, x: any, v: any) {
+  const invNo = x.invoice_no ? String(x.invoice_no).trim().slice(0, 60) : null;
+  let dup: number | null = null, dupExp: number | null = null, same = false;
+  if (invNo && v) {
+    const { data: d1 } = await admin.from("fin_invoices").select("id").eq("vendor_id", v.id).eq("invoice_no", invNo).neq("status", "discarded").limit(1);
+    dup = d1?.[0]?.id ?? null;
+    const { data: d2 } = await admin.from("fin_expenses").select("id,amount").eq("vendor", v.name).eq("invoice_no", invNo).order("id");
+    dupExp = d2?.[0]?.id ?? null;
+    // already in the expenses with the same total (an invoice split by category counts as its sum): nothing to review
+    const sum = (d2 || []).reduce((a: number, e: any) => a + Number(e.amount), 0);
+    same = dupExp != null && typeof x.total === "number" && Math.abs(sum - x.total) <= 0.02;
+  }
+  const okDate = (s: any) => (typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null);
+  return { status: same ? "approved" : "review",
+    ...(same ? { expense_id: dupExp, decided_by: "auto: already recorded", decided_at: new Date().toISOString() } : {}),
+    kind: KINDS.includes(x.kind) ? x.kind : "invoice", vendor_id: v?.id ?? null, vendor_guess: x.vendor ? String(x.vendor).slice(0, 120) : null,
+    invoice_no: invNo, invoice_date: okDate(x.invoice_date), due_date: okDate(x.due_date),
+    total: typeof x.total === "number" ? Math.round(x.total * 100) / 100 : null,
+    store_code: ctx.stores.some((s: any) => s.code === x.store_code) ? x.store_code : null,
+    category: CATS.includes(x.category) ? x.category : (v?.category || null),
+    lines: Array.isArray(x.lines) ? x.lines.slice(0, 300) : null, summary: x.summary ? String(x.summary).slice(0, 300) : null,
+    duplicate_of: dup, dup_expense_id: dupExp } as any;
+}
+function toB64(u: Uint8Array) { let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s) }
+
+// Claude reads the file(s) and returns the invoice(s) in them
+async function readFile(ctx: any, files: { b64: string; mime: string }[], hint: { from: string; subject: string; vendor?: string; scan?: boolean }) {
+  const blocks = files.map(({ b64, mime }) => mime === "application/pdf"
     ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: b64 } }
-    : { type: "image", source: { type: "base64", media_type: mime, data: b64 } };
-  const prompt = `This file came by e-mail to Blazin' Hot Chicken's accounts payable mailbox.
-From: ${hint.from}
-Subject: ${hint.subject}
+    : { type: "image", source: { type: "base64", media_type: mime, data: b64 } });
+  const prompt = `${hint.scan ? `These are phone photos of one bill or receipt for Blazin' Hot Chicken (several photos are pages of the same document).
+Taken by` : `This file came by e-mail to Blazin' Hot Chicken's accounts payable mailbox.
+From:`} ${hint.from}
+
+${hint.scan ? "Note from the person" : "Subject"}: ${hint.subject}
 ${hint.vendor ? `Registered vendor for this sender: ${hint.vendor}\n` : ""}
 Our stores (code · name · address):
 ${ctx.stores.map((s: any) => `${s.code} · ${s.name} · ${s.address || ""}`).join("\n")}
@@ -260,7 +311,7 @@ Rules: total is the amount to pay (negative for a credit). An estimate or quote 
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": Deno.env.get("ANTHROPIC_API_KEY")!, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({ model: Deno.env.get("INVOICE_MODEL") || "claude-haiku-5-5", max_tokens: 8000, messages: [{ role: "user", content: [block, { type: "text", text: prompt }] }] }),
+    body: JSON.stringify({ model: Deno.env.get("INVOICE_MODEL") || "claude-haiku-5-5", max_tokens: 8000, messages: [{ role: "user", content: [...blocks, { type: "text", text: prompt }] }] }),
   });
   const d = await r.json();
   if (!r.ok) {

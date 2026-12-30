@@ -1214,6 +1214,7 @@ function Settings({ cfg, reload, stores }) {
   return (
     <section>
       <InvoiceInboxes />
+      <ScanPeople />
       <VendorList />
       <GoalsEditor cfg={cfg} stores={stores} reload={reload} />
       <Card title="Report Settings" sub="Used by every Finances report" right={<CardHelp title="Report Settings" items={[["History starts on", "Reports leave out everything before this date: sales, purchases and expenses. Use the first month with complete data."], ["Delivery apps commission", "Taken off the delivery apps' sales to get net sales. Every % in the reports is on net sales."], ["Payroll taxes & benefits", "Added on top of the wages from Toast, so Labor counts payroll taxes and benefits too."]]} />} foot={<>{msg && <span className="pwok">{msg}</span>}<button className="small" disabled={busy} onClick={saveCfg}>{busy ? 'Saving…' : 'Save settings'}</button></>}>
@@ -1644,7 +1645,13 @@ function InvoiceDetail({ inv, vendors, stores, storeName, vname, onClose, onDone
   const v0 = vendors.find((v) => v.id === inv.vendor_id)
   const [f, setF] = useState({ vendor: vname || inv.vendor_guess || '', store_code: inv.store_code || '', category: inv.category || v0?.category || 'other',
     spent_on: inv.invoice_date || dayCT(inv.received_at), amount: inv.total != null ? String(inv.total) : '', invoice_no: inv.invoice_no || '', note: inv.summary || '' })
-  useEffect(() => { if (inv.file_path) sb.storage.from('invoices').createSignedUrl(inv.file_path, 3600).then(({ data }) => setSrc(data?.signedUrl || '')) }, [inv.id])
+  // a scan can have several pages (photos)
+  const [more, setMore] = useState([])
+  useEffect(() => {
+    if (inv.file_path) sb.storage.from('invoices').createSignedUrl(inv.file_path, 3600).then(({ data }) => setSrc(data?.signedUrl || ''))
+    const rest = (inv.files || []).filter((x) => x !== inv.file_path)
+    if (rest.length) sb.storage.from('invoices').createSignedUrls(rest, 3600).then(({ data }) => setMore((data || []).map((d) => d.signedUrl).filter(Boolean)))
+  }, [inv.id])
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
   const lines = Array.isArray(inv.lines) ? inv.lines : []
   async function approve() {
@@ -1668,9 +1675,11 @@ function InvoiceDetail({ inv, vendors, stores, storeName, vname, onClose, onDone
     try {
       const ex = vendors.find((v) => v.name.toLowerCase() === name.toLowerCase())
       let id = ex?.id
-      if (ex) { if (inv.from_email && !(ex.senders || []).includes(inv.from_email)) check(await sb.from('fin_vendors').update({ senders: [...(ex.senders || []), inv.from_email] }).eq('id', ex.id)) }
-      else { const r = await sb.from('fin_vendors').insert({ name, category: f.category, senders: inv.from_email ? [inv.from_email] : [] }).select('id').single(); check(r); id = r.data.id }
-      if (inv.from_email) check(await sb.from('fin_invoices').update({ vendor_id: id }).eq('status', 'review').eq('from_email', inv.from_email).is('vendor_id', null))
+      // a scan's sender is the person who scanned it, not the vendor
+      const sender = inv.scanned_by ? null : inv.from_email
+      if (ex) { if (sender && !(ex.senders || []).includes(inv.from_email)) check(await sb.from('fin_vendors').update({ senders: [...(ex.senders || []), sender] }).eq('id', ex.id)) }
+      else { const r = await sb.from('fin_vendors').insert({ name, category: f.category, senders: sender ? [sender] : [] }).select('id').single(); check(r); id = r.data.id }
+      if (sender) check(await sb.from('fin_invoices').update({ vendor_id: id }).eq('status', 'review').eq('from_email', sender).is('vendor_id', null))
       else check(await sb.from('fin_invoices').update({ vendor_id: id }).eq('id', inv.id))
       onAdded(id)
     } catch (e) { ask.alert(e.message) }
@@ -1692,13 +1701,15 @@ function InvoiceDetail({ inv, vendors, stores, storeName, vname, onClose, onDone
         <div className="fininvfile">
           {src == null ? <p className="muted small">Loading the file…</p> : !src ? <p className="muted small">The file is not available.</p>
             : /pdf/.test(inv.mime || '') ? <iframe title="Invoice file" src={src} /> : <img alt="Invoice file" src={src} />}
+          {more.map((u, i) => <img key={u} alt={`Page ${i + 2}`} src={u} />)}
           {src && <a className="small" href={src} target="_blank" rel="noreferrer">Open the file</a>}
         </div>
         <div className="fininvside">
           {inv.read_error && <p className="notice small">The file could not be read by itself ({inv.read_error}). Fill in the details from the file.</p>}
           {inv.dup_expense_id && <p className="notice small">This invoice # is already in the expenses for this vendor, with a different total. Check the amount: it may be a corrected invoice, or the same one twice.</p>}
           {!inv.dup_expense_id && inv.duplicate_of && <p className="notice small">The same invoice came in another e-mail too. It may be repeated.</p>}
-          {!inv.vendor_id && <p className="notice small">New vendor: <b>{inv.from_name}</b> ({inv.from_email}). Add it so its invoices come in with the vendor set, or mark it as not a vendor so its mail is skipped.</p>}
+          {!inv.vendor_id && !inv.scanned_by && <p className="notice small">New vendor: <b>{inv.from_name}</b> ({inv.from_email}). Add it so its invoices come in with the vendor set, or mark it as not a vendor so its mail is skipped.</p>}
+          {!inv.vendor_id && inv.scanned_by && <p className="notice small">New vendor{inv.vendor_guess ? `: ${inv.vendor_guess}` : ''}. Add it to the vendors list, or just approve it with the name above.</p>}
           <div className="finform">
             <label>Vendor<input list="fininvvendors" value={f.vendor} onChange={set('vendor')} /><datalist id="fininvvendors">{vendors.map((v) => <option key={v.id} value={v.name} />)}</datalist></label>
             <label>Store<select value={f.store_code} onChange={set('store_code')}><option value="">Whole company (shared)</option><option value="__corp">Corporate (management, in no store P&amp;L)</option>{stores.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>
@@ -1708,10 +1719,10 @@ function InvoiceDetail({ inv, vendors, stores, storeName, vname, onClose, onDone
             <label>Amount ($)<input type="number" step="0.01" inputMode="decimal" value={f.amount} onChange={set('amount')} /></label>
             <label className="finwide">Note<input value={f.note} onChange={set('note')} /></label>
           </div>
-          <p className="muted small">From {inv.from_name}{inv.from_email ? ` <${inv.from_email}>` : ''} · “{inv.subject}”{inv.due_date ? ` · due ${dlong(inv.due_date)}` : ''}{lines.length ? ` · ${lines.length} products, saved with the expense` : ''}</p>
+          <p className="muted small">{inv.scanned_by ? 'Scanned by ' : 'From '}{inv.from_name}{inv.from_email ? ` <${inv.from_email}>` : ''} · “{inv.subject}”{inv.due_date ? ` · due ${dlong(inv.due_date)}` : ''}{lines.length ? ` · ${lines.length} products, saved with the expense` : ''}</p>
           <div className="finxbtns fininvbtns">
             {!inv.vendor_id && <button className="small" onClick={addVendor} disabled={busy}>Add vendor</button>}
-            {!inv.vendor_id && <button className="small" onClick={notVendor} disabled={busy}>Not a vendor</button>}
+            {!inv.vendor_id && !inv.scanned_by && <button className="small" onClick={notVendor} disabled={busy}>Not a vendor</button>}
             <button className="small" onClick={discard} disabled={busy}>Discard</button>
             <button className="small" onClick={approve} disabled={busy}>{busy ? 'Saving…' : 'Approve'}</button>
           </div>
@@ -1834,5 +1845,37 @@ function VendorList() {
         </div>
         <div className="finxbtns">{open.id && <button className="small" onClick={() => del(open)}>Delete</button>}<button className="small" onClick={save}>Save</button></div>
       </Modal>}
+    </Card>)
+}
+
+// Settings: who may scan invoices with the phone camera (the master always can)
+function ScanPeople() {
+  const [users, setUsers] = useState([])
+  const [on, setOn] = useState(null)
+  const load = async () => {
+    const [a, b] = await Promise.all([sb.from('app_users').select('email,name,active').eq('active', true).order('name'), sb.from('fin_scan_users').select('email')])
+    setUsers(check(a)); setOn(check(b).map((x) => x.email))
+  }
+  useEffect(() => { load().catch((e) => ask.alert(e.message)) }, [])
+  async function toggle(email) {
+    try {
+      if (on.includes(email)) check(await sb.from('fin_scan_users').delete().eq('email', email))
+      else check(await sb.from('fin_scan_users').insert({ email }))
+      await load()
+    } catch (e) { ask.alert(e.message) }
+  }
+  async function none() {
+    if (!on?.length || !(await ask.confirm('Take the scanning away from everyone? (The master account keeps it.)'))) return
+    try { check(await sb.from('fin_scan_users').delete().in('email', on)); await load() } catch (e) { ask.alert(e.message) }
+  }
+  const nameOf = (e) => users.find((u) => u.email === e)?.name || e
+  return (
+    <Card title="Scan Invoices" sub="Who sees “Scan an invoice” on their home page. Their scans come to Invoices for approval">
+      <div className="detailsbody">
+        <MultiPick label="people" all="Nobody (only the master account)" value={on || []} onAll={none}
+          items={users.filter((u) => !/blazinblends@/.test(u.email)).map((u) => ({ key: u.email, text: `${u.name || u.email} · ${u.email}` }))} toggle={toggle} />
+        {on?.length > 0 && <div className="finxlist" style={{ marginTop: 10 }}>{on.map((e) => (
+          <div key={e} className="finxrow fininboxrow"><span className="finxven"><b>{nameOf(e)}</b></span><span className="finxstore">{e}</span><span className="finxamt"><span className="spill ok">Can scan</span></span></div>))}</div>}
+      </div>
     </Card>)
 }

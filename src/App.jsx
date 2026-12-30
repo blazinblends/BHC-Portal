@@ -8,6 +8,7 @@ import { sb, loadRef } from './lib.js'
 import Login, { NewPassword } from './pages/Login.jsx'
 import ToastLab from './pages/ToastLab.jsx'
 import FryPlanner from './pages/FryPlanner.jsx'
+import ScanInvoice from './pages/ScanInvoice.jsx'
 import NewOrder from './pages/NewOrder.jsx'
 import MyOrders from './pages/MyOrders.jsx'
 import Orders from './pages/Board.jsx'
@@ -40,6 +41,7 @@ export default function App() {
   const [err, setErr] = useState('')
   const [ws, setWs] = useState(null)
   const [menu, setMenu] = useState(false)
+  const [canScan, setCanScan] = useState(false)   // may scan invoices with the camera (Finances > Settings > Scan Invoices)
   const [fryMine, setFryMine] = useState(null)   // the store whose Fry Station this account may open
   // opened from the reset-password e-mail: ask for the new password first
   const [recovery, setRecovery] = useState(() => /type=recovery/.test(location.hash))
@@ -63,7 +65,7 @@ export default function App() {
         if (!data || !data.active) { setErr('This account is not active in the BHC Portal.'); return }
         // the master account is Admin in every module
         setMe(data.is_ws_admin ? { ...data, is_admin: true } : data)
-        await Promise.all([reloadRef(), reloadWs(), sb.rpc('fry_station_mine').then(({ data }) => setFryMine(data || null))])
+        await Promise.all([reloadRef(), reloadWs(), sb.rpc('fry_station_mine').then(({ data }) => setFryMine(data || null)), sb.rpc('fin_can_scan').then(({ data }) => setCanScan(data === true))])
       } catch (e) { setErr(e.message) }
     })()
   }, [session, reloadRef])
@@ -98,6 +100,7 @@ export default function App() {
     : page === 'inv' && ws.mine.includes('inventory') ? 'inventory'
     : page === 'fin' && ws.mine.includes('finances') ? 'finances'
     : page === 'tasks' ? 'tasks'
+    : page === 'scan' && canScan ? 'scan'
     : canProd && (page === 'prod' || tabs.some((t) => t[0] === page)) ? 'production' : 'home'
   const current = tabs.find((t) => t[0] === page) ? page : tabs[0]?.[0]
   const storeName = me.store_code ? ref.stores.find((s) => s.code === me.store_code)?.name : null
@@ -125,7 +128,7 @@ export default function App() {
           <a href="#home" className="brandlink" aria-label="Go to desktop"><img src="/logo.png" alt="BHC" /></a>
           <div>
             <div className="b1">BLAZIN' HOT CHICKEN</div>
-            <div className="b2">{view === 'production' ? 'Production & Supply' : view === 'evaluations' ? 'Evaluations' : view === 'inventory' ? 'Store Inventory' : view === 'finances' ? 'Finances' : view === 'workspace' ? 'Workspace · Users & Permissions' : view === 'stores' ? 'Workspace · Stores' : view === 'integrations' ? 'Workspace · Integrations' : view === 'toastlab' ? 'Toast Lab' : view === 'fryplanner' ? 'Fry Planner' : view === 'tasks' ? 'Tasks' : 'Workspace'}</div>
+            <div className="b2">{view === 'scan' ? 'Scan an Invoice' : view === 'production' ? 'Production & Supply' : view === 'evaluations' ? 'Evaluations' : view === 'inventory' ? 'Store Inventory' : view === 'finances' ? 'Finances' : view === 'workspace' ? 'Workspace · Users & Permissions' : view === 'stores' ? 'Workspace · Stores' : view === 'integrations' ? 'Workspace · Integrations' : view === 'toastlab' ? 'Toast Lab' : view === 'fryplanner' ? 'Fry Planner' : view === 'tasks' ? 'Tasks' : 'Workspace'}</div>
           </div>
         </div>
         <div className="topright">
@@ -137,7 +140,7 @@ export default function App() {
       <Shell me={me} ws={ws} current={view === 'home' ? 'home' : view} onPassword={changePassword}>
       <HelpHost view={view} />
       <ErrorBoundary k={hash}>
-      {view === 'home' && <main><Desktop me={me} ws={ws} fryMine={fryMine} /></main>}
+      {view === 'home' && <main><Desktop me={me} ws={ws} fryMine={fryMine} canScan={canScan} /></main>}
       {view === 'workspace' && <main><Access ws={ws} reloadWs={reloadWs} ref_={ref} reloadRef={reloadRef} /></main>}
       {view === 'stores' && <main><Stores ref_={ref} reloadRef={reloadRef} /></main>}
       {view === 'integrations' && <main><Integrations ref_={ref} reloadRef={reloadRef} /></main>}
@@ -147,6 +150,7 @@ export default function App() {
       {view === 'inventory' && <Inventory me={me} ref_={ref} route={hash.split('/').slice(1)} />}
       {view === 'finances' && <Finances me={me} ref_={ref} route={hash.split('/').slice(1)} />}
       {view === 'tasks' && <Tasks me={me} route={hash.split('/').slice(1)} />}
+      {view === 'scan' && <ScanInvoice me={me} ref_={ref} />}
       {view === 'production' && <>
         <nav className="tabs">
           {tabs.filter((t) => !t[2]).map(([k, label]) => (
