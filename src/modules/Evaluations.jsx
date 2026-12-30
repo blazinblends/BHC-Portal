@@ -7,7 +7,7 @@ import Icon from '../Icon.jsx'
 import { sb, check, fmtDate } from '../lib.js'
 import { SearchBox } from '../pages/IngredientCost.jsx'
 import { Filters } from '../pages/Board.jsx'
-import Photos, { removePhotos, BUCKET } from './Photos.jsx'
+import Photos, { removePhotos, BUCKET, MAX_PHOTOS } from './Photos.jsx'
 import { Greeting } from '../Workspace.jsx'
 import { TeamList, Employee, ReviewAspects, JobsToEvaluate } from './Team.jsx'
 
@@ -589,10 +589,7 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
                   {!devs.length && !l.checked && <span className="small muted">Not reviewed yet</span>}
                 </div>}
               </>}
-              {editable ? <textarea rows="2" placeholder="Comments (optional)" value={l.comment || ''} onChange={(x) => saveLine(l, { comment: x.target.value }, true)} onBlur={() => saveLine(l, {})} />
-                : l.comment && <p className="aspectnote">{l.comment}</p>}
-              {/* photos with the comments: recorded, no points lost */}
-              {(editable || (l.comment_photos || []).length > 0) && <div className="commentphotos"><Photos evalId={id} paths={l.comment_photos || []} editable={editable} onChange={(ph) => saveLine(l, { comment_photos: ph })} /></div>}
+              <CommentBox l={l} evalId={id} editable={editable} saveLine={saveLine} />
             </div>
           )
         })}
@@ -1007,4 +1004,18 @@ function ScoreLevels() {
         <div className="actions" style={{ justifyContent: 'flex-end', marginTop: 10 }}><button className="small" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save levels'}</button></div>
       </div>
     </div>)
+}
+
+// an aspect's comments, with a clip inside the box to attach photos (camera or gallery); photos cost no points
+function CommentBox({ l, evalId, editable, saveLine }) {
+  const picker = React.useRef(null)
+  const n = (l.comment_photos || []).length
+  return (<>
+    {editable ? <div className="commentbox">
+      <textarea rows="2" placeholder="Comments (optional)" value={l.comment || ''} onChange={(x) => saveLine(l, { comment: x.target.value }, true)} onBlur={() => saveLine(l, {})} />
+      <button type="button" className="clipbtn" aria-label="Attach a photo" title={n >= MAX_PHOTOS ? `Up to ${MAX_PHOTOS} photos` : 'Attach a photo'}
+        disabled={n >= MAX_PHOTOS} onClick={() => picker.current?.open()}><Icon name="clip" size={20} /></button>
+    </div> : l.comment && <p className="aspectnote">{l.comment}</p>}
+    {(editable || n > 0) && <div className="commentphotos"><Photos evalId={evalId} paths={l.comment_photos || []} editable={editable} pickerRef={editable ? picker : null} onChange={(ph) => saveLine(l, { comment_photos: ph })} /></div>}
+  </>)
 }

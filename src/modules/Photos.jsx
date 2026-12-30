@@ -40,7 +40,7 @@ export async function removePhotos(paths) {
   if (paths?.length) await sb.storage.from(BUCKET).remove(paths)
 }
 
-export default function Photos({ evalId, paths = [], editable, onChange }) {
+export default function Photos({ evalId, paths = [], editable, onChange, pickerRef = null }) {
   const [list, setList] = useState([])
   const [busy, setBusy] = useState(0)
   const [big, setBig] = useState(null)
@@ -72,6 +72,8 @@ export default function Photos({ evalId, paths = [], editable, onChange }) {
     urls.delete(p); onChange(paths.filter((_, j) => j !== i))
   }
 
+  // with pickerRef the "Add photo" button is not shown: the owner opens the picker itself (e.g. a clip in a comment box)
+  if (pickerRef) pickerRef.current = { open: () => input.current?.click(), full: paths.length >= MAX_PHOTOS, busy: busy > 0 }
   if (!editable && !paths.length) return null
   return (
     <div className="photos">
@@ -81,8 +83,8 @@ export default function Photos({ evalId, paths = [], editable, onChange }) {
           {editable && <button className="thumbx" aria-label="Remove photo" onClick={() => del(i)}><Icon name="x" size={13} /></button>}
         </span>))}
       {busy > 0 && <span className="thumb uploading">Uploading…</span>}
-      {editable && paths.length < MAX_PHOTOS && !busy && <>
-        <button type="button" className="small addphoto" onClick={() => input.current?.click()}>Add photo</button>
+      {editable && (pickerRef || (paths.length < MAX_PHOTOS && !busy)) && <>
+        {!pickerRef && <button type="button" className="small addphoto" onClick={() => input.current?.click()}>Add photo</button>}
         <input ref={input} type="file" accept="image/*" multiple hidden onChange={(x) => { add(x.target.files); x.target.value = '' }} />
       </>}
       {big && <div className="lightbox" onClick={() => setBig(null)}><img src={big} alt="Photo" /><button className="lbx" aria-label="Close"><Icon name="x" /></button></div>}
