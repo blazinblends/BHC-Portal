@@ -36,10 +36,14 @@ export function lineScore(l) {
     if (l.actual == null || l.actual === '') return null
     return Math.max(0, Math.min(10, 10 - Math.max(0, Number(l.actual) - Number(l.target)) * pts))
   }
-  if (l.kind === 'speed') {   // share of orders within the goal time vs the goal %, points per 1% under; all orders and drive-thru averaged
+  if (l.kind === 'speed') {   // share of orders within the goal time vs the goal %, points per 1% under; all orders, drive-thru and dine-in, weighted
     if (l.actual_pct == null || l.actual_pct === '') return null
     const one = (a, g) => Math.max(0, Math.min(10, 10 - Math.max(0, Number(g) - Number(a)) * pts))
-    return l.actual_pct2 == null || l.actual_pct2 === '' ? one(l.actual_pct, l.target_pct) : (one(l.actual_pct, l.target_pct) + one(l.actual_pct2, l.target_pct2)) / 2
+    const w = (v) => (v == null || v === '' ? 1 : Number(v))
+    const parts = [[l.actual_pct, l.target_pct, w(l.w1)], [l.actual_pct2, l.target_pct2, w(l.w2)], [l.actual_pct3, l.target_pct3, w(l.w3)]]
+      .filter(([a, g, k]) => a != null && a !== '' && g != null && k > 0)
+    const sw = parts.reduce((t, x) => t + x[2], 0)
+    return sw ? parts.reduce((t, [a, g, k]) => t + one(a, g) * k, 0) / sw : null
   }
   const n = (l.deviations || []).length
   if (!n && !l.checked) return null          // not reviewed yet
@@ -375,13 +379,14 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
     ? (tt.labor_pct == null ? null : { actual: Number(tt.labor_pct), source: { auto: true, from: tt.from, to: tt.to, days: tt.days_loaded, of: tt.days, net_sales: tt.net_sales, labor_cost: tt.labor_cost } })
     : l.kind === 'speed' ? (tt.avg_sec == null ? null : { actual: Number(tt.avg_sec), actual2: tt.dt_avg_sec == null ? null : Number(tt.dt_avg_sec),
         actual_pct: tt.pct_within == null ? null : Number(tt.pct_within), actual_pct2: tt.dt_pct_within == null ? null : Number(tt.dt_pct_within),
+        actual3: tt.di_avg_sec == null ? null : Number(tt.di_avg_sec), actual_pct3: tt.di_pct_within == null ? null : Number(tt.di_pct_within),
         source: { auto: true, from: tt.from, to: tt.to, days: tt.ticket_days, of: tt.days, orders: tt.orders, dt_orders: tt.dt_orders, di_orders: tt.di_orders ?? null, di_avg: tt.di_avg_sec ?? null } }) : null
   useEffect(() => {
     if (!e?.period_start || !e?.period_end || e.status !== 'draft' || !scores.length) return
     let gone = false
     ;(async () => {
       const sp = scores.find((x) => x.kind === 'speed')
-      const { data, error } = await sb.rpc('eval_toast_period2', { p_store: e.store_code, p_from: e.period_start, p_to: e.period_end, p_goal: Math.round(Number(sp?.target) || 480), p_goal2: Math.round(Number(sp?.target2) || 420) })
+      const { data, error } = await sb.rpc('eval_toast_period3', { p_store: e.store_code, p_from: e.period_start, p_to: e.period_end, p_goal: Math.round(Number(sp?.target) || 480), p_goal2: Math.round(Number(sp?.target2) || 420), p_goal3: Math.round(Number(sp?.target3) || Number(sp?.target) || 480) })
       if (gone || error || !data) return
       const tt = { ...data, from: e.period_start, to: e.period_end }
       setToast(tt)
@@ -390,7 +395,7 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
         // empty, or still holding Toast's number (then follow Toast as more days come in); a number typed by hand stays
         if (!(l.actual == null || l.actual === '' || l.source?.auto)) continue
         const v = fromToast(l, tt)
-        if (v && JSON.stringify([v.actual, v.actual2 ?? null, v.actual_pct ?? null, v.actual_pct2 ?? null, v.source]) !== JSON.stringify([num(l.actual), num(l.actual2) ?? null, num(l.actual_pct) ?? null, num(l.actual_pct2) ?? null, l.source])) await saveLine(l, v)
+        if (v && JSON.stringify([v.actual, v.actual2 ?? null, v.actual_pct ?? null, v.actual_pct2 ?? null, v.actual3 ?? null, v.actual_pct3 ?? null, v.source]) !== JSON.stringify([num(l.actual), num(l.actual2) ?? null, num(l.actual_pct) ?? null, num(l.actual_pct2) ?? null, num(l.actual3) ?? null, num(l.actual_pct3) ?? null, l.source])) await saveLine(l, v)
       }
     })()
     return () => { gone = true }
@@ -451,8 +456,8 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
     if (local) return
     setSaving('Saving…')
     try {
-      const { deviations, comment_photos, actual, actual2, actual_pct, actual_pct2, period, comment, checked, source } = next
-      check(await sb.from('evaluation_scores').update({ deviations, comment_photos: comment_photos || [], actual: num(actual), actual2: num(actual2), actual_pct: num(actual_pct), actual_pct2: num(actual_pct2), period: period || null, comment: comment || null, checked: !!checked, source: source || null, score: lineScore(next) })
+      const { deviations, comment_photos, actual, actual2, actual3, actual_pct, actual_pct2, actual_pct3, period, comment, checked, source } = next
+      check(await sb.from('evaluation_scores').update({ deviations, comment_photos: comment_photos || [], actual: num(actual), actual2: num(actual2), actual3: num(actual3), actual_pct: num(actual_pct), actual_pct2: num(actual_pct2), actual_pct3: num(actual_pct3), period: period || null, comment: comment || null, checked: !!checked, source: source || null, score: lineScore(next) })
         .eq('evaluation_id', id).eq('aspect_name', l.aspect_name))
       setSaving('Saved')
     } catch (x) { setSaving(''); ask.alert(x.message) }
@@ -557,16 +562,18 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
                 {isFood(l) && <FinNote l={l} f={fin} editable={editable} onUse={() => fin?.food_pct != null && saveLine(l, { actual: Number(fin.food_pct), source: { auto: true, fin: true, from: fin.from, to: fin.to, days: fin.days_loaded, of: fin.days, net_sales: fin.net_sales, food_cost: fin.food_cost } })} />}
                 {!isLabor(l) && l.actual != null && l.actual !== '' && Number(l.target) - Number(l.actual) > 3 && <p className="notice small">More than 3% under target: check portions.</p>}
               </> : l.kind === 'speed' ? <>
-                <p className="small muted rule">Goal: {Number(l.target_pct)}% of all orders within {mmss(l.target)}{l.target2 != null ? ` · ${Number(l.target_pct2)}% of drive-thru orders within ${mmss(l.target2)}` : ''} · loses {pts} point{pts === 1 ? '' : 's'} per 1% under · the two are averaged</p>
+                <p className="small muted rule">Goal: {Number(l.target_pct)}% of all orders within {mmss(l.target)}{l.target2 != null ? ` · ${Number(l.target_pct2)}% of drive-thru orders within ${mmss(l.target2)}` : ''}{l.target3 != null ? ` · ${Number(l.target_pct3)}% of dine-in orders within ${mmss(l.target3)}` : ''} · loses {pts} point{pts === 1 ? '' : 's'} per 1% under · {l.target3 != null ? `weighted ${Number(l.w1 ?? 1)}% · ${Number(l.w2 ?? 1)}% · ${Number(l.w3 ?? 1)}%` : 'the two are averaged'}</p>
                 {editable ? (
                   <div className="inline">
                     <label>All orders · % within {mmss(l.target)}<input className={'num sm' + (l.actual_pct == null || l.actual_pct === '' ? ' needs' : '')} type="number" min="0" max="100" step="0.1" value={l.actual_pct ?? ''}
                       onChange={(x) => saveLine(l, { actual_pct: x.target.value, source: null }, true)} onBlur={(x) => saveLine(l, { actual_pct: x.target.value, source: null })} /></label>
                     <label>Drive-thru · % within {mmss(l.target2)}<input className="num sm" type="number" min="0" max="100" step="0.1" value={l.actual_pct2 ?? ''}
                       onChange={(x) => saveLine(l, { actual_pct2: x.target.value, source: null }, true)} onBlur={(x) => saveLine(l, { actual_pct2: x.target.value, source: null })} /></label>
+                    {l.target3 != null && <label>Dine-in · % within {mmss(l.target3)}<input className="num sm" type="number" min="0" max="100" step="0.1" value={l.actual_pct3 ?? ''}
+                      onChange={(x) => saveLine(l, { actual_pct3: x.target.value, source: null }, true)} onBlur={(x) => saveLine(l, { actual_pct3: x.target.value, source: null })} /></label>}
                   </div>
-                ) : <p className="metricline"><b>{l.actual_pct ?? '—'}%</b> of all orders within {mmss(l.target)} (goal {Number(l.target_pct)}%){l.actual_pct2 != null && <> · <b>{l.actual_pct2}%</b> of drive-thru within {mmss(l.target2)} (goal {Number(l.target_pct2)}%)</>}</p>}
-                {(l.actual != null || l.actual2 != null) && <p className="small muted">Average ticket time: {mmss(l.actual)} all orders{l.actual2 != null ? ` · ${mmss(l.actual2)} drive-thru` : ''}{l.source?.di_avg != null ? ` · ${mmss(l.source.di_avg)} dine-in` : ''}</p>}
+                ) : <p className="metricline"><b>{l.actual_pct ?? '—'}%</b> of all orders within {mmss(l.target)} (goal {Number(l.target_pct)}%){l.actual_pct2 != null && <> · <b>{l.actual_pct2}%</b> of drive-thru within {mmss(l.target2)} (goal {Number(l.target_pct2)}%)</>}{l.actual_pct3 != null && <> · <b>{l.actual_pct3}%</b> of dine-in within {mmss(l.target3)} (goal {Number(l.target_pct3)}%)</>}</p>}
+                {(l.actual != null || l.actual2 != null) && <p className="small muted">Average ticket time: {mmss(l.actual)} all orders{l.actual2 != null ? ` · ${mmss(l.actual2)} drive-thru` : ''}{l.actual3 != null ? ` · ${mmss(l.actual3)} dine-in` : l.source?.di_avg != null ? ` · ${mmss(l.source.di_avg)} dine-in` : ''}</p>}
                 <ToastNote l={l} tt={toast} editable={editable} kind="speed" onUse={() => { const v = toast && fromToast(l, toast); if (v) saveLine(l, v) }} />
               </> : <>
                 <p className="small muted rule">10 if reviewed with no deviations · loses {pts} point{pts === 1 ? '' : 's'} per deviation found</p>
@@ -854,11 +861,15 @@ function Aspects() {
       if (keep.some((r) => !(Number(r.pts_per_unit) > 0))) throw new Error('Points lost must be more than 0.')
       if (keep.some((r) => r.kind === 'metric' && !(Number(r.target) > 0))) throw new Error('Food Cost and Labor need a target.')
       if (keep.some((r) => r.kind === 'speed' && !(Number(r.target) > 0 && Number(r.target2) > 0))) throw new Error('Speed of Service needs both goal times (m:ss).')
-      if (keep.some((r) => r.kind === 'speed' && ![r.target_pct, r.target_pct2].every((v) => Number(v) > 0 && Number(v) <= 100))) throw new Error('Speed of Service needs both goal % (1–100).')
+      if (keep.some((r) => r.kind === 'speed' && ![r.target_pct, r.target_pct2, r.target_pct3].every((v) => Number(v) > 0 && Number(v) <= 100))) throw new Error('Speed of Service needs the three goal % (1–100).')
+      if (keep.some((r) => r.kind === 'speed' && !(Number(r.target3) > 0))) throw new Error('Speed of Service needs the dine-in goal time (m:ss).')
+      if (keep.some((r) => r.kind === 'speed' && [r.w1, r.w2, r.w3].reduce((t, v) => t + (Number(v) || 0), 0) !== 100)) throw new Error('The weights of all orders, drive-thru and dine-in must add up to 100%.')
       for (const r of rows.filter((r) => r._del && r.id && !r.locked)) check(await sb.from('eval_aspects').update({ active: false }).eq('id', r.id))
       const out = keep.map((r, i) => ({ ...(r.id ? { id: r.id } : {}), name: r.name.trim(), description: r.description || null, weight: Number(r.weight), sort: i + 1,
         active: r.locked ? true : !!r.active, kind: r.kind || 'deviations', pts_per_unit: Number(r.pts_per_unit), target: r.kind === 'metric' || r.kind === 'speed' ? Number(r.target) : null, target2: r.kind === 'speed' ? Number(r.target2) : null,
-        target_pct: r.kind === 'speed' ? Number(r.target_pct) : null, target_pct2: r.kind === 'speed' ? Number(r.target_pct2) : null }))
+        target_pct: r.kind === 'speed' ? Number(r.target_pct) : null, target_pct2: r.kind === 'speed' ? Number(r.target_pct2) : null,
+        target3: r.kind === 'speed' ? Number(r.target3) : null, target_pct3: r.kind === 'speed' ? Number(r.target_pct3) : null,
+        w1: r.kind === 'speed' ? Number(r.w1) || 0 : null, w2: r.kind === 'speed' ? Number(r.w2) || 0 : null, w3: r.kind === 'speed' ? Number(r.w3) || 0 : null }))
       const upd = out.filter((r) => r.id), ins = out.filter((r) => !r.id)
       if (upd.length) check(await sb.from('eval_aspects').upsert(upd))
       if (ins.length) check(await sb.from('eval_aspects').insert(ins))
@@ -890,8 +901,16 @@ function Aspects() {
                 <div className="inline"><b className="sgl">Drive-thru</b>
                   <label>% of orders<input className="num sm" type="number" min="1" max="100" step="1" value={r.target_pct2 ?? ''} onChange={(e) => set(i, 'target_pct2', e.target.value)} /></label>
                   <label>within<TimeInput value={r.target2} onSave={(s) => set(i, 'target2', s)} /></label></div>
+                <div className="inline"><b className="sgl">Dine-in</b>
+                  <label>% of orders<input className="num sm" type="number" min="1" max="100" step="1" value={r.target_pct3 ?? ''} onChange={(e) => set(i, 'target_pct3', e.target.value)} /></label>
+                  <label>within<TimeInput value={r.target3} onSave={(s) => set(i, 'target3', s)} /></label></div>
+                <div className="inline"><b className="sgl">Weight in the score</b>
+                  <label>All orders %<input className="num sm" type="number" min="0" max="100" step="1" value={r.w1 ?? ''} onChange={(e) => set(i, 'w1', e.target.value)} /></label>
+                  <label>Drive-thru %<input className="num sm" type="number" min="0" max="100" step="1" value={r.w2 ?? ''} onChange={(e) => set(i, 'w2', e.target.value)} /></label>
+                  <label>Dine-in %<input className="num sm" type="number" min="0" max="100" step="1" value={r.w3 ?? ''} onChange={(e) => set(i, 'w3', e.target.value)} /></label>
+                  <span className={'small ' + ([r.w1, r.w2, r.w3].reduce((t, v) => t + (Number(v) || 0), 0) === 100 ? 'muted' : 'bad')}>{[r.w1, r.w2, r.w3].reduce((t, v) => t + (Number(v) || 0), 0)}% of 100%</span></div>
                 <div className="inline"><label>Points lost per 1% under the goal<input className="num sm" type="number" min="0" step="0.1" value={r.pts_per_unit} onChange={(e) => set(i, 'pts_per_unit', e.target.value)} /></label></div>
-                <p className="small muted">Example: goal 80% within 8:00, actual 74% → 6% under × {Number(r.pts_per_unit) || 0} = {(6 * (Number(r.pts_per_unit) || 0)).toFixed(1)} points off that half; the score is the average of all orders and drive-thru.</p>
+                <p className="small muted">Example: goal 80% within 8:00, actual 74% → 6% under × {Number(r.pts_per_unit) || 0} = {(6 * (Number(r.pts_per_unit) || 0)).toFixed(1)} points off that part; the score is the average of all orders, drive-thru and dine-in with their weights.</p>
               </div>
             ) : r.kind === 'metric' ? (
               <div className="inline">
@@ -935,7 +954,7 @@ function LogLine({ l, showCard }) {
         <thead><tr><th className="left">Aspect</th><th>Weight</th><th>Score</th><th className="left">Deviations / actual</th></tr></thead>
         <tbody>{(snap.aspects || []).map((a) => (
           <tr key={a.aspect_name}><td className="left">{a.aspect_name}</td><td>{Number(a.weight)}%</td><td>{a.score == null ? '—' : +Number(a.score).toFixed(1)}</td>
-            <td className="left">{a.kind === 'speed' ? (a.actual_pct != null ? `${a.actual_pct}% within ${mmss(a.target)} (goal ${a.target_pct}%)` + (a.actual_pct2 != null ? ` · drive-thru ${a.actual_pct2}% within ${mmss(a.target2)} (goal ${a.target_pct2}%)` : '') : '—')
+            <td className="left">{a.kind === 'speed' ? (a.actual_pct != null ? `${a.actual_pct}% within ${mmss(a.target)} (goal ${a.target_pct}%)` + (a.actual_pct2 != null ? ` · drive-thru ${a.actual_pct2}% within ${mmss(a.target2)} (goal ${a.target_pct2}%)` : '') + (a.actual_pct3 != null ? ` · dine-in ${a.actual_pct3}% within ${mmss(a.target3)} (goal ${a.target_pct3}%)` : '') : '—')
               : a.kind === 'metric' ? (a.actual != null ? Number(a.actual) + '% vs ' + Number(a.target) + '%' : '—')
               : (a.deviations || []).length ? (a.deviations || []).map((d) => d.note).join(' · ') : 'No deviations'}</td></tr>))}</tbody>
       </table>
