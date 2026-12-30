@@ -451,8 +451,8 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
     if (local) return
     setSaving('Saving…')
     try {
-      const { deviations, notes, actual, actual2, actual_pct, actual_pct2, period, comment, checked, source } = next
-      check(await sb.from('evaluation_scores').update({ deviations, notes: notes || [], actual: num(actual), actual2: num(actual2), actual_pct: num(actual_pct), actual_pct2: num(actual_pct2), period: period || null, comment: comment || null, checked: !!checked, source: source || null, score: lineScore(next) })
+      const { deviations, comment_photos, actual, actual2, actual_pct, actual_pct2, period, comment, checked, source } = next
+      check(await sb.from('evaluation_scores').update({ deviations, comment_photos: comment_photos || [], actual: num(actual), actual2: num(actual2), actual_pct: num(actual_pct), actual_pct2: num(actual_pct2), period: period || null, comment: comment || null, checked: !!checked, source: source || null, score: lineScore(next) })
         .eq('evaluation_id', id).eq('aspect_name', l.aspect_name))
       setSaving('Saved')
     } catch (x) { setSaving(''); ask.alert(x.message) }
@@ -472,7 +472,6 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
     if (!e.period_start || !e.period_end) return ask.alert('Choose the evaluation period first.')
     if (p.done < p.of) return ask.alert('Still to review:\n' + scores.filter((x) => lineScore(x) == null).map((x) => '• ' + x.aspect_name + (x.kind === 'metric' ? ' (type the actual %)' : x.kind === 'speed' ? ' (type the % of orders within the goal time)' : ' (add deviations or mark No deviations)')).join('\n'))
     if (scores.some((x) => (x.deviations || []).some((d) => !d.note?.trim()))) return ask.alert('Describe every deviation (or remove the empty ones) before submitting.')
-    if (scores.some((x) => (x.notes || []).some((d) => !d.note?.trim() && !(d.photos || []).length))) return ask.alert('Write every note or add a photo to it (or remove the empty ones) before submitting.')
     if (!await ask.confirm(`Submit this scorecard with a total of ${p.pct.toFixed(1)}%? After this the store can see it, and only an admin can reopen it.`)) return
     try { check(await sb.rpc('submit_evaluation', { p_id: id })); load() } catch (x) { ask.alert(x.message) }
   }
@@ -590,9 +589,10 @@ function Card({ id, ref_, me, isAdmin, myStore, canScore }) {
                   {!devs.length && !l.checked && <span className="small muted">Not reviewed yet</span>}
                 </div>}
               </>}
-              <AspectNotes l={l} evalId={id} editable={editable} save={saveLine} />
               {editable ? <textarea rows="2" placeholder="Comments (optional)" value={l.comment || ''} onChange={(x) => saveLine(l, { comment: x.target.value }, true)} onBlur={() => saveLine(l, {})} />
                 : l.comment && <p className="aspectnote">{l.comment}</p>}
+              {/* photos with the comments: recorded, no points lost */}
+              {(editable || (l.comment_photos || []).length > 0) && <div className="commentphotos"><Photos evalId={id} paths={l.comment_photos || []} editable={editable} onChange={(ph) => saveLine(l, { comment_photos: ph })} /></div>}
             </div>
           )
         })}
@@ -968,27 +968,6 @@ function ChangeLog() {
       {!rows.length ? <p className="muted">Nothing yet.</p> : <ol className="loglist">{rows.map((l) => <LogLine key={l.id} l={l} showCard />)}</ol>}
     </>
   )
-}
-
-// notes on an aspect: what is worth recording, with photos, without losing points (unlike a deviation)
-function AspectNotes({ l, evalId, editable, save }) {
-  const notes = l.notes || []
-  if (!editable && !notes.length) return null
-  const set = (i, patch, local) => save(l, { notes: notes.map((y, j) => (j === i ? { ...y, ...patch } : y)) }, local)
-  return (
-    <div className="aspnotes">
-      {notes.length > 0 && <ul className="aspnotelist">{notes.map((d, i) => (
-        <li key={i}><span className="aspnotetag">Note</span>
-          {editable ? <span className="devrow">
-            <input value={d.note || ''} placeholder="What to note (does not take points)" autoFocus={!d.note && !(d.photos || []).length}
-              onChange={(x) => set(i, { note: x.target.value }, true)} onBlur={() => save(l, {})} />
-            <button className="link small" aria-label="Remove note" onClick={async () => {
-              if ((d.photos || []).length && !await ask.confirm('Remove this note and its photos?')) return
-              removePhotos(d.photos); save(l, { notes: notes.filter((_, j) => j !== i) }) }}><Icon name="x" size={16} /></button>
-          </span> : <span>{d.note}</span>}
-          <Photos evalId={evalId} paths={d.photos || []} editable={editable} onChange={(ph) => set(i, { photos: ph })} /></li>))}</ul>}
-      {editable && <button className="small addnote" onClick={() => save(l, { notes: [...notes, { note: '' }] }, true)}>+ Add note</button>}
-    </div>)
 }
 
 // Settings: where each level of the total score starts (the label and color of a total; the score does not change)

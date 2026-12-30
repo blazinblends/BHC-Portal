@@ -13,3 +13,6 @@ returns jsonb language sql stable security definer set search_path = public as $
   end
 $$;
 grant execute on function eval_toast_period2(text, date, date, int, int) to authenticated;
+
+-- photos go with the aspect's comments instead of separate notes (the notes column stays, unused)
+alter table evaluation_scores add column if not exists comment_photos text[] not null default '{}';
