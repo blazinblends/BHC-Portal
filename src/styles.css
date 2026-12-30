@@ -1439,7 +1439,9 @@ th .tipbox { font-weight: 500; }
 .aspnotelist .devrow { display: flex; gap: 6px; align-items: center; }
 .aspnotelist .devrow input { flex: 1; }
 /* expenses grouped by day and vendor */
-.fingroupchk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; white-space: nowrap; margin: 0 0 0 10px; }
+.fingroupchk { display: inline-flex !important; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; white-space: nowrap; margin: 0 !important; flex: 0 0 auto !important; }
+.ofilterbtns:has(.fingroupchk) { flex-wrap: wrap; min-width: 0; max-width: 100%; justify-content: flex-end; }
+@media (max-width: 760px) { .ofilterbtns:has(.fingroupchk) { width: 100%; justify-content: flex-start; } }
 .fingrouprow.on { background: #fff6e0; }
 .fingroupsub { background: #fafafa; font-size: 13px; }
 .fingroupsub .finxven { padding-left: 14px; color: #555; }
