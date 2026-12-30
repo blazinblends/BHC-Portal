@@ -314,9 +314,18 @@ const whoOf = (x, people) => x.role === 'person' ? (x.people || []).map((e) => n
 // management: the tasks I assigned, one card each, with who has it and whether it is done
 function AssignedBy({ title, mine, sent, people, reload, onEdit }) {
   if (sent == null) return <p className="muted">Loading…</p>
-  // only what is still open: a task disappears once everyone it went to has done it
+  // open ones first (by due date), then the done ones: they stay until whoever assigned them closes them
+  const allDone = (its) => its.every((x) => x.done)
   const groups = [...sent.reduce((m, x) => m.set(x.def_id, [...(m.get(x.def_id) || []), x]), new Map()).values()]
-    .filter((its) => its.some((x) => !x.done)).sort((a, b) => a[0].due.localeCompare(b[0].due))
+    .sort((a, b) => (allDone(a) - allDone(b)) || a[0].due.localeCompare(b[0].due))
+  const doneTxt = (i) => i.done_at ? `${new Date(i.done_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Chicago' })}${i.done_by ? ' by ' + nameIn(people, i.done_by) : i.auto ? ' (seen by the portal)' : ''}` : ''
+  async function close(x) {
+    try { check(await sb.from('task_defs').update({ active: false, closed_at: new Date().toISOString(), closed_by: (await sb.auth.getUser()).data.user?.email || null }).eq('id', x.def_id)); reload() } catch (e) { ask.alert(e.message) }
+  }
+  async function reopen(its) {
+    if (!await ask.confirm(`Send “${its[0].title}” back as not done? It shows again as pending for ${its.length > 1 ? 'everyone' : 'the person'} it went to.`)) return
+    try { for (const i of its.filter((y) => y.done && !y.auto)) check(await sb.rpc('task_mark', { p_def: i.def_id, p_store: i.store_code, p_start: i.pstart, p_done: false })); reload() } catch (e) { ask.alert(e.message) }
+  }
   async function cancel(x) {
     if (!await ask.confirm(`Cancel the task “${x.title}”? It disappears for everyone it was sent to.`)) return
     try { check(await sb.from('task_defs').delete().eq('id', x.def_id)); reload() } catch (e) { ask.alert(e.message) }
@@ -324,7 +333,8 @@ function AssignedBy({ title, mine, sent, people, reload, onEdit }) {
   if (!mine && !groups.length) return null
   return (<>
     <h2 className="finh2">{title}</h2>
-    {!groups.length ? <p className="muted">Nothing you assigned is pending. Use “+ Quick task” for something for today, or Manage for tasks that repeat.</p>
+    {mine && <ClosedTasks people={people} reload={reload} />}
+    {!groups.length ? <p className="muted">Nothing you assigned is open. Use “+ Quick task” for something for today, or Manage for tasks that repeat.</p>
       : <div className="finlist">{groups.map((its) => { const x = its[0], done = its.filter((i) => i.done).length, late = its.some((i) => i.overdue)
         return (
           <article key={x.def_id} className={'orow finrow task-' + (done === its.length ? 'done' : late ? 'late' : 'open')}>
@@ -332,8 +342,12 @@ function AssignedBy({ title, mine, sent, people, reload, onEdit }) {
               {its.length > 1 ? <span className={'spill ' + (done === its.length ? 'ok' : late ? 'bad' : 'even')}>{done} of {its.length} done</span> : status(x)}</div>
             {x.details && <div className="small">{x.details}</div>}
             {its.length > 1 && done < its.length && <div className="muted small">Pending: {its.filter((i) => !i.done).map((i) => i.store_name || whoOf(i, people)).join(', ')}</div>}
+            {done === its.length && <div className="small taskdoneline">Done {its.length > 1 ? its.map((i) => `${i.store_name || whoOf(i, people)}: ${doneTxt(i)}`).join(' · ') : doneTxt(x)}</div>}
             {!mine && <div className="muted small">Set by {creator(x.created_by, people)}</div>}
-            {mine && <div className="finrowbtns">
+            {mine && done === its.length && <div className="finrowbtns">
+              {its.some((i) => !i.auto) && <button className="small" onClick={() => reopen(its)}>Reopen</button>}
+              {x.freq === 'once' && <button className="small" onClick={() => close(x)}>Close task</button>}</div>}
+            {mine && done < its.length && <div className="finrowbtns">
               {x.role === 'person' ? <button className="small" onClick={() => onEdit({ id: x.def_id, title: x.title, details: x.details || '', people: x.people || [], due_on: x.due, duePick: x.due === todayCT() ? 'today' : x.due === addDays(todayCT(), 1) ? 'tomorrow' : 'date' })}>Edit</button>
                 : <a className="btnlink small" href="#tasks/manage">Edit in Manage</a>}
               {x.freq === 'once' && <button className="small" onClick={() => cancel(x)}>Cancel task</button>}</div>}
@@ -374,4 +388,32 @@ function QuickForm({ form, setForm, people, reload }) {
       </div>
       <div className="plcardfoot"><button className="small" onClick={() => setForm(null)}>Cancel</button><button className="small" disabled={busy} onClick={save}>{busy ? 'Saving…' : form.id ? 'Save' : 'Send'}</button></div>
     </div>)
+}
+
+// one-time tasks I closed (last 30 days): who did them and when
+function ClosedTasks({ people }) {
+  const [open, setOpen] = useState(false)
+  const [rows, setRows] = useState(null)
+  useEffect(() => {
+    if (!open) return
+    ;(async () => {
+      const { data: u } = await sb.auth.getUser()
+      const since = new Date(Date.now() - 30 * 86400000).toISOString()
+      const { data: defs } = await sb.from('task_defs').select('id,title,people,closed_at,closed_by,due_on').eq('created_by', u.user?.email || '').not('closed_at', 'is', null).gte('closed_at', since).order('closed_at', { ascending: false }).limit(50)
+      const ids = (defs || []).map((d) => d.id)
+      const { data: dn } = ids.length ? await sb.from('task_done').select('def_id,done_at,done_by').in('def_id', ids) : { data: [] }
+      setRows((defs || []).map((d) => ({ ...d, dn: (dn || []).find((x) => x.def_id === d.id) })))
+    })()
+  }, [open])
+  const t = (v) => new Date(v).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Chicago' })
+  return (<div className="taskclosed">
+    <button className="link small" onClick={() => setOpen(!open)}>{open ? 'Hide closed tasks' : 'Show closed tasks (last 30 days)'}</button>
+    {open && (rows == null ? <p className="muted small">Loading…</p> : !rows.length ? <p className="muted small">No closed tasks in the last 30 days.</p>
+      : <div className="finxlist">{rows.map((r) => (
+        <div key={r.id} className="finxrow taskclosedrow">
+          <span className="finxven"><b>{r.title}</b><small> · {(r.people || []).map((e) => nameIn(people, e)).join(', ')}</small></span>
+          <span className="finxstore">{r.dn ? `Done ${t(r.dn.done_at)} by ${nameIn(people, r.dn.done_by)}` : 'Closed without being done'}</span>
+          <span className="finxamt muted small">Closed {t(r.closed_at)}</span>
+        </div>))}</div>)}
+  </div>)
 }

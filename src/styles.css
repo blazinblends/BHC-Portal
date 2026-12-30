@@ -1458,3 +1458,6 @@ th .tipbox { font-weight: 500; }
 .scandone { margin-top: 10px; } .scandone p { margin: 2px 0; }
 .scanrow { grid-template-columns: 60px minmax(0, 1fr) auto auto; }
 .homescan { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 56px; font-size: 18px; border-radius: 14px; margin: 0 0 14px; text-decoration: none; }
+.taskdoneline { color: #2b8a3e; font-weight: 600; margin-top: 4px; }
+.taskclosed { margin: -4px 0 10px; }
+.taskclosedrow { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.4fr) auto; }
