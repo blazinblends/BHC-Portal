@@ -15,10 +15,41 @@ const monthLabel = (ym) => new Date(ym + '-15T12:00:00Z').toLocaleDateString('en
 const dmy = (d) => (d ? new Date(d.length === 10 ? d + 'T12:00:00' : d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '')
 const hm = (t) => (t ? new Date(t).toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' }) : '—')
 const nameOf = (e) => e ? [e.chosen_name || e.first_name, e.last_name].filter(Boolean).join(' ') || 'No name' : ''
-export const GRACE = 5   // minutes after the scheduled start that still count as on time
-
-export const LEVELS = [['verbal', 'Verbal warning'], ['written', 'Written warning'], ['final', 'Final warning'], ['suspension', 'Suspension']]
-export const REASONS = [['tardiness', 'Tardiness'], ['attendance', 'Attendance / no-show'], ['conduct', 'Conduct'], ['food_safety', 'Food safety'], ['cash', 'Cash handling'], ['policy', 'Policy (phone, uniform…)'], ['other', 'Other']]
+// settings (Evaluations > Settings > Employees): grace minutes, score levels, write-up types and reasons; aspect weights live on the aspects
+export let GRACE = 5   // minutes after the scheduled start that still count as on time
+export const DEFAULT_STAFF_LEVELS = [{ from: 4.5, label: 'Excellent' }, { from: 3.5, label: 'Good' }, { from: 2.5, label: 'Needs improvement' }, { from: 0, label: 'At risk' }]
+let SLEVELS = DEFAULT_STAFF_LEVELS
+export let LEVELS = [['coaching', 'Coaching (documented talk)'], ['verbal', 'Verbal warning'], ['written', 'Written warning'], ['final', 'Final warning'], ['suspension', 'Suspension'], ['termination', 'Termination']]
+let LEVELS_ON = LEVELS.map((x) => x[0])
+let REASONS_ON = null
+let WEIGHTS = {}
+let cfgP = null
+export function loadStaffCfg(force) {
+  if (cfgP && !force) return cfgP
+  cfgP = Promise.all([sb.from('staff_settings').select('*').eq('id', 1).maybeSingle(), sb.from('staff_review_aspects').select('name,weight,active')]).then(([{ data: c }, { data: a }]) => {
+    if (c) {
+      GRACE = Number(c.grace_min ?? 5)
+      if (Array.isArray(c.levels) && c.levels.length === 4) SLEVELS = c.levels
+      if (Array.isArray(c.wu_types) && c.wu_types.length) { LEVELS = c.wu_types.map((x) => [x.key, x.label]); LEVELS_ON = c.wu_types.filter((x) => x.active).map((x) => x.key) }
+      if (Array.isArray(c.wu_reasons) && c.wu_reasons.length) { REASONS = c.wu_reasons.map((x) => [x.key, x.label]); REASONS_ON = c.wu_reasons.filter((x) => x.active).map((x) => x.key) }
+    }
+    WEIGHTS = Object.fromEntries((a || []).map((x) => [x.name, Number(x.weight)]))
+    return true
+  }).catch(() => true)
+  return cfgP
+}
+export function useStaffCfg() {
+  const [n, setN] = useState(0)
+  useEffect(() => { let on = true; loadStaffCfg().then(() => on && setN((x) => x + 1)); return () => { on = false } }, [])
+  return n
+}
+const LV_CLS = ['b-top', 'b-ok', 'b-warn', 'b-bad']
+export function staffBand(v) {
+  if (v == null) return null
+  for (let i = 0; i < 3; i++) if (v >= Number(SLEVELS[i].from)) return { label: SLEVELS[i].label, cls: LV_CLS[i] }
+  return { label: SLEVELS[3].label, cls: LV_CLS[3] }
+}
+export let REASONS = [['tardiness', 'Tardiness'], ['attendance', 'Attendance / no-show'], ['conduct', 'Conduct'], ['food_safety', 'Food safety'], ['cash', 'Cash handling'], ['policy', 'Policy (phone, uniform…)'], ['other', 'Other']]
 const label = (list, k) => list.find((x) => x[0] === k)?.[1] || k
 
 // punctuality of a set of attendance rows
@@ -39,7 +70,16 @@ async function loadMarked() {
   const { data } = await sb.from('staff_jobs').select('*')
   return new Set((data || []).filter((x) => x.evaluate).map((x) => x.job))
 }
-const avgScore = (s) => { const v = Object.values(s || {}).map(Number).filter((x) => x > 0); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null }
+// weighted average of the monthly review (aspects with no weight on file count as the average weight)
+const avgScore = (s) => {
+  const v = Object.entries(s || {}).map(([k, x]) => [Number(x), WEIGHTS[k]]).filter(([x]) => x > 0)
+  if (!v.length) return null
+  const known = Object.values(WEIGHTS).filter((w) => w > 0), dflt = known.length ? known.reduce((a, b) => a + b, 0) / known.length : 1
+  const ws = v.map(([x, w]) => [x, w == null ? dflt : w])
+  const sw = ws.reduce((t, [, w]) => t + w, 0)
+  return sw > 0 ? ws.reduce((t, [x, w]) => t + x * w, 0) / sw : v.reduce((t, [x]) => t + x, 0) / v.length
+}
+const Band = ({ v }) => { const b = staffBand(v); return b ? <span className={'band ' + b.cls}>{b.label}</span> : null }
 
 async function all(q) {   // page through more than 1000 rows
   const out = []
@@ -49,6 +89,7 @@ async function all(q) {   // page through more than 1000 rows
 
 /* ── Team list ─────────────────────────────────────── */
 export function TeamList({ ref_, me, readAll, myStore, isAdmin }) {
+  const cfgN = useStaffCfg()
   const stores = ref_.stores.filter((s) => s.active !== false && (readAll || s.code === myStore))
   const [store, setStore] = useState(() => { try { return localStorage.getItem('teamStore') || myStore || stores[0]?.code || '' } catch { return myStore || '' } })
   const st = readAll ? store : myStore
@@ -92,7 +133,7 @@ export function TeamList({ ref_, me, readAll, myStore, isAdmin }) {
       const w = data.wus.filter((x) => x.employee_guid === e.guid)
       return { e, p, rv: rv ? avgScore(rv.scores) : null, w }
     })
-  }, [data, q, showOff, everyone])
+  }, [data, q, showOff, everyone, cfgN])
   const toReview = rows.filter((x) => x.e.active && x.rv == null && x.p.shifts > 0).length
   const isPast = month < monthOf(today())
   return (
@@ -121,11 +162,11 @@ export function TeamList({ ref_, me, readAll, myStore, isAdmin }) {
               <td className={p.pct != null && p.pct < 90 ? 'below' : ''}>{p.pct == null ? '—' : p.pct + '%'}</td>
               <td className={p.late ? 'below' : 'muted'}>{p.late || '—'}</td>
               <td className={p.noShow ? 'below' : 'muted'}>{p.noShow || '—'}</td>
-              <td>{rv == null ? <span className="muted">—</span> : <b>{rv.toFixed(1)}</b>}</td>
+              <td>{rv == null ? <span className="muted">—</span> : <><b>{rv.toFixed(1)}</b> <Band v={rv} /></>}</td>
               <td className={w.length ? 'below' : 'muted'}>{w.length || '—'}</td>
             </tr>))}</tbody>
         </table></div>
-        <p className="muted small">On time = clocked in no more than {GRACE} min after the scheduled start in Toast. No-show = scheduled with no clock-in. Review = average of the monthly review (1–5).</p>
+        <p className="muted small">On time = clocked in no more than {GRACE} min after the scheduled start in Toast. No-show = scheduled with no clock-in. Review = weighted average of the monthly review (1–5).</p>
       </>}
     </section>
   )
@@ -133,6 +174,7 @@ export function TeamList({ ref_, me, readAll, myStore, isAdmin }) {
 
 /* ── One employee ─────────────────────────────────── */
 export function Employee({ store, guid, me, ref_ }) {
+  useStaffCfg()
   const [e, setE] = useState(undefined)
   const [att, setAtt] = useState([])
   const [revs, setRevs] = useState([])
@@ -212,7 +254,7 @@ export function Employee({ store, guid, me, ref_ }) {
         <div className="plstat main"><span>On time</span><b className={p.pct != null && p.pct < 90 ? 'bad' : ''}>{p.pct == null ? '—' : p.pct + '%'}</b><small>{p.onTime} of {p.shifts} scheduled shifts</small></div>
         <div className="plstat"><span>Late</span><b className={p.late ? 'bad' : ''}>{p.late}</b><small>{p.late ? `avg ${p.avgLate} min late` : `over ${GRACE} min`}</small></div>
         <div className="plstat"><span>No-shows</span><b className={p.noShow ? 'bad' : ''}>{p.noShow}</b><small>scheduled, never clocked in</small></div>
-        <div className="plstat"><span>Monthly review</span><b>{curRev ? avgScore(curRev.scores).toFixed(1) : '—'}</b><small>{curRev ? `of 5 · by ${curRev.by_name || curRev.by_email}` : 'not done for this month'}</small></div>
+        <div className="plstat"><span>Monthly review</span><b>{curRev ? avgScore(curRev.scores).toFixed(1) : '—'}</b>{curRev && <Band v={avgScore(curRev.scores)} />}<small>{curRev ? `of 5 · by ${curRev.by_name || curRev.by_email}` : 'not done for this month'}</small></div>
         <div className="plstat"><span>Write-ups</span><b className={wus.length ? 'bad' : ''}>{wus.length}</b><small>on record, all time</small></div>
       </div>
 
@@ -226,7 +268,7 @@ export function Employee({ store, guid, me, ref_ }) {
       </div>}
 
       <div className="plcard">
-        <div className="plcardhead"><div><h3>Monthly reviews</h3><span className="muted small">{aspects.map((a) => a.name).join(' · ')} — each from 1 to 5</span></div>
+        <div className="plcardhead"><div><h3>Monthly reviews</h3><span className="muted small">{aspects.map((a) => `${a.name} ${Number(a.weight ?? 0)}%`).join(' · ')} — each from 1 to 5</span></div>
           {canWrite && !form && <button className="primary" style={{ marginLeft: 'auto' }} onClick={() => setForm({ month, scores: { ...(curRev?.scores || {}) }, comment: curRev?.comment || '' })}>{curRev ? 'Edit' : 'Review'} {monthLabel(month)}</button>}</div>
         <div className="detailsbody">
           {form && <div className="reviewform">
@@ -242,21 +284,21 @@ export function Employee({ store, guid, me, ref_ }) {
           {!revs.length ? !form && <p className="muted small">No reviews yet.</p> : <div className="scroll"><table className="grid pltable">
             <thead><tr><th className="left">Month</th>{aspects.map((a) => <th key={a.id}>{a.name}</th>)}<th>Average</th><th className="left">By</th></tr></thead>
             <tbody>{revs.map((r) => <tr key={r.id}><td className="left">{monthLabel(r.month.slice(0, 7))}</td>{aspects.map((a) => <td key={a.id}>{r.scores?.[a.name] ?? '—'}</td>)}
-              <td><b>{avgScore(r.scores)?.toFixed(1) ?? '—'}</b></td><td className="left muted small">{r.by_name || r.by_email}{r.comment ? <div>“{r.comment}”</div> : null}</td></tr>)}</tbody>
+              <td><b>{avgScore(r.scores)?.toFixed(1) ?? '—'}</b> <Band v={avgScore(r.scores)} /></td><td className="left muted small">{r.by_name || r.by_email}{r.comment ? <div>“{r.comment}”</div> : null}</td></tr>)}</tbody>
           </table></div>}
         </div>
       </div>
 
       <div className="plcard warncard">
         <div className="plcardhead"><div><h3><span aria-hidden="true">⚠</span> Warnings and write-ups</h3>
-          <span className="muted small">{LEVELS.map(([k, l]) => `${wus.filter((w) => w.level === k).length} ${l.split(' ')[0].toLowerCase()}`).join(' · ')} · kept on record: can’t be changed or deleted</span></div>
-          {canWrite && !wform && <button style={{ marginLeft: 'auto' }} onClick={() => setWform({ date: today(), level: 'verbal', reason: 'tardiness', description: '', witness: '', photos: [] })}>+ New write-up</button>}</div>
+          <span className="muted small">{LEVELS.filter(([k]) => LEVELS_ON.includes(k) || wus.some((w) => w.level === k)).map(([k, l]) => `${wus.filter((w) => w.level === k).length} ${l.split(' ')[0].toLowerCase()}`).join(' · ')} · kept on record: can’t be changed or deleted</span></div>
+          {canWrite && !wform && <button style={{ marginLeft: 'auto' }} onClick={() => setWform({ date: today(), level: LEVELS_ON.includes('verbal') ? 'verbal' : LEVELS_ON[0], reason: (REASONS_ON || REASONS.map((x) => x[0]))[0], description: '', witness: '', photos: [] })}>+ New write-up</button>}</div>
         <div className="detailsbody">
           {wform && <div className="reviewform">
             <div className="inline">
               <label>Date<input type="date" value={wform.date} max={today()} onChange={(x) => setWform({ ...wform, date: x.target.value })} /></label>
-              <label>Type<select value={wform.level} onChange={(x) => setWform({ ...wform, level: x.target.value })}>{LEVELS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
-              <label>Reason<select value={wform.reason} onChange={(x) => setWform({ ...wform, reason: x.target.value })}>{REASONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+              <label>Type<select value={wform.level} onChange={(x) => setWform({ ...wform, level: x.target.value })}>{LEVELS.filter(([k]) => LEVELS_ON.includes(k)).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+              <label>Reason<select value={wform.reason} onChange={(x) => setWform({ ...wform, reason: x.target.value })}>{REASONS.filter(([k]) => !REASONS_ON || REASONS_ON.includes(k)).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
             </div>
             <label>What happened<textarea rows="3" value={wform.description} onChange={(x) => setWform({ ...wform, description: x.target.value })} placeholder="Facts: what, when, what was said, what is expected from now on" /></label>
             <label>Witness (optional)<input value={wform.witness} onChange={(x) => setWform({ ...wform, witness: x.target.value })} /></label>
@@ -264,8 +306,8 @@ export function Employee({ store, guid, me, ref_ }) {
             <div className="actions"><button onClick={() => setWform(null)}>Cancel</button><button className="primary" onClick={saveWriteup}>Save write-up</button></div>
           </div>}
           {!wus.length ? !wform && <p className="muted small">No warnings or write-ups.</p> : <ol className="writeups">{wus.map((w) => (
-            <li key={w.id} className={'writeup lv-' + w.level}>
-              <div><span className={'lvtag lv-' + w.level}>{label(LEVELS, w.level)}</span> <b>{label(REASONS, w.reason)}</b> · {dmy(w.incident_date)}</div>
+            <li key={w.id} className={'writeup lv-' + w.level + ' lvx'}>
+              <div><span className={'lvtag lvx lv-' + w.level}>{label(LEVELS, w.level)}</span> <b>{label(REASONS, w.reason)}</b> · {dmy(w.incident_date)}</div>
               <p>{w.description}</p>
               {w.witness && <div className="small muted">Witness: {w.witness}</div>}
               {w.photos?.length > 0 && <DocPhotos store={store} paths={w.photos} readOnly />}
@@ -372,29 +414,128 @@ export function ReviewAspects() {
   useEffect(() => { load() }, [])
   if (!rows) return <p className="muted">Loading…</p>
   const set = (i, k, v) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)))
+  const sum = Math.round(rows.filter((r) => r.active).reduce((t, r) => t + (Number(r.weight) || 0), 0) * 10) / 10
   async function save() {
     try {
       if (rows.some((r) => r.active && !r.name?.trim())) throw new Error('Every aspect needs a name.')
       if (!rows.some((r) => r.active)) throw new Error('Keep at least one aspect.')
-      const out = rows.map((r, i) => ({ ...(r.id ? { id: r.id } : {}), name: r.name.trim(), sort: i + 1, active: !!r.active }))
+      if (rows.some((r) => r.active && !(Number(r.weight) > 0))) throw new Error('Every active aspect needs a weight above 0%.')
+      if (sum !== 100) throw new Error(`The weights of the active aspects add up to ${sum}%; they must add up to 100%.`)
+      const out = rows.map((r, i) => ({ ...(r.id ? { id: r.id } : {}), name: r.name.trim(), sort: i + 1, active: !!r.active, weight: r.active ? Number(r.weight) : 0 }))
       const upd = out.filter((r) => r.id), ins = out.filter((r) => !r.id)
       if (upd.length) check(await sb.from('staff_review_aspects').upsert(upd))
       if (ins.length) check(await sb.from('staff_review_aspects').insert(ins))
-      setM({ ok: 'Saved. Reviews already done keep their scores.' }); load()
+      setM({ ok: 'Saved. Reviews already done keep their scores; their average uses the new weights.' }); load(); loadStaffCfg(true)
     } catch (e) { setM({ err: e.message }) }
   }
   return (
     <div className="plcard">
-      <div className="plcardhead"><div><h3>Employee monthly review</h3><span className="muted small">The aspects the manager scores from 1 to 5 each month. Punctuality comes from Toast.</span></div></div>
+      <div className="plcardhead"><div><h3>Employee monthly review</h3><span className="muted small">The aspects the manager scores from 1 to 5 each month, and how much each weighs in the average. Punctuality comes from Toast.</span></div></div>
       <div className="detailsbody">
         {rows.map((r, i) => (
           <div key={r.id || 'n' + i} className="inline">
             <label style={{ flex: '2 1 220px' }}>Aspect<input value={r.name} onChange={(e) => set(i, 'name', e.target.value)} /></label>
+            <label>Weight %<input className="num sm" type="number" min="0" max="100" step="1" disabled={!r.active} value={r.active ? (r.weight ?? '') : ''} onChange={(e) => set(i, 'weight', e.target.value)} /></label>
             <label className="check"><input type="checkbox" checked={r.active} onChange={(e) => set(i, 'active', e.target.checked)} /> Active</label>
           </div>))}
-        <div className="actions"><button onClick={() => setRows([...rows, { name: '', active: true }])}>+ Aspect</button><button className="primary" onClick={save}>Save</button></div>
+        <p className={'small ' + (sum === 100 ? 'muted' : 'bad')}>Active aspects add up to {sum}% of 100%.</p>
+        <div className="actions"><button onClick={() => setRows([...rows, { name: '', active: true, weight: 0 }])}>+ Aspect</button><button className="primary" onClick={save}>Save</button></div>
         {m && <p className={m.err ? 'error' : 'ok'}>{m.err || m.ok}</p>}
       </div>
     </div>
   )
+}
+
+/* ── Settings: punctuality, score levels, write-up types and reasons ── */
+const slug = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40) || 'item'
+export function StaffSettings() {
+  const [c, setC] = useState(null)
+  const [used, setUsed] = useState({ t: new Set(), r: new Set() })
+  const [m, setM] = useState(null)
+  const load = async () => {
+    const d = check(await sb.from('staff_settings').select('*').eq('id', 1).maybeSingle())
+    setC({ grace_min: String(d?.grace_min ?? 5), levels: (d?.levels || DEFAULT_STAFF_LEVELS).map((x) => ({ ...x, from: String(x.from) })), wu_types: d?.wu_types || [], wu_reasons: d?.wu_reasons || [] })
+    const { data: w } = await sb.from('employee_writeups').select('level,reason')
+    setUsed({ t: new Set((w || []).map((x) => x.level)), r: new Set((w || []).map((x) => x.reason)) })
+  }
+  useEffect(() => { load().catch((e) => setM({ err: e.message })) }, [])
+  if (!c) return m ? <p className="error">{m.err}</p> : <p className="muted">Loading…</p>
+  const setLv = (i, k, v) => setC({ ...c, levels: c.levels.map((x, j) => (j === i ? { ...x, [k]: v } : x)) })
+  const setL = (list, i, k, v) => setC({ ...c, [list]: c[list].map((x, j) => (j === i ? { ...x, [k]: v } : x)) })
+  const move = (list, i, d) => { const a = [...c[list]]; const j = i + d; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; setC({ ...c, [list]: a }) }
+  const add = (list) => setC({ ...c, [list]: [...c[list], { key: '', label: '', active: true, isNew: true }] })
+  const drop = (list, i) => setC({ ...c, [list]: c[list].filter((_, j) => j !== i) })
+  async function save() {
+    try {
+      const g = Number(c.grace_min)
+      if (!(Number.isInteger(g) && g >= 0 && g <= 60)) throw new Error('Grace minutes must be a whole number from 0 to 60.')
+      const f = c.levels.map((x) => Number(x.from))
+      if (c.levels.some((x) => !x.label.trim())) throw new Error('Give every level a name.')
+      if (!(f[0] <= 5 && f[0] > f[1] && f[1] > f[2] && f[2] > 1)) throw new Error('Each level has to start higher than the one below it, between 1 and 5.')
+      const clean = (list, what) => {
+        const keys = new Set()
+        const out = c[list].map((x) => {
+          const label = x.label.trim()
+          if (!label) throw new Error(`Every ${what} needs a name.`)
+          let key = x.key || slug(label)
+          while (keys.has(key)) key += '_2'
+          keys.add(key)
+          return { key, label, active: !!x.active }
+        })
+        if (!out.some((x) => x.active)) throw new Error(`Keep at least one ${what} active.`)
+        return out
+      }
+      const row = { grace_min: g, levels: c.levels.map((x, i) => ({ label: x.label.trim(), from: i === 3 ? 0 : Number(x.from) })),
+        wu_types: clean('wu_types', 'type'), wu_reasons: clean('wu_reasons', 'reason'), updated_at: new Date().toISOString() }
+      check(await sb.from('staff_settings').update(row).eq('id', 1))
+      await loadStaffCfg(true)
+      setM({ ok: 'Saved.' }); load()
+    } catch (e) { setM({ err: e.message }) }
+  }
+  const list_ = (list, what) => (
+    <table className="grid pltable">
+      <thead><tr><th className="left">Name</th><th>Active</th><th></th></tr></thead>
+      <tbody>{c[list].map((x, i) => (
+        <tr key={x.key || 'n' + i}>
+          <td className="left"><input value={x.label} onChange={(e) => setL(list, i, 'label', e.target.value)} aria-label={`Name of the ${what}`} /></td>
+          <td><input type="checkbox" checked={!!x.active} onChange={(e) => setL(list, i, 'active', e.target.checked)} aria-label="Active" /></td>
+          <td className="nowrap"><button className="small" onClick={() => move(list, i, -1)} disabled={!i} aria-label="Move up">↑</button> <button className="small" onClick={() => move(list, i, 1)} disabled={i === c[list].length - 1} aria-label="Move down">↓</button>
+            {(x.isNew || !(list === 'wu_types' ? used.t : used.r).has(x.key)) && <> <button className="small" onClick={() => drop(list, i)}>Remove</button></>}</td>
+        </tr>))}</tbody>
+    </table>)
+  const upTo = (i) => (i === 0 ? '5.0' : `under ${c.levels[i - 1].from || '—'}`)
+  return (<>
+    <div className="plcard">
+      <div className="plcardhead"><div><h3>Punctuality</h3><span className="small">From the Toast schedule and time clock</span></div></div>
+      <div className="detailsbody">
+        <div className="inline"><label>Late after (minutes past the scheduled start)<input className="num sm" type="number" min="0" max="60" step="1" value={c.grace_min} onChange={(e) => setC({ ...c, grace_min: e.target.value })} /></label></div>
+        <p className="muted small">Clocking in up to this many minutes after the scheduled start counts as on time. Applies to every month shown, past months included.</p>
+      </div>
+    </div>
+    <div className="plcard">
+      <div className="plcardhead"><div><h3>Employee score levels</h3><span className="small">The level shown next to the monthly review average (1 to 5)</span></div></div>
+      <div className="detailsbody">
+        <table className="grid pltable">
+          <thead><tr><th>Level</th><th>Name</th><th>From</th><th>Up to</th></tr></thead>
+          <tbody>{c.levels.map((x, i) => (
+            <tr key={i}>
+              <td><span className={'band ' + LV_CLS[i]}>{i + 1}</span></td>
+              <td><input value={x.label} onChange={(e) => setLv(i, 'label', e.target.value)} aria-label={`Name of level ${i + 1}`} /></td>
+              <td>{i === 3 ? '1.0' : <input className="num sm" type="number" min="1" max="5" step="0.1" value={x.from} onChange={(e) => setLv(i, 'from', e.target.value)} aria-label={`Level ${i + 1} starts at`} />}</td>
+              <td className="muted">{upTo(i)}</td>
+            </tr>))}</tbody>
+        </table>
+      </div>
+    </div>
+    <div className="plcard">
+      <div className="plcardhead"><div><h3>Write-up types</h3><span className="small">From the mildest to the most serious. A type already used can be renamed or turned off, not removed</span></div></div>
+      <div className="detailsbody">{list_('wu_types', 'type')}<div className="actions"><button className="small" onClick={() => add('wu_types')}>+ Type</button></div></div>
+    </div>
+    <div className="plcard">
+      <div className="plcardhead"><div><h3>Write-up reasons</h3><span className="small">A reason already used can be renamed or turned off, not removed</span></div></div>
+      <div className="detailsbody">{list_('wu_reasons', 'reason')}<div className="actions"><button className="small" onClick={() => add('wu_reasons')}>+ Reason</button></div></div>
+    </div>
+    <div className="actions"><button className="primary" onClick={save}>Save employee settings</button></div>
+    {m && <p className={m.err ? 'error' : 'ok'}>{m.err || m.ok}</p>}
+  </>)
 }

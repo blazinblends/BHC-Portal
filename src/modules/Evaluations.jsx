@@ -9,7 +9,7 @@ import { SearchBox } from '../pages/IngredientCost.jsx'
 import { Filters } from '../pages/Board.jsx'
 import Photos, { removePhotos, BUCKET, MAX_PHOTOS } from './Photos.jsx'
 import { Greeting } from '../Workspace.jsx'
-import { TeamList, Employee, ReviewAspects, JobsToEvaluate } from './Team.jsx'
+import { TeamList, Employee, ReviewAspects, JobsToEvaluate, StaffSettings } from './Team.jsx'
 
 const TZ = 'America/Chicago'
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: TZ })
@@ -835,7 +835,7 @@ function Settings({ me }) {
     <section>
       <div className="row"><h2 className="settingstitle"><Icon name="settings" size={24} /> Settings</h2>
         <div className="seg">{[['aspects', 'Aspects & weights'], ['team', 'Employees'], ['log', 'Change log']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div></div>
-      {tab === 'aspects' ? <><ScoreLevels /><Aspects /></> : tab === 'team' ? <><JobsToEvaluate /><ReviewAspects /></> : <ChangeLog />}
+      {tab === 'aspects' ? <><ScoreLevels /><Aspects /></> : tab === 'team' ? <><JobsToEvaluate /><ReviewAspects /><StaffSettings /></> : <ChangeLog />}
     </section>
   )
 }

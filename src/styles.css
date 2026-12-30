@@ -1468,3 +1468,13 @@ td.nowrap { white-space: nowrap; }
 .clipbtn { position: absolute; right: 6px; bottom: 8px; width: 34px; height: 34px; padding: 0; border: 0 !important; background: transparent !important; display: inline-flex; align-items: center; justify-content: center; color: var(--ink); cursor: pointer; }
 .clipbtn:disabled { opacity: .3; cursor: default; }
 .commentphotos .photos:empty { display: none; }
+/* write-up types beyond the original four */
+.writeup.lv-coaching { border-left-color: #8a8a8a; }
+.writeup.lv-termination { border-left-color: #1a1a1a; background: #f3f3f3; }
+.lvtag.lvx { background: #ececec; color: #333; }
+.lvtag.lv-verbal { background: #fff3c4; color: #7a5d00; }
+.lvtag.lv-written { background: #ffe3c2; color: #8a4b00; }
+.lvtag.lv-final { background: #fdd5d5; color: var(--red-d); }
+.lvtag.lv-suspension { background: #8a0000; color: #fff; }
+.lvtag.lv-termination { background: #1a1a1a; color: #fff; }
+.plstat .band { margin: 2px 0; }
