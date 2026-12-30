@@ -206,6 +206,8 @@ function RecipeCard({ p, d, reload, ro }) {
   const [make, setMake] = useState('')
   const unit = p.unit.toLowerCase()
   const base = Number(recipe?.batch_yield) || null
+  // the batch's title always says how many portions the recipe makes
+  const batchTitle = (y) => (Number(y) > 0 ? `Base batch · ${Number(y)} ${Number(y) === 1 ? unit : unit + 's'}` : 'Base batch')
   const n = Number(make) > 0 ? Number(make) : base
   const k = base && n ? n / base : 1           // scale factor vs the base batch
   const fmtQty = (q) => Number((q * k).toFixed(2)).toString()
@@ -214,7 +216,7 @@ function RecipeCard({ p, d, reload, ro }) {
   async function save() {
     try {
       const ls = edit.lines.filter((l) => l.ingredient_id && Number(l.qty) > 0)
-      check(await sb.from('recipes').upsert({ product_id: p.id, batch_name: edit.batch_name || null, batch_yield: edit.batch_yield === '' ? null : Number(edit.batch_yield), note: recipe?.note ?? null }))
+      check(await sb.from('recipes').upsert({ product_id: p.id, batch_name: batchTitle(edit.batch_yield), batch_yield: edit.batch_yield === '' ? null : Number(edit.batch_yield), note: recipe?.note ?? null }))
       check(await sb.from('recipe_lines').delete().eq('product_id', p.id))
       if (ls.length) check(await sb.from('recipe_lines').insert(ls.map((l, i) => ({ product_id: p.id, ingredient_id: Number(l.ingredient_id), qty: Number(l.qty), unit: l.unit, sort: i + 1 }))))
       setEdit(null); reload()
@@ -225,13 +227,12 @@ function RecipeCard({ p, d, reload, ro }) {
   return (
     <div className="ingcard">
       <div className="ingtop">
-        <div><div className="ingname">{p.name}</div><div className="muted small">{recipe?.batch_name || 'No recipe yet'}</div></div>
+        <div><div className="ingname">{p.name}</div><div className="muted small">{recipe ? batchTitle(recipe.batch_yield) : 'No recipe yet'}</div></div>
         {!ro && !edit && <button className="small" onClick={start} aria-label={'Edit recipe ' + p.name}><Icon name="edit" /></button>}
       </div>
       {edit ? <>
         <div className="inline">
           <label>Portions in this batch<input className="num sm" type="number" min="0" step="any" value={edit.batch_yield} onChange={(e) => setEdit({ ...edit, batch_yield: e.target.value })} /></label><span>{unit}s</span>
-          <label>Batch name<input value={edit.batch_name || ''} onChange={(e) => setEdit({ ...edit, batch_name: e.target.value })} /></label>
         </div>
         <p className="muted small">Type the ingredient amounts for this number of {unit}s. The weight per {unit} is the total weight ÷ portions.</p>
         <table className="lines"><tbody>
