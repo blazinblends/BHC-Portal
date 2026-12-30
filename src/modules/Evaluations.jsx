@@ -16,13 +16,15 @@ const today = () => new Date().toLocaleDateString('en-CA', { timeZone: TZ })
 const dmy = (d) => (d ? new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '')
 
 // scales from the Master Copy
-// total score in % (out of 100)
+// total score in % (out of 100): the levels come from Evaluations > Settings > Score levels (best first)
+export const DEFAULT_LEVELS = [{ from: 90, label: 'Excellent' }, { from: 75, label: 'Acceptable' }, { from: 60, label: 'At risk' }, { from: 0, label: 'Critical' }]
+let LEVELS = DEFAULT_LEVELS
+export const setLevels = (l) => { if (Array.isArray(l) && l.length === 4) LEVELS = l }
+const LEVEL_CLS = ['b-top', 'b-ok', 'b-warn', 'b-bad']
 export function totalBand(t) {
   if (t == null || isNaN(t)) return { label: '—', cls: 'b-none' }
-  if (t < 60) return { label: 'Critical', cls: 'b-bad' }
-  if (t < 75) return { label: 'At risk', cls: 'b-warn' }
-  if (t < 90) return { label: 'Acceptable', cls: 'b-ok' }
-  return { label: 'Excellent', cls: 'b-top' }
+  for (let i = 0; i < 3; i++) if (t >= Number(LEVELS[i].from)) return { label: LEVELS[i].label, cls: LEVEL_CLS[i] }
+  return { label: LEVELS[3].label, cls: LEVEL_CLS[3] }
 }
 export const pctOf = (r) => (r.total_pct != null ? Number(r.total_pct) : r.total != null ? Number(r.total) * 10 : null)
 const pctTxt = (v, d = 1) => (v == null || isNaN(v) ? '—' : Number(v).toFixed(d) + '%')
@@ -125,7 +127,8 @@ export default function Evaluations({ me, ref_, route }) {
   useEffect(() => {
     ;(async () => {
       try {
-        const [r, s] = await Promise.all([sb.rpc('eval_role'), sb.rpc('eval_my_store')])
+        const [r, s, lv] = await Promise.all([sb.rpc('eval_role'), sb.rpc('eval_my_store'), sb.from('eval_settings').select('levels').eq('id', 1).maybeSingle()])
+        setLevels(lv.data?.levels)
         setRole(check(r)); setMyStore(check(s))
       } catch (e) { setErr(e.message) }
     })()
@@ -828,7 +831,7 @@ function Settings({ me }) {
     <section>
       <div className="row"><h2 className="settingstitle"><Icon name="settings" size={24} /> Settings</h2>
         <div className="seg">{[['aspects', 'Aspects & weights'], ['team', 'Employees'], ['log', 'Change log']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div></div>
-      {tab === 'aspects' ? <Aspects /> : tab === 'team' ? <><JobsToEvaluate /><ReviewAspects /></> : <ChangeLog />}
+      {tab === 'aspects' ? <><ScoreLevels /><Aspects /></> : tab === 'team' ? <><JobsToEvaluate /><ReviewAspects /></> : <ChangeLog />}
     </section>
   )
 }
@@ -985,5 +988,44 @@ function AspectNotes({ l, evalId, editable, save }) {
           </span> : <span>{d.note}</span>}
           <Photos evalId={evalId} paths={d.photos || []} editable={editable} onChange={(ph) => set(i, { photos: ph })} /></li>))}</ul>}
       {editable && <button className="small addnote" onClick={() => save(l, { notes: [...notes, { note: '' }] }, true)}>+ Add note</button>}
+    </div>)
+}
+
+// Settings: where each level of the total score starts (the label and color of a total; the score does not change)
+function ScoreLevels() {
+  const [lv, setLv] = useState(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { sb.from('eval_settings').select('levels').eq('id', 1).maybeSingle().then(({ data }) => setLv((data?.levels || DEFAULT_LEVELS).map((x) => ({ ...x, from: String(x.from) })))) }, [])
+  if (!lv) return null
+  const set = (i, k) => (e) => setLv(lv.map((x, j) => (j === i ? { ...x, [k]: e.target.value } : x)))
+  async function save() {
+    const f = lv.map((x) => Number(x.from))
+    if (lv.some((x) => !x.label.trim())) return ask.alert('Give every level a name.')
+    if (!(f[0] <= 100 && f[0] > f[1] && f[1] > f[2] && f[2] > 0)) return ask.alert('Each level has to start higher than the one below it, between 1% and 100%.')
+    const levels = lv.map((x, i) => ({ label: x.label.trim(), from: i === 3 ? 0 : Number(x.from) }))
+    setBusy(true)
+    try {
+      const { data: u } = await sb.auth.getUser()
+      check(await sb.from('eval_settings').update({ levels, updated_by: u.user?.email || null, updated_at: new Date().toISOString() }).eq('id', 1))
+      setLevels(levels); ask.alert('Score levels saved.')
+    } catch (e) { ask.alert(e.message) } finally { setBusy(false) }
+  }
+  const upTo = (i) => (i === 0 ? '100%' : `under ${lv[i - 1].from || '—'}%`)
+  return (
+    <div className="plcard">
+      <div className="plcardhead"><div><h3>Score Levels</h3><span className="small">The level of a scorecard's total score. Only the label and color change; the score stays the same</span></div></div>
+      <div className="detailsbody">
+        <table className="grid pltable">
+          <thead><tr><th>Level</th><th>Name</th><th>From</th><th>Up to</th></tr></thead>
+          <tbody>{lv.map((x, i) => (
+            <tr key={i}>
+              <td><span className={'evlevel ' + LEVEL_CLS[i]}>{i + 1}</span></td>
+              <td><input value={x.label} onChange={set(i, 'label')} aria-label={`Name of level ${i + 1}`} /></td>
+              <td>{i === 3 ? '0%' : <><input className="num sm" type="number" min="1" max="100" step="0.5" value={x.from} onChange={set(i, 'from')} aria-label={`Level ${i + 1} starts at`} />%</>}</td>
+              <td className="muted">{upTo(i)}</td>
+            </tr>))}</tbody>
+        </table>
+        <div className="actions" style={{ justifyContent: 'flex-end', marginTop: 10 }}><button className="small" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save levels'}</button></div>
+      </div>
     </div>)
 }
