@@ -81,7 +81,8 @@ export default function ScanInvoice({ me, ref_ }) {
       <input ref={pick} type="file" accept="image/*,application/pdf" multiple hidden onChange={(e) => { add(e.target.files); e.target.value = '' }} />
       {!pages.length && <button className="primary scanbig" onClick={() => cam.current?.click()} disabled={!!busy}><Icon name="camera" size={30} /> Take photo</button>}
       <div className="plcard">
-        <div className="plcardhead"><div><h3>Scan an Invoice</h3><span className="small">Take a photo of the invoice or receipt. It is read by itself and sent to Finances for approval.</span></div></div>
+        <div className="plcardhead"><div><h3>Scan an Invoice</h3><span className="small">Take a photo of the invoice or receipt. It is read by itself and sent to Finances for approval.</span></div>
+          <button className="iconbtn scanclose" aria-label="Close, back to home" disabled={!!busy} onClick={() => { pages.forEach((p) => p.url && URL.revokeObjectURL(p.url)); setPages([]); location.hash = '#home' }}><Icon name="x" size={22} /></button></div>
         <div className="detailsbody">
           {!pages.length ? <p className="muted">No photo yet. Tap “Take photo” above.</p> : (
             <div className="scanpages">
