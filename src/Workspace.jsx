@@ -175,10 +175,18 @@ function MyTasksCard() {
     </div>)
 }
 
+// the confirmation after a scan was sent (shown for a few seconds on the home page)
+function ScanSent() {
+  const [msg, setMsg] = useState(() => { try { const m = sessionStorage.getItem('scanSent'); sessionStorage.removeItem('scanSent'); return m } catch { return null } })
+  useEffect(() => { if (!msg) return; const t = setTimeout(() => setMsg(null), 6000); return () => clearTimeout(t) }, [msg])
+  return msg ? <p className="ok scansent" role="status"><Icon name="done" size={18} /> {msg}</p> : null
+}
+
 export function Desktop({ me, ws, fryMine = null, canScan = false }) {
   const mods = ws.modules.filter((m) => ws.mine.includes(m.key))
   return (
     <section className="desktop">
+      <ScanSent />
       {canScan && <a className="btn primary homescan" href="#scan"><Icon name="camera" size={26} /> Scan an invoice</a>}
       <MyTasksCard />
       <PushCard />

@@ -1463,3 +1463,5 @@ th .tipbox { font-weight: 500; }
 .taskdoneline { color: #2b8a3e; font-weight: 600; margin-top: 4px; }
 .taskclosed { margin: -4px 0 10px; }
 .taskclosedrow { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.4fr) auto; }
+.scansent { display: flex; align-items: center; gap: 8px; font-weight: 700; margin: 0 0 12px; animation: scanfade 6s ease forwards; }
+@keyframes scanfade { 0%, 85% { opacity: 1 } 100% { opacity: 0 } }

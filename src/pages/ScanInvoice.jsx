@@ -67,7 +67,11 @@ export default function ScanInvoice({ me, ref_ }) {
       if (error) { try { msg = (await error.context.json()).error || msg } catch { /* */ } }
       if (msg && !data?.invoices) throw new Error(msg)
       pages.forEach((p) => p.url && URL.revokeObjectURL(p.url))
-      setPages([]); setNote(''); setDone(data.invoices || []); loadMine()
+      // back to the home page, with a short confirmation there
+      const d = (data.invoices || [])[0]
+      try { sessionStorage.setItem('scanSent', `Invoice sent for approval${d ? ` · ${d.vendor || d.vendor_guess || 'vendor not read'}${d.total != null ? ' · ' + money(d.total) : ''}` : ''}`) } catch { /* */ }
+      setPages([]); setNote('')
+      location.hash = '#home'
     } catch (e) { ask.alert(e.message || String(e)) } finally { setBusy('') }
   }
 
