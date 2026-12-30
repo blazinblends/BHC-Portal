@@ -1461,3 +1461,4 @@ th .tipbox { font-weight: 500; }
 @keyframes scanfade { 0%, 85% { opacity: 1 } 100% { opacity: 0 } }
 .evlevel { background: var(--bandbg); color: var(--band); display: inline-block; width: 22px; height: 22px; border-radius: 50%; text-align: center; line-height: 22px; font-weight: 700; font-size: 12px; }
 .scanclose { margin-left: auto !important; align-self: flex-start; background: #fff !important; border-radius: 50%; width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; color: var(--ink) !important; flex: 0 0 auto; }
+td.nowrap { white-space: nowrap; }

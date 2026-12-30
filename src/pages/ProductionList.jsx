@@ -10,6 +10,7 @@ export default function ProductionList({ me, ro }) {
   const [batches, setBatches] = useState([]) // today's batches
   const [err, setErr] = useState('')
   const [ready, setReady] = useState(false)   // batches table exists
+  const [wt, setWt] = useState({})            // weight of one unit, from the recipe: product_id -> { lb, approx }
   const canMake = ready && !ro && (me?.is_production || me?.is_admin)
   const load = async () => {
     try {
@@ -17,6 +18,8 @@ export default function ProductionList({ me, ro }) {
       const start = new Date(new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }) + 'T00:00:00-06:00').toISOString()
       const b = await sb.from('production_batches').select('*').gte('at', start).order('at')
       if (!b.error) { setBatches(b.data); setReady(true) }
+      const w = await sb.rpc('product_unit_weights')
+      if (!w.error) setWt(Object.fromEntries(w.data.map((x) => [x.product_id, x])))
       const pl = await sb.from('production_plan').select('*')
       if (!pl.error) setPlan(Object.fromEntries(pl.data.map((x) => [x.product_id, x.qty])))
     } catch (e) { setErr(e.message) }
@@ -98,7 +101,7 @@ export default function ProductionList({ me, ro }) {
       <div className="plcard">
       <div className="plcardhead"><div><h3>What to produce</h3><span className="muted small">Today's list, approved by the admin</span></div></div>
       <div className="scroll"><table className="grid pltable">
-        <thead><tr><th className="left">Product</th><th className="hide-sm">Open orders</th><th>Suggested</th><th>PRODUCE<br /><span className="small muted">(approved)</span></th><th className="hide-sm">Extra (even batch)</th><th className="noprint">{canMake ? 'Done → adds to stock' : 'Produced today'}</th></tr></thead>
+        <thead><tr><th className="left">Product</th><th>Weight<br /><span className="small muted">per unit</span></th><th className="hide-sm">Open orders</th><th>Suggested</th><th>PRODUCE<br /><span className="small muted">(approved)</span></th><th className="hide-sm">Extra (even batch)</th><th className="noprint">{canMake ? 'Done → adds to stock' : 'Produced today'}</th></tr></thead>
         <tbody>
           {rows.map((r) => {
             const need = Math.max(0, r.par - r.left_after_orders)
@@ -106,6 +109,7 @@ export default function ProductionList({ me, ro }) {
               <tr key={r.product_id}>
                 <td className="left"><span className="strong">{r.name}</span> <span className="muted small">{r.unit.toLowerCase()}s</span>
                   {r.open_orders > 0 && r.left_after_orders < 0 && <span className="spill bad strongpill nowpill">Now: {-r.left_after_orders} for orders</span>}</td>
+                <td className="nowrap" title={wt[r.product_id]?.approx ? 'Approximate: part of the recipe is measured by volume' : 'From the recipe: total weight ÷ portions'}>{wt[r.product_id] ? `${wt[r.product_id].approx ? '≈ ' : ''}${Number(wt[r.product_id].lb).toFixed(1)} lb` : '–'}</td>
                 <td className="hide-sm">{r.open_orders}</td>
                 <td className="muted">{r.produce || '–'}</td>
                 <td className="produce">
@@ -126,7 +130,7 @@ export default function ProductionList({ me, ro }) {
               </tr>
             )
           })}
-          <tr className="totals"><td className="left">TOTAL</td><td className="hide-sm">{sum('open_orders')}</td><td>{sum('produce')}</td><td className="produce">{rows.reduce((s, r) => s + finalQty(r), 0)}</td><td className="hide-sm"></td><td className="noprint"></td></tr>
+          <tr className="totals"><td className="left">TOTAL</td><td></td><td className="hide-sm">{sum('open_orders')}</td><td>{sum('produce')}</td><td className="produce">{rows.reduce((s, r) => s + finalQty(r), 0)}</td><td className="hide-sm"></td><td className="noprint"></td></tr>
         </tbody>
       </table></div>
       </div>
