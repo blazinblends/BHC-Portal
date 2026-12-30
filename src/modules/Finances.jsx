@@ -846,6 +846,9 @@ function ExpenseList({ data, store, stores, storeName, from, to, reload, canEdit
   const [kind, setKind] = useState(only || 'all')
   const [more, setMore] = useState(60)
   const [open, setOpen] = useState(null)
+  // group by day and vendor: vendors charge the bank once for all of a day's invoices
+  const [grouped, setGrouped] = useState(() => { try { return localStorage.getItem('finGroup') === '1' } catch { return false } })
+  const [openG, setOpenG] = useState(null)
   const list = data.exps.filter((e) => e.spent_on >= from && e.spent_on <= to && (store === 'all' || e.store_code === store || (e.store_code == null && !e.corporate))
     && (kind === 'all' || kind === CATS.find((c) => c[0] === e.category)?.[2]) && (!q || `${e.vendor} ${e.invoice_no || ''} ${e.note || ''}`.toLowerCase().includes(q.toLowerCase())))
   const vendors = [...new Set(data.exps.map((e) => e.vendor))].sort()
@@ -911,12 +914,14 @@ function ExpenseList({ data, store, stores, storeName, from, to, reload, canEdit
       <h2 className="finh2">{only === 'cogs' ? 'Food Cost Purchases' : 'Purchases & Expenses'}</h2>
       <div className="ofilters"><div className="ofilterbar">
         {!only && <div className="seg">{[['all', 'All'], ['cogs', 'Food cost'], ['opex', 'Operating'], ['out', 'Production & equipment']].map(([k, l]) => <button key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{l}</button>)}</div>}
-        <div className="ofilterbtns"><input className="finsearch" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search vendor, invoice or note" aria-label="Search" /></div>
+        <div className="ofilterbtns"><input className="finsearch" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search vendor, invoice or note" aria-label="Search" />
+          <label className="chk fingroupchk"><input type="checkbox" checked={grouped} onChange={(e) => { setGrouped(e.target.checked); setOpenG(null); try { localStorage.setItem('finGroup', e.target.checked ? '1' : '0') } catch { /* */ } }} /> Group by day &amp; vendor</label></div>
       </div></div>
       {!list.length && <p className="muted">No purchases or expenses in this period{q || kind !== 'all' ? ' with these filters' : ''}. {canEdit ? 'Use “+ Add expense” to record one. ' : ''}Soon, invoices sent to the purchases mailbox and card charges will show up here by themselves.</p>}
       {!only && <RecurringList stores={stores} storeName={storeName} store={store} canEdit={canEdit} onEdit={(r) => { setForm({ ...blank(), ...r, ruleId: r.id, id: undefined, recurring: true, store_code: r.corporate ? '__corp' : r.store_code || '', amount: String(r.amount), invoice_no: '', note: r.note || '', spent_on: r.start_on, mday: r.freq === 'monthly' ? r.day : undefined, wday: r.freq === 'weekly' ? r.day : undefined }); scrollTo({ top: 0, behavior: 'smooth' }) }} />}
       {only === 'cogs' && <p className="muted small">Spices &amp; sauces are not purchases: each store is charged for what it ordered from Production, at recipe cost (see the supplier table above).</p>}
-      {list.length > 0 && <div className="finxlist">
+      {list.length > 0 && grouped && <GroupedExpenses list={list} more={more} storeName={storeName} openG={openG} setOpenG={setOpenG} onOpen={setOpen} />}
+      {list.length > 0 && !grouped && <div className="finxlist">
         <div className="finxrow finxhead"><span>Date</span><span>Vendor</span><span>Store</span><span>Category</span><span className="finxamt">Amount</span></div>
         {list.slice(0, more).map((e) => (
           <div key={e.id} role="button" tabIndex={0} className="finxrow" onClick={() => setOpen(e)} onKeyDown={(ev) => ev.key === 'Enter' && setOpen(e)}>
@@ -930,9 +935,51 @@ function ExpenseList({ data, store, stores, storeName, from, to, reload, canEdit
       {open && <ExpenseDetail e={open} storeName={storeName} canEdit={canEdit} onClose={() => setOpen(null)}
         onEdit={() => { const e = open; setOpen(null); setForm({ ...e, store_code: e.corporate ? '__corp' : e.store_code || '', amount: String(e.amount), invoice_no: e.invoice_no || '', note: e.note || '' }); scrollTo({ top: 0, behavior: 'smooth' }) }}
         onDelete={async () => { if (await del(open)) setOpen(null) }} />}
-      {list.length > more && <p><button className="small" onClick={() => setMore(more + 60)}>Show more ({list.length - more} left)</button></p>}
+      {!grouped && list.length > more && <p><button className="small" onClick={() => setMore(more + 60)}>Show more ({list.length - more} left)</button></p>}
     </section>
   )
+}
+
+// expenses of the same day and vendor as one row with the combined amount (to match the bank charge); tap to see them
+function GroupedExpenses({ list, more, storeName, openG, setOpenG, onOpen }) {
+  const [show, setShow] = useState(more)
+  const groups = []
+  const at = new Map()
+  for (const e of list) {
+    const k = e.spent_on + '|' + e.vendor
+    if (!at.has(k)) { at.set(k, groups.length); groups.push({ k, day: e.spent_on, vendor: e.vendor, rows: [] }) }
+    groups[at.get(k)].rows.push(e)
+  }
+  const where = (e) => (e.corporate ? 'Corporate' : e.store_code ? storeName(e.store_code) : 'Shared')
+  return (<>
+    <div className="finxlist fingrouped">
+      <div className="finxrow finxhead"><span>Date</span><span>Vendor</span><span>Stores</span><span>Invoices</span><span className="finxamt">Total</span></div>
+      {groups.slice(0, show).map((g) => {
+        const invs = new Set(g.rows.map((e) => e.invoice_no || 'id' + e.id)).size
+        const sts = [...new Set(g.rows.map(where))]
+        const tot = g.rows.reduce((a, e) => a + Number(e.amount), 0)
+        const on = openG === g.k
+        return (<React.Fragment key={g.k}>
+          <div role="button" tabIndex={0} aria-expanded={on} className={'finxrow fingrouprow' + (on ? ' on' : '')} onClick={() => setOpenG(on ? null : g.k)} onKeyDown={(ev) => ev.key === 'Enter' && setOpenG(on ? null : g.k)}>
+            <span className="finxdate">{drow(g.day)}</span>
+            <span className="finxven"><b>{g.vendor}</b></span>
+            <span className="finxstore">{sts.length === 1 ? sts[0] : `${sts.length} stores`}</span>
+            <span className="finxcat">{invs} invoice{invs === 1 ? '' : 's'}</span>
+            <span className="finxamt"><b>{money(tot)}</b></span>
+          </div>
+          {on && g.rows.map((e) => (
+            <div key={e.id} role="button" tabIndex={0} className="finxrow fingroupsub" onClick={() => onOpen(e)} onKeyDown={(ev) => ev.key === 'Enter' && onOpen(e)}>
+              <span className="finxdate" />
+              <span className="finxven">{e.invoice_no ? `#${e.invoice_no}` : e.note || '—'}</span>
+              <span className="finxstore">{where(e)}</span>
+              <span className="finxcat"><i className={'finxdot fin-' + (CATS.find((c) => c[0] === e.category)?.[2] || 'opex')} />{catName(e.category)}</span>
+              <span className="finxamt">{money(e.amount)}</span>
+            </div>))}
+        </React.Fragment>)
+      })}
+    </div>
+    {groups.length > show && <p><button className="small" onClick={() => setShow(show + 60)}>Show more ({groups.length - show} left)</button></p>}
+  </>)
 }
 
 

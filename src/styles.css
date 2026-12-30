@@ -1438,3 +1438,8 @@ th .tipbox { font-weight: 500; }
 .aspnotetag { display: inline-block; font-size: 11px; font-weight: 700; color: #1971c2; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 4px; }
 .aspnotelist .devrow { display: flex; gap: 6px; align-items: center; }
 .aspnotelist .devrow input { flex: 1; }
+/* expenses grouped by day and vendor */
+.fingroupchk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; white-space: nowrap; margin: 0 0 0 10px; }
+.fingrouprow.on { background: #fff6e0; }
+.fingroupsub { background: #fafafa; font-size: 13px; }
+.fingroupsub .finxven { padding-left: 14px; color: #555; }
